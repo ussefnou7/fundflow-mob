@@ -7,6 +7,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/format/arabic_search.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/app_edge_back.dart';
 import '../../../core/widgets/public_links.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../custody/presentation/custody_screen.dart';
@@ -54,6 +55,7 @@ class _WorkspaceShellState extends State<WorkspaceShell>
     with WidgetsBindingObserver {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final List<String> _pageHistory = [];
+  final Map<String, Widget> _pageCache = {};
   int _index = 0;
   String? _selectedOwner;
   CustodyTab _custodyTab = CustodyTab.moves;
@@ -502,7 +504,6 @@ class _WorkspaceShellState extends State<WorkspaceShell>
           _index = 0;
           _pageHistory.clear();
         }
-        final selectedPage = pages[_index];
         final pendingPushKind = _pendingPushKind;
         if (pendingPushKind != null) {
           _pendingPushKind = null;
@@ -526,6 +527,9 @@ class _WorkspaceShellState extends State<WorkspaceShell>
             // Keep the wide table viewport stable in landscape. Scrollable pages
             // add the keyboard inset themselves so focused fields remain reachable.
             resizeToAvoidBottomInset: false,
+            // On inner destinations the leading edge belongs to back. The
+            // menu button remains available for opening the drawer.
+            drawerEnableOpenDragGesture: _pageHistory.isEmpty,
             drawer: _WorkspaceDrawer(
               workspace: workspace,
               tenantLogo: widget.workspace.tenantLogo,
@@ -549,47 +553,74 @@ class _WorkspaceShellState extends State<WorkspaceShell>
                       await Future.wait<void>([?unbind, logout]);
                     },
             ),
-            body: SafeArea(
-              top: true,
-              child: Column(
-                children: [
-                  Builder(
-                    builder: (headerContext) => _CompanyHeader(
-                      workspace: workspace,
-                      switching: widget.workspace.switchingCompany,
-                      notificationCount: _notificationCount,
-                      onOpenMenu: () => Scaffold.of(headerContext).openDrawer(),
-                      onBack: _pageHistory.isEmpty
-                          ? null
-                          : () => _navigateBack(pages),
-                      notificationRepository: widget.workspace.notifications,
-                      pushNotifications: widget.pushNotifications,
-                      onNotificationSelected: (notification) =>
-                          _handleNotification(notification, pages),
-                      onNotificationCountChanged: (count) {
-                        if (mounted) {
-                          setState(() => _notificationCount = count);
-                        }
-                      },
-                      onSelectCompany: workspace.memberships.length > 1
-                          ? _selectCompany
-                          : null,
-                    ),
-                  ),
-                  Expanded(
-                    child: KeyedSubtree(
-                      key: ValueKey(
-                        '${workspace.activeCompanyId}-${selectedPage.label}',
+            body: AppEdgeBack(
+              enabled: _pageHistory.isNotEmpty,
+              onBack: () => _navigateBack(pages),
+              child: SafeArea(
+                top: true,
+                child: Column(
+                  children: [
+                    Builder(
+                      builder: (headerContext) => _CompanyHeader(
+                        workspace: workspace,
+                        switching: widget.workspace.switchingCompany,
+                        notificationCount: _notificationCount,
+                        onOpenMenu: () =>
+                            Scaffold.of(headerContext).openDrawer(),
+                        onBack: _pageHistory.isEmpty
+                            ? null
+                            : () => _navigateBack(pages),
+                        notificationRepository: widget.workspace.notifications,
+                        pushNotifications: widget.pushNotifications,
+                        onNotificationSelected: (notification) =>
+                            _handleNotification(notification, pages),
+                        onNotificationCountChanged: (count) {
+                          if (mounted) {
+                            setState(() => _notificationCount = count);
+                          }
+                        },
+                        onSelectCompany: workspace.memberships.length > 1
+                            ? _selectCompany
+                            : null,
                       ),
-                      child: selectedPage.builder(),
                     ),
-                  ),
-                ],
+                    Expanded(
+                      child: IndexedStack(
+                        index: _index,
+                        children: [
+                          for (var i = 0; i < pages.length; i++)
+                            if (i == _index ||
+                                _pageCache.containsKey(
+                                  _pageCacheKey(workspace, pages[i]),
+                                ))
+                              _cachedPage(workspace, pages[i])
+                            else
+                              const SizedBox.shrink(),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
         );
       },
+    );
+  }
+
+  String _pageCacheKey(WorkspaceContext workspace, _ShellPage page) {
+    final custodyContext = page.label == 'العهدة'
+        ? '::${_selectedOwner ?? widget.auth.user!.id}::${_custodyTab.name}'
+        : '';
+    return '${workspace.activeCompanyId}::${page.label}$custodyContext';
+  }
+
+  Widget _cachedPage(WorkspaceContext workspace, _ShellPage page) {
+    final key = _pageCacheKey(workspace, page);
+    return _pageCache.putIfAbsent(
+      key,
+      () => KeyedSubtree(key: ValueKey(key), child: page.builder()),
     );
   }
 
@@ -631,6 +662,7 @@ class _WorkspaceShellState extends State<WorkspaceShell>
     if (!mounted) return;
     if (changed) {
       setState(() {
+        _pageCache.clear();
         _index = 0;
         _pageHistory.clear();
         _selectedOwner = null;

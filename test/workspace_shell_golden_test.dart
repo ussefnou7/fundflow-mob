@@ -32,11 +32,12 @@ void main() {
 
     final auth = AuthController(_LoggedInGateway());
     await auth.initialize();
+    final dashboard = _FakeDashboardRepository();
     final workspace = WorkspaceController.seeded(
       custody: _FakeCustodyRepository(),
       settings: _FakeSettingsRepository(),
       treasury: _FakeTreasuryRepository(),
-      dashboard: _FakeDashboardRepository(),
+      dashboard: dashboard,
       crm: _FakeCrmRepository(),
       context: const WorkspaceContext(
         theme: FundFlowBrand.evergreen,
@@ -157,6 +158,7 @@ void main() {
     // exercise the platform back dispatch used by Android's back button.
     await tester.tapAt(const Offset(8, 800));
     await tester.pumpAndSettle();
+    final dashboardLoadsBeforeLeaving = dashboard.loadCalls;
     await tester.tap(find.byTooltip('فتح القائمة'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('إدارة العهد'));
@@ -170,6 +172,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('لوحة المتابعة'), findsOneWidget);
     expect(find.byTooltip('رجوع'), findsNothing);
+    expect(dashboard.loadCalls, dashboardLoadsBeforeLeaving);
+
+    // Re-open the section and return with an inward swipe from the RTL edge.
+    await tester.tap(find.byTooltip('فتح القائمة'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('إدارة العهد'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('العهدة'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('edge-back-target')), findsOneWidget);
+    await tester.drag(
+      find.byKey(const ValueKey('edge-back-target')),
+      const Offset(-90, 0),
+      warnIfMissed: false,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('لوحة المتابعة'), findsOneWidget);
+    expect(dashboard.loadCalls, dashboardLoadsBeforeLeaving);
   });
 }
 
@@ -239,14 +259,19 @@ class _FakeDashboardRepository extends DashboardRepository {
   _FakeDashboardRepository()
     : super(ApiClient(dio: Dio(), cookieJar: CookieJar()));
 
+  int loadCalls = 0;
+
   @override
-  Future<FollowUpBoard> load() async => FollowUpBoard.fromJson({
-    'today': '2026-11-25',
-    'inbox': [
-      {'kind': 'APPROVALS', 'count': 3},
-    ],
-    'alerts': <Object>[],
-  });
+  Future<FollowUpBoard> load() async {
+    loadCalls++;
+    return FollowUpBoard.fromJson({
+      'today': '2026-11-25',
+      'inbox': [
+        {'kind': 'APPROVALS', 'count': 3},
+      ],
+      'alerts': <Object>[],
+    });
+  }
 }
 
 class _FakeCrmRepository extends CrmRepository {

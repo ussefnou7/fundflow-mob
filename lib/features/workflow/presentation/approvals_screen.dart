@@ -8,6 +8,7 @@ import '../../../core/widgets/app_freshness.dart';
 import '../../../core/widgets/app_sheet.dart';
 import '../../../core/widgets/app_skeleton.dart';
 import '../../../core/widgets/app_table.dart';
+import '../../../core/widgets/app_swipe_action.dart';
 import '../../custody/domain/custody_models.dart' show shortDate;
 import '../../custody/presentation/custody_widgets.dart';
 import '../../scm/data/scm_repository.dart';
@@ -147,7 +148,11 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
             )
           else ...[
             for (final row in rows) ...[
-              _ApprovalCard(row: row, onTap: () => _open(row)),
+              AppSwipeAction(
+                dismissKey: ValueKey('approval-swipe-${row.docId}'),
+                onAction: () => _open(row),
+                child: _ApprovalCard(row: row, onTap: () => _open(row)),
+              ),
               const SizedBox(height: 10),
             ],
             AppPagination(
