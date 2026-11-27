@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/app_table.dart';
 
 class PageHeader extends StatelessWidget {
   const PageHeader({
@@ -71,32 +72,37 @@ class MessagePanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      color: AppTokens.dangerTint,
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpace.md),
-        child: Column(
-          children: [
-            const Icon(LucideIcons.circleAlert, color: AppTokens.danger),
-            const SizedBox(height: AppSpace.xs),
-            SizedBox(
-              width: double.infinity,
-              child: Text(message, textAlign: TextAlign.right),
-            ),
-            if (onRetry != null) ...[
-              const SizedBox(height: AppSpace.sm),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: OutlinedButton(
-                  onPressed: onRetry,
-                  child: const Text('إعادة المحاولة'),
-                ),
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        border: Border.all(color: AppTokens.danger.withValues(alpha: .18)),
+      ),
+      child: AppEmptyState(
+        icon: LucideIcons.cloudAlert,
+        title: 'تعذّر تحميل البيانات',
+        message: _readableError(message),
+        error: true,
+        action: onRetry == null
+            ? null
+            : FilledButton.tonalIcon(
+                onPressed: onRetry,
+                icon: const Icon(LucideIcons.refreshCw, size: 17),
+                label: const Text('إعادة المحاولة'),
               ),
-            ],
-          ],
-        ),
       ),
     );
+  }
+
+  String _readableError(String value) {
+    final cleaned = value
+        .replaceFirst(RegExp(r'^(Exception|Bad state):\s*'), '')
+        .trim();
+    if (cleaned.isEmpty || cleaned.length > 180) {
+      return 'راجع اتصال الإنترنت وحاول مرة أخرى.';
+    }
+    return cleaned;
   }
 }
 

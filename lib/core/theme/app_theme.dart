@@ -266,6 +266,19 @@ class AppTheme {
         centerTitle: false,
       ),
       textTheme: TextTheme(
+        displaySmall: TextStyle(
+          fontSize: 32,
+          height: 1.25,
+          fontWeight: FontWeight.w900,
+          letterSpacing: -.5,
+          color: tokens.ink,
+        ),
+        headlineSmall: TextStyle(
+          fontSize: 21,
+          height: 1.4,
+          fontWeight: FontWeight.w800,
+          color: tokens.brandStrong,
+        ),
         bodyLarge: TextStyle(fontSize: 16, height: 1.65, color: tokens.ink),
         bodyMedium: TextStyle(fontSize: 14, height: 1.6, color: tokens.ink),
         titleLarge: TextStyle(

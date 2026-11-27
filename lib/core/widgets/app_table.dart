@@ -344,48 +344,108 @@ class AppEmptyState extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 34),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 56,
-            height: 56,
-            decoration: BoxDecoration(
-              color: error ? AppTokens.dangerTint : tokens.wash,
-              borderRadius: BorderRadius.circular(18),
-            ),
-            child: Icon(
-              icon,
-              size: 26,
-              color: error ? AppTokens.danger : tokens.brand,
-            ),
+          _StateIllustration(
+            icon: icon,
+            color: error ? AppTokens.danger : tokens.brand,
+            tint: error ? AppTokens.dangerTint : tokens.wash,
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           Text(
             title,
             textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w800,
-              color: tokens.ink,
-            ),
+            style: Theme.of(
+              context,
+            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
           ),
           if (message != null) ...[
-            const SizedBox(height: 4),
-            Text(
-              message!,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 12.5,
-                height: 1.8,
-                color: tokens.muted,
+            const SizedBox(height: 6),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 300),
+              child: Text(
+                message!,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.8,
+                  color: tokens.muted,
+                ),
               ),
             ),
           ],
-          if (action != null) ...[const SizedBox(height: 14), action!],
+          if (action != null) ...[
+            const SizedBox(height: 16),
+            ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 150),
+              child: action!,
+            ),
+          ],
         ],
       ),
     );
   }
+}
+
+class _StateIllustration extends StatelessWidget {
+  const _StateIllustration({
+    required this.icon,
+    required this.color,
+    required this.tint,
+  });
+
+  final IconData icon;
+  final Color color;
+  final Color tint;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 78,
+    height: 68,
+    child: Stack(
+      alignment: Alignment.center,
+      children: [
+        PositionedDirectional(
+          top: 4,
+          start: 4,
+          child: Container(
+            width: 20,
+            height: 20,
+            decoration: BoxDecoration(color: tint, shape: BoxShape.circle),
+          ),
+        ),
+        PositionedDirectional(
+          end: 0,
+          bottom: 3,
+          child: Container(
+            width: 28,
+            height: 12,
+            decoration: BoxDecoration(
+              color: tint,
+              borderRadius: BorderRadius.circular(99),
+            ),
+          ),
+        ),
+        Container(
+          width: 58,
+          height: 58,
+          decoration: BoxDecoration(
+            color: tint,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: color.withValues(alpha: .12)),
+            boxShadow: [
+              BoxShadow(
+                color: color.withValues(alpha: .1),
+                blurRadius: 18,
+                offset: const Offset(0, 8),
+              ),
+            ],
+          ),
+          child: Icon(icon, size: 27, color: color),
+        ),
+      ],
+    ),
+  );
 }
