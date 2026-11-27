@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+import 'app_press_scale.dart';
 
 /// The one "add" button: «+ label». Filled for a screen or tab's main action;
 /// [secondary] is the outlined form for adding a line inside a form.
@@ -21,17 +24,22 @@ class AppAddButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final iconWidget = Icon(icon, size: 17);
     final text = Text(label);
-    return secondary
-        ? OutlinedButton.icon(
-            onPressed: onPressed,
-            icon: iconWidget,
-            label: text,
-          )
-        : FilledButton.icon(
-            onPressed: onPressed,
-            icon: iconWidget,
-            label: text,
-          );
+    final action = onPressed == null
+        ? null
+        : () {
+            HapticFeedback.selectionClick();
+            onPressed!();
+          };
+    return AppPressScale(
+      enabled: action != null,
+      child: secondary
+          ? OutlinedButton.icon(
+              onPressed: action,
+              icon: iconWidget,
+              label: text,
+            )
+          : FilledButton.icon(onPressed: action, icon: iconWidget, label: text),
+    );
   }
 }
 

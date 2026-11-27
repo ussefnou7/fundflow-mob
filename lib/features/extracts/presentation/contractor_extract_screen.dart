@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/interaction/app_feedback.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/format/arabic_search.dart';
 import '../../../core/format/exact_decimal.dart';
@@ -179,9 +180,11 @@ class _ContractorExtractScreenState extends State<ContractorExtractScreen> {
     }
   }
 
-  void _notify(String value) => ScaffoldMessenger.of(
-    context,
-  ).showSnackBar(SnackBar(content: Text(value)));
+  void _notify(String value) {
+    AppFeedback.success();
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(value)));
+  }
+
   String get _summary {
     String? name(List<ReferenceRecord>? list, String id) => id.isEmpty
         ? null
@@ -263,7 +266,7 @@ class _ContractorExtractScreenState extends State<ContractorExtractScreen> {
             (start + _pageSize).clamp(0, filtered.length),
           );
     return RefreshIndicator(
-      onRefresh: _refresh,
+      onRefresh: () => AppFeedback.refresh(_refresh),
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(
@@ -1549,6 +1552,7 @@ class _CreateExtractSheetState extends State<_CreateExtractSheet> {
   late DateTime _date;
   late final List<_DraftLine> _lines;
   bool _saving = false;
+  bool _saved = false;
   String? _error;
 
   bool get _editing => widget.extract != null;
@@ -1624,11 +1628,19 @@ class _CreateExtractSheetState extends State<_CreateExtractSheet> {
               note: _note.text,
               items: items,
             );
+      if (!mounted) return;
+      setState(() => _saved = true);
+      AppFeedback.success();
+      await Future<void>.delayed(const Duration(milliseconds: 650));
       if (mounted) Navigator.pop(context, _editing ? changed : true);
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
-    } finally {
-      if (mounted) setState(() => _saving = false);
+      AppFeedback.error();
+      if (mounted) {
+        setState(() {
+          _error = error.toString();
+          _saving = false;
+        });
+      }
     }
   }
 
@@ -1638,10 +1650,11 @@ class _CreateExtractSheetState extends State<_CreateExtractSheet> {
     subtitle: _editing
         ? 'عدّل البنود والكميات والأسعار مع الحفاظ على نسب الإنجاز'
         : 'يبدأ إنجاز بنود الأعمال من صفر ويُرفع بالحصر',
-    closeEnabled: !_saving,
+    closeEnabled: !_saving && !_saved,
     footer: AppSheetActions(
       primaryLabel: _editing ? 'حفظ التعديلات' : 'حفظ المستخلص',
       busy: _saving,
+      success: _saved,
       onPrimary: _save,
       secondaryLabel: 'إلغاء',
       onSecondary: () => Navigator.pop(context),

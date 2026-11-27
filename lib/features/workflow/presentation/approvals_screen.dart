@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/interaction/app_feedback.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_pagination.dart';
 import '../../../core/widgets/app_freshness.dart';
@@ -110,7 +111,7 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
   Widget build(BuildContext context) {
     final rows = _inbox?.items ?? const <WorkflowInboxRow>[];
     return RefreshIndicator(
-      onRefresh: _load,
+      onRefresh: () => AppFeedback.refresh(_load),
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),

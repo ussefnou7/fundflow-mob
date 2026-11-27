@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../interaction/app_feedback.dart';
 import '../theme/app_theme.dart';
 
 /// The standard page container for screens whose data can be refreshed.
@@ -23,7 +24,7 @@ class AppRefreshPage extends StatelessWidget {
     final resolvedPadding = padding.resolve(Directionality.of(context));
     final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
     return RefreshIndicator(
-      onRefresh: onRefresh,
+      onRefresh: () => AppFeedback.refresh(onRefresh),
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../theme/app_theme.dart';
+import 'app_press_scale.dart';
 
 /// Opens a bottom sheet with the app's standard frame. [tall] gives forms a
 /// fixed height so attached dropdowns always have room to open.
@@ -172,6 +174,8 @@ class AppSheetActions extends StatelessWidget {
     this.primaryIcon,
     this.busy = false,
     this.busyLabel,
+    this.success = false,
+    this.successLabel = 'تم الحفظ',
     this.secondaryLabel,
     this.onSecondary,
     this.destructive = false,
@@ -182,6 +186,8 @@ class AppSheetActions extends StatelessWidget {
   final IconData? primaryIcon;
   final bool busy;
   final String? busyLabel;
+  final bool success;
+  final String successLabel;
   final String? secondaryLabel;
   final VoidCallback? onSecondary;
   final bool destructive;
@@ -192,51 +198,105 @@ class AppSheetActions extends StatelessWidget {
     return Row(
       children: [
         if (secondaryLabel != null) ...[
-          OutlinedButton(
-            onPressed: busy ? null : onSecondary,
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size(110, 50),
-              foregroundColor: tokens.ink,
-              backgroundColor: tokens.sunken,
-              side: BorderSide(color: tokens.line),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(15),
+          AppPressScale(
+            enabled: !busy && onSecondary != null,
+            child: OutlinedButton(
+              onPressed: busy || onSecondary == null
+                  ? null
+                  : () {
+                      HapticFeedback.selectionClick();
+                      onSecondary!();
+                    },
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(110, 50),
+                foregroundColor: tokens.ink,
+                backgroundColor: tokens.sunken,
+                side: BorderSide(color: tokens.line),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(15),
+                ),
+                textStyle: const TextStyle(
+                  fontFamily: 'Cairo',
+                  fontWeight: FontWeight.w800,
+                  fontSize: 14,
+                ),
               ),
-              textStyle: const TextStyle(
-                fontFamily: 'Cairo',
-                fontWeight: FontWeight.w800,
-                fontSize: 14,
-              ),
+              child: Text(secondaryLabel!),
             ),
-            child: Text(secondaryLabel!),
           ),
           const SizedBox(width: 10),
         ],
         Expanded(
-          child: FilledButton.icon(
-            onPressed: busy ? null : onPrimary,
-            style: FilledButton.styleFrom(
-              minimumSize: const Size.fromHeight(50),
-              backgroundColor: destructive ? AppTokens.danger : tokens.brand,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(15),
+          child: AppPressScale(
+            enabled: !busy && !success && onPrimary != null,
+            child: FilledButton.icon(
+              onPressed: busy || success || onPrimary == null
+                  ? null
+                  : () {
+                      if (destructive) {
+                        HapticFeedback.mediumImpact();
+                      } else {
+                        HapticFeedback.lightImpact();
+                      }
+                      onPrimary!();
+                    },
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(50),
+                backgroundColor: destructive ? AppTokens.danger : tokens.brand,
+                disabledBackgroundColor: busy || success
+                    ? (destructive ? AppTokens.danger : tokens.brand)
+                    : null,
+                disabledForegroundColor: busy || success ? Colors.white : null,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(15),
+                ),
+                textStyle: const TextStyle(
+                  fontFamily: 'Cairo',
+                  fontWeight: FontWeight.w800,
+                  fontSize: 14,
+                ),
               ),
-              textStyle: const TextStyle(
-                fontFamily: 'Cairo',
-                fontWeight: FontWeight.w800,
-                fontSize: 14,
+              icon: AnimatedSwitcher(
+                duration: AppMotion.duration(context, AppMotion.feedback),
+                child: success
+                    ? const Icon(
+                        LucideIcons.circleCheckBig,
+                        key: ValueKey('success'),
+                        size: 18,
+                      )
+                    : busy
+                    ? const SizedBox.square(
+                        key: ValueKey('busy'),
+                        dimension: 17,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : Icon(
+                        primaryIcon ?? LucideIcons.check,
+                        key: const ValueKey('idle'),
+                        size: 18,
+                      ),
+              ),
+              label: AnimatedSwitcher(
+                duration: AppMotion.duration(context, AppMotion.feedback),
+                child: Text(
+                  success
+                      ? successLabel
+                      : busy
+                      ? (busyLabel ?? 'جارٍ الحفظ…')
+                      : primaryLabel,
+                  key: ValueKey(
+                    success
+                        ? 'success-label'
+                        : busy
+                        ? 'busy-label'
+                        : 'idle-label',
+                  ),
+                ),
               ),
             ),
-            icon: busy
-                ? const SizedBox.square(
-                    dimension: 17,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  )
-                : Icon(primaryIcon ?? LucideIcons.check, size: 18),
-            label: Text(busy ? (busyLabel ?? 'جارٍ الحفظ…') : primaryLabel),
           ),
         ),
       ],

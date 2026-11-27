@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/interaction/app_feedback.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/media/invoice_picker.dart';
 import '../../../core/theme/app_theme.dart';
@@ -200,9 +201,12 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
     _loadActive();
   }
 
-  void _notify(String message) => ScaffoldMessenger.of(
-    context,
-  ).showSnackBar(SnackBar(content: Text(message)));
+  void _notify(String message) {
+    AppFeedback.success();
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
 
   Future<void> _pickTreasury() async {
     final id = await showAppSheet<String>(
@@ -509,7 +513,8 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
         ) ??
         false;
     return RefreshIndicator(
-      onRefresh: () => _loadActive(showLoader: false),
+      onRefresh: () =>
+          AppFeedback.refresh(() => _loadActive(showLoader: false)),
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(
@@ -2220,6 +2225,7 @@ class _MovementSheetState extends State<_MovementSheet> {
   String _entryDate = '';
   List<XFile> _invoices = const [];
   bool _saving = false;
+  bool _saved = false;
   String? _error;
 
   @override
@@ -2292,11 +2298,19 @@ class _MovementSheetState extends State<_MovementSheet> {
           depositKind: _depositKind,
         );
       }
+      if (!mounted) return;
+      setState(() => _saved = true);
+      AppFeedback.success();
+      await Future<void>.delayed(const Duration(milliseconds: 650));
       if (mounted) Navigator.pop(context, true);
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
-    } finally {
-      if (mounted) setState(() => _saving = false);
+      AppFeedback.error();
+      if (mounted) {
+        setState(() {
+          _error = error.toString();
+          _saving = false;
+        });
+      }
     }
   }
 
@@ -2330,12 +2344,13 @@ class _MovementSheetState extends State<_MovementSheet> {
     return AppSheetScaffold(
       title: 'حركة خزنة جديدة',
       subtitle: '${widget.treasury.name} · ${widget.treasury.code}',
-      closeEnabled: !_saving,
+      closeEnabled: !_saving && !_saved,
       onClose: () => Navigator.pop(context, false),
       footer: AppSheetActions(
         primaryLabel: 'إرسال للموافقة',
         primaryIcon: LucideIcons.send,
         busy: _saving,
+        success: _saved,
         busyLabel: 'جارٍ الإرسال…',
         onPrimary: _save,
       ),

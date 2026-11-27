@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/interaction/app_feedback.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_filter.dart';
@@ -173,9 +174,12 @@ class _CustodyScreenState extends State<CustodyScreen> {
     }
   }
 
-  void _notify(String message) => ScaffoldMessenger.of(
-    context,
-  ).showSnackBar(SnackBar(content: Text(message)));
+  void _notify(String message) {
+    AppFeedback.success();
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
 
   Future<void> _addExpense() async {
     final saved = await showExpenseForm(

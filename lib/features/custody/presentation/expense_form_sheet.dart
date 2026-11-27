@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/interaction/app_feedback.dart';
 import '../../../core/format/exact_decimal.dart';
 import '../../../core/media/invoice_picker.dart';
 import '../../../core/theme/app_theme.dart';
@@ -72,6 +73,7 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
   bool _loading = true;
   bool _loadingOwner = false;
   bool _busy = false;
+  bool _saved = false;
   String? _error;
 
   bool get _invoiceOptional =>
@@ -225,11 +227,19 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
         ownerId: widget.onBehalf ? _ownerId : null,
         invoicePaths: _invoices.map((image) => image.path).toList(),
       );
+      if (!mounted) return;
+      setState(() => _saved = true);
+      AppFeedback.success();
+      await Future<void>.delayed(const Duration(milliseconds: 650));
       if (mounted) Navigator.pop(context, true);
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
-    } finally {
-      if (mounted) setState(() => _busy = false);
+      AppFeedback.error();
+      if (mounted) {
+        setState(() {
+          _error = error.toString();
+          _busy = false;
+        });
+      }
     }
   }
 
@@ -278,12 +288,13 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
       subtitle: widget.onBehalf
           ? 'يُسجّل البند على عهدة الموظف المختار'
           : 'يُخصم من رصيد عهدتك بعد الحفظ',
-      closeEnabled: !_busy,
+      closeEnabled: !_busy && !_saved,
       onClose: () => Navigator.pop(context, false),
       footer: AppSheetActions(
         primaryLabel: widget.onBehalf ? 'صرف البند' : 'إضافة البند',
         primaryIcon: LucideIcons.check,
         busy: _busy,
+        success: _saved,
         onPrimary: ready ? _submit : null,
       ),
       child: _loading
