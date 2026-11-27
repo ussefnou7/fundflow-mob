@@ -634,7 +634,15 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
             MessagePanel(message: _error!, onRetry: _loadActive),
             const SizedBox(height: 10),
           ],
-          _activeTable(context),
+          AnimatedSwitcher(
+            duration: AppMotion.duration(context, AppMotion.expand),
+            switchInCurve: AppMotion.curve,
+            switchOutCurve: Curves.easeInCubic,
+            child: KeyedSubtree(
+              key: ValueKey('${_tab.name}:$_filterSummary:$_page'),
+              child: _activeTable(context),
+            ),
+          ),
           if (page != null) ...[
             const SizedBox(height: 12),
             AppPagination(
@@ -1237,7 +1245,6 @@ class _TreasuryHero extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     const soft = Color(0xB8FFFFFF);
-    final parts = money(treasury.balance).split('.');
     return Container(
       padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
       decoration: BoxDecoration(
@@ -1348,32 +1355,7 @@ class _TreasuryHero extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.baseline,
             textBaseline: TextBaseline.alphabetic,
             children: [
-              Directionality(
-                textDirection: TextDirection.ltr,
-                child: Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(text: parts.first),
-                      if (parts.length > 1)
-                        TextSpan(
-                          text: '.${parts[1]}',
-                          style: const TextStyle(
-                            fontSize: 22,
-                            color: Color(0xB3FFFFFF),
-                          ),
-                        ),
-                    ],
-                  ),
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 34,
-                    height: 1.3,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -1,
-                    fontFeatures: [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ),
+              _AnimatedBalance(value: treasury.balance),
               const SizedBox(width: 8),
               Text(
                 treasury.currencyCode,
@@ -1389,6 +1371,70 @@ class _TreasuryHero extends StatelessWidget {
       ),
     );
   }
+}
+
+class _AnimatedBalance extends StatefulWidget {
+  const _AnimatedBalance({required this.value});
+
+  final String value;
+
+  @override
+  State<_AnimatedBalance> createState() => _AnimatedBalanceState();
+}
+
+class _AnimatedBalanceState extends State<_AnimatedBalance> {
+  late double _from = _number(widget.value);
+  late double _to = _from;
+
+  static double _number(String value) =>
+      double.tryParse(value.replaceAll(',', '')) ?? 0;
+
+  @override
+  void didUpdateWidget(covariant _AnimatedBalance oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _from = _number(oldWidget.value);
+    _to = _number(widget.value);
+  }
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(begin: _from, end: _to),
+    duration: AppMotion.duration(context, AppMotion.enter),
+    curve: AppMotion.curve,
+    builder: (context, value, _) {
+      final parts = money(value.toStringAsFixed(2)).split('.');
+      return Semantics(
+        label: money(widget.value),
+        excludeSemantics: true,
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(text: parts.first),
+                if (parts.length > 1)
+                  TextSpan(
+                    text: '.${parts[1]}',
+                    style: const TextStyle(
+                      fontSize: 22,
+                      color: Color(0xB3FFFFFF),
+                    ),
+                  ),
+              ],
+            ),
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 34,
+              height: 1.3,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -1,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+      );
+    },
+  );
 }
 
 class _TreasuryOption extends StatelessWidget {

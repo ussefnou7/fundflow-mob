@@ -26,6 +26,10 @@ Future<T?> showAppSheet<T>(
       borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
     ),
     constraints: BoxConstraints(maxHeight: height * .92),
+    sheetAnimationStyle: AnimationStyle(
+      duration: AppMotion.duration(context, AppMotion.enter),
+      reverseDuration: AppMotion.duration(context, AppMotion.expand),
+    ),
     builder: (context) => Directionality(
       textDirection: TextDirection.rtl,
       child: tall

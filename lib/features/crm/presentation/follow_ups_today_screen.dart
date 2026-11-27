@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/navigation/app_page_route.dart';
 import '../../../core/widgets/app_table.dart';
 import '../../custody/presentation/custody_widgets.dart';
 import '../data/crm_repository.dart';
@@ -60,7 +61,7 @@ class _FollowUpsTodayScreenState extends State<FollowUpsTodayScreen> {
               loading: _rows == null,
               rows: rows,
               onTap: (lead) => Navigator.of(context).push(
-                MaterialPageRoute(
+                AppPageRoute(
                   builder: (_) => LeadFileScreen(
                     repository: widget.repository,
                     id: lead.id,

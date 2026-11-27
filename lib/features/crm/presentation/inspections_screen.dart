@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/navigation/app_page_route.dart';
 import '../../../core/time/server_clock.dart';
 import '../../../core/widgets/app_pagination.dart';
 import '../../../core/widgets/app_table.dart';
@@ -47,11 +48,12 @@ class _InspectionsScreenState extends State<InspectionsScreen> {
 
   Future<void> _open(CrmInspection item) async {
     await Navigator.of(context).push(
-      MaterialPageRoute(
+      AppPageRoute(
         builder: (_) => InspectionDetailScreen(
           repository: widget.repository,
           id: item.id,
           permissions: widget.permissions,
+          initialLeadName: item.lead.name,
         ),
       ),
     );
@@ -88,7 +90,16 @@ class _InspectionsScreenState extends State<InspectionsScreen> {
               ],
               cells: (row) => [
                 Text(_dateTime(row.scheduledAt)),
-                AppTableTitle(title: row.lead.name, subtitle: row.lead.mobile),
+                Hero(
+                  tag: 'inspection-lead-${row.id}',
+                  child: Material(
+                    color: Colors.transparent,
+                    child: AppTableTitle(
+                      title: row.lead.name,
+                      subtitle: row.lead.mobile,
+                    ),
+                  ),
+                ),
                 Text(row.lead.area ?? row.address ?? '—'),
                 Text(crmInspectionStatusLabels[row.status] ?? row.status),
                 Text(row.collectedAmount ?? '—'),

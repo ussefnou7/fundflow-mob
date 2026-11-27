@@ -11,10 +11,12 @@ class InspectionDetailScreen extends StatefulWidget {
     required this.repository,
     required this.id,
     required this.permissions,
+    this.initialLeadName,
   });
   final CrmRepository repository;
   final String id;
   final Set<String> permissions;
+  final String? initialLeadName;
   @override
   State<InspectionDetailScreen> createState() => _InspectionDetailScreenState();
 }
@@ -56,7 +58,26 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen> {
   Widget build(BuildContext context) {
     final item = _item;
     return Scaffold(
-      appBar: AppBar(title: const Text('تفاصيل المعاينة')),
+      appBar: AppBar(
+        title: widget.initialLeadName == null
+            ? const Text('تفاصيل المعاينة')
+            : Hero(
+                tag: 'inspection-lead-${widget.id}',
+                child: Material(
+                  color: Colors.transparent,
+                  child: Text(
+                    _item?.lead.name ?? widget.initialLeadName!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontFamily: 'Cairo',
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+      ),
       body: item == null
           ? Center(
               child: _error == null

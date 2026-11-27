@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../../../core/navigation/app_page_route.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_date_picker.dart';
@@ -96,11 +97,12 @@ class _LeadFileScreenState extends State<LeadFileScreen> {
 
   Future<void> _openInspection(CrmInspection item) async {
     await Navigator.of(context).push(
-      MaterialPageRoute(
+      AppPageRoute(
         builder: (_) => InspectionDetailScreen(
           repository: widget.repository,
           id: item.id,
           permissions: widget.permissions,
+          initialLeadName: item.lead.name,
         ),
       ),
     );

@@ -207,7 +207,7 @@ extension AppTokenShades on AppTokens {
 abstract final class AppMotion {
   static const feedback = Duration(milliseconds: 160);
   static const expand = Duration(milliseconds: 180);
-  static const enter = Duration(milliseconds: 220);
+  static const enter = Duration(milliseconds: 240);
   static const curve = Curves.easeOutCubic;
 
   static Duration duration(BuildContext context, Duration value) =>

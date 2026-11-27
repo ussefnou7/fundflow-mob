@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/navigation/app_page_route.dart';
 import '../../../core/time/server_clock.dart';
 import '../../../core/widgets/app_sheet.dart';
 import '../../custody/domain/custody_models.dart' show money;
@@ -58,7 +59,7 @@ class _InspectionDashboardScreenState extends State<InspectionDashboardScreen> {
 
   Future<void> _openInspection(String id) async {
     await Navigator.of(context).push(
-      MaterialPageRoute(
+      AppPageRoute(
         builder: (_) => InspectionDetailScreen(
           repository: widget.repository,
           id: id,
