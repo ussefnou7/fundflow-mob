@@ -3,7 +3,9 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_pagination.dart';
+import '../../../core/widgets/app_freshness.dart';
 import '../../../core/widgets/app_sheet.dart';
+import '../../../core/widgets/app_skeleton.dart';
 import '../../../core/widgets/app_table.dart';
 import '../../custody/domain/custody_models.dart' show shortDate;
 import '../../custody/presentation/custody_widgets.dart';
@@ -37,6 +39,7 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
   WorkflowInbox? _inbox;
   int _page = 0;
   bool _loading = true;
+  DateTime? _cachedAt;
   String? _error;
 
   @override
@@ -51,13 +54,24 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
       _error = null;
     });
     try {
-      final values = await Future.wait([
+      final fresh = Future.wait([
         widget.repository.inbox(page: _page),
         widget.repository.count(),
       ]);
+      if (_inbox == null) {
+        final cached = await widget.repository.cachedInbox(page: _page);
+        if (cached != null && mounted) {
+          setState(() {
+            _inbox = cached.$1;
+            _cachedAt = cached.$2;
+          });
+        }
+      }
+      final values = await fresh;
       if (!mounted) return;
       setState(() {
         _inbox = values[0] as WorkflowInbox;
+        _cachedAt = null;
       });
       widget.onCountChanged?.call(values[1] as WorkflowInboxCount);
     } catch (error) {
@@ -111,6 +125,10 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
             ),
           ),
           const SizedBox(height: 14),
+          if (_cachedAt != null) ...[
+            AppFreshnessNotice(savedAt: _cachedAt!),
+            const SizedBox(height: 10),
+          ],
           if (_loading && _inbox != null) ...[
             const SizedBox(height: 10),
             const LinearProgressIndicator(minHeight: 2),
@@ -119,10 +137,7 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
           if (_error != null)
             MessagePanel(message: _error!, onRetry: _load)
           else if (_loading && _inbox == null)
-            const Padding(
-              padding: EdgeInsets.all(48),
-              child: Center(child: CircularProgressIndicator()),
-            )
+            const AppSkeletonList()
           else if (rows.isEmpty)
             AppEmptyState(
               icon: LucideIcons.inbox,

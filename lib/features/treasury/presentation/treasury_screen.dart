@@ -7,9 +7,11 @@ import '../../../core/media/invoice_picker.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_date_picker.dart';
 import '../../../core/widgets/app_filter.dart';
+import '../../../core/widgets/app_freshness.dart';
 import '../../../core/widgets/app_pagination.dart';
 import '../../../core/widgets/app_select.dart';
 import '../../../core/widgets/app_sheet.dart';
+import '../../../core/widgets/app_skeleton.dart';
 import '../../../core/widgets/app_table.dart';
 import '../../custody/data/custody_repository.dart';
 import '../../custody/domain/custody_models.dart';
@@ -51,6 +53,7 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
   int _page = 0;
   int _pageSize = 20;
   bool _loading = true;
+  DateTime? _cachedAt;
   bool _quickActionsOpen = false;
   String? _error;
 
@@ -73,12 +76,45 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
       _error = null;
     });
     try {
-      final results = await Future.wait([
+      final fresh = Future.wait([
         widget.repository.list(),
         widget.custody.expenseOptions(),
         widget.repository.expenseOptions(),
         if (_canViewIntercompany) widget.repository.intercompanyOptions(),
       ]);
+      if (_treasuries.isEmpty) {
+        final cached = await widget.repository.cachedList();
+        if (cached != null && mounted) {
+          final treasuries = cached.$1;
+          final selectedId =
+              _treasuryId ??
+              treasuries
+                  .where((item) => item.defaultTreasury)
+                  .firstOrNull
+                  ?.id ??
+              treasuries.firstOrNull?.id;
+          setState(() {
+            _treasuries = treasuries;
+            _treasuryId = selectedId;
+            _cachedAt = cached.$2;
+          });
+          if (selectedId != null) {
+            final movements = await widget.repository.cachedMovements(
+              treasuryId: selectedId,
+              status: _status,
+              page: _page,
+              size: _pageSize,
+            );
+            if (movements != null && mounted) {
+              setState(() {
+                _movements = movements.$1;
+                _cachedAt = movements.$2;
+              });
+            }
+          }
+        }
+      }
+      final results = await fresh;
       if (!mounted) return;
       final treasuries = results[0] as List<TreasuryAccount>;
       setState(() {
@@ -88,6 +124,7 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
         _intercompanyOptions = _canViewIntercompany
             ? results[3] as IntercompanyOptions
             : null;
+        _cachedAt = null;
         _treasuryId ??=
             treasuries.where((item) => item.defaultTreasury).firstOrNull?.id ??
             treasuries.firstOrNull?.id;
@@ -230,6 +267,30 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
       ),
     );
     if (decision == null || !mounted) return;
+    final previous = _movements;
+    final nextStatus = decision.$1 == 'APPROVED' ? 'EXECUTED' : 'REJECTED';
+    if (previous != null) {
+      final remove = _status == 'PENDING';
+      final items = remove
+          ? previous.items.where((item) => item.id != movement.id).toList()
+          : previous.items
+                .map(
+                  (item) => item.id == movement.id
+                      ? item.copyWith(status: nextStatus)
+                      : item,
+                )
+                .toList();
+      setState(() {
+        _movements = TreasuryMovementPage(
+          items: items,
+          total: remove && previous.total > 0
+              ? previous.total - 1
+              : previous.total,
+          page: previous.page,
+          size: previous.size,
+        );
+      });
+    }
     try {
       await widget.repository.review(
         movement,
@@ -240,7 +301,15 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
       _notify(decision.$1 == 'APPROVED' ? 'تم اعتماد الحركة' : 'تم رفض الحركة');
       await _initialize();
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) {
+        setState(() {
+          _movements = previous;
+          _error = error.toString();
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تعذر تنفيذ القرار؛ تمت إعادة الحركة.')),
+        );
+      }
     }
   }
 
@@ -415,7 +484,10 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
   Widget build(BuildContext context) {
     final selected = _selected;
     if (_loading && selected == null) {
-      return const Center(child: CircularProgressIndicator());
+      return ListView(
+        padding: const EdgeInsets.all(AppSpace.md),
+        children: const [AppSkeletonList(rows: 2, showHero: true)],
+      );
     }
     if (_error != null && selected == null) {
       return Padding(
@@ -449,6 +521,10 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
         children: [
           const PageHeader(title: 'الخزن'),
           const SizedBox(height: 14),
+          if (_cachedAt != null) ...[
+            AppFreshnessNotice(savedAt: _cachedAt!),
+            const SizedBox(height: 10),
+          ],
           _TreasuryHero(
             treasury: selected,
             onSwitch: _treasuries.length > 1 ? _pickTreasury : null,

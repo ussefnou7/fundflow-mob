@@ -1,12 +1,17 @@
+import 'dart:async';
+
+import '../../../core/cache/last_seen_cache.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_error.dart';
 import '../../../core/format/exact_decimal.dart';
 import '../domain/extract_models.dart';
 
 class ExtractRepository {
-  const ExtractRepository(this._client);
+  const ExtractRepository(this._client, {LastSeenCache? cache})
+    : _cache = cache;
 
   final ApiClient _client;
+  final LastSeenCache? _cache;
 
   Future<ExtractOptions> options() async => ExtractOptions.fromJson(
     requireMap(await _client.get('/contractor-extracts/options')),
@@ -22,12 +27,40 @@ class ExtractRepository {
       if (centerId != null && centerId.isNotEmpty) 'centerId': centerId,
     };
     final suffix = query.isEmpty ? '' : '?${Uri(queryParameters: query).query}';
-    return requireList(await _client.get('/contractor-extracts$suffix'))
+    final json = requireList(await _client.get('/contractor-extracts$suffix'));
+    unawaited(_cache?.write('extracts::$suffix', json));
+    return json
         .whereType<Map>()
         .map(
           (item) => ContractorExtract.fromJson(Map<String, dynamic>.from(item)),
         )
         .toList(growable: false);
+  }
+
+  Future<(List<ContractorExtract>, DateTime)?> cachedList({
+    String? contractorId,
+    String? centerId,
+  }) async {
+    final query = <String, String>{
+      if (contractorId != null && contractorId.isNotEmpty)
+        'contractorId': contractorId,
+      if (centerId != null && centerId.isNotEmpty) 'centerId': centerId,
+    };
+    final suffix = query.isEmpty ? '' : '?${Uri(queryParameters: query).query}';
+    final cached = await _cache?.read('extracts::$suffix');
+    if (cached?.data case final List data) {
+      return (
+        data
+            .whereType<Map>()
+            .map(
+              (item) =>
+                  ContractorExtract.fromJson(Map<String, dynamic>.from(item)),
+            )
+            .toList(growable: false),
+        cached!.savedAt,
+      );
+    }
+    return null;
   }
 
   Future<ContractorExtract> get(String id) async => ContractorExtract.fromJson(

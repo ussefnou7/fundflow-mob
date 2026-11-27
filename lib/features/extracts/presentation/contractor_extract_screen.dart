@@ -8,9 +8,11 @@ import '../../../core/format/exact_decimal.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_date_picker.dart';
 import '../../../core/widgets/app_filter.dart';
+import '../../../core/widgets/app_freshness.dart';
 import '../../../core/widgets/app_pagination.dart';
 import '../../../core/widgets/app_select.dart';
 import '../../../core/widgets/app_sheet.dart';
+import '../../../core/widgets/app_skeleton.dart';
 import '../../../core/widgets/app_table.dart';
 import '../../custody/domain/custody_models.dart' show shortDate;
 import '../../custody/presentation/custody_widgets.dart';
@@ -39,6 +41,7 @@ class _ContractorExtractScreenState extends State<ContractorExtractScreen> {
   String? _expandedId, _error;
   int _page = 0, _pageSize = 10;
   bool _loading = true;
+  DateTime? _cachedAt;
 
   bool get _canApprove =>
       widget.permissions.contains('CONTRACTOR_EXTRACT_APPROVE');
@@ -81,14 +84,25 @@ class _ContractorExtractScreenState extends State<ContractorExtractScreen> {
       _error = null;
     });
     try {
-      final values = await Future.wait([
+      final fresh = Future.wait([
         widget.repository.options(),
         widget.repository.list(),
       ]);
+      if (_extracts.isEmpty) {
+        final cached = await widget.repository.cachedList();
+        if (cached != null && mounted) {
+          setState(() {
+            _extracts = cached.$1;
+            _cachedAt = cached.$2;
+          });
+        }
+      }
+      final values = await fresh;
       if (!mounted) return;
       setState(() {
         _options = values[0] as ExtractOptions;
         _extracts = values[1] as List<ContractorExtract>;
+        _cachedAt = null;
       });
     } catch (error) {
       if (mounted) setState(() => _error = error.toString());
@@ -270,6 +284,10 @@ class _ContractorExtractScreenState extends State<ContractorExtractScreen> {
                 : null,
           ),
           const SizedBox(height: 14),
+          if (_cachedAt != null) ...[
+            AppFreshnessNotice(savedAt: _cachedAt!),
+            const SizedBox(height: 10),
+          ],
           TextField(
             controller: _search,
             textAlign: TextAlign.right,
@@ -310,10 +328,7 @@ class _ContractorExtractScreenState extends State<ContractorExtractScreen> {
           if (_error != null)
             MessagePanel(message: _error!, onRetry: _initialize)
           else if (_loading && _extracts.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(40),
-              child: Center(child: CircularProgressIndicator()),
-            )
+            const AppSkeletonList()
           else if (visible.isEmpty)
             const AppEmptyState(
               icon: LucideIcons.fileSpreadsheet,

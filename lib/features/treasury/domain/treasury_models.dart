@@ -101,6 +101,28 @@ class TreasuryMovement {
   final String? contractorName;
   final String? depositKind;
   final int version;
+
+  TreasuryMovement copyWith({String? status}) => TreasuryMovement(
+    id: id,
+    treasuryId: treasuryId,
+    treasuryName: treasuryName,
+    type: type,
+    status: status ?? this.status,
+    amount: amount,
+    entryDate: entryDate,
+    version: version,
+    method: method,
+    description: description,
+    recipientName: recipientName,
+    destinationTreasuryName: destinationTreasuryName,
+    creatorName: creatorName,
+    reviewerName: reviewerName,
+    reviewReason: reviewReason,
+    categoryName: categoryName,
+    centerName: centerName,
+    contractorName: contractorName,
+    depositKind: depositKind,
+  );
 }
 
 class TreasuryMovementPage {

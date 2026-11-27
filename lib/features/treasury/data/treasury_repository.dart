@@ -1,19 +1,43 @@
+import 'dart:async';
+
+import '../../../core/cache/last_seen_cache.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_error.dart';
 import '../domain/treasury_models.dart';
 
 class TreasuryRepository {
-  const TreasuryRepository(this._client);
+  const TreasuryRepository(this._client, {LastSeenCache? cache})
+    : _cache = cache;
   final ApiClient _client;
+  final LastSeenCache? _cache;
 
-  Future<List<TreasuryAccount>> list() async =>
-      requireList(await _client.get('/treasuries'))
-          .map(
-            (item) => TreasuryAccount.fromJson(
-              Map<String, dynamic>.from(item as Map),
-            ),
-          )
-          .toList();
+  Future<List<TreasuryAccount>> list() async {
+    final json = requireList(await _client.get('/treasuries'));
+    unawaited(_cache?.write('treasuries', json));
+    return json
+        .map(
+          (item) =>
+              TreasuryAccount.fromJson(Map<String, dynamic>.from(item as Map)),
+        )
+        .toList();
+  }
+
+  Future<(List<TreasuryAccount>, DateTime)?> cachedList() async {
+    final cached = await _cache?.read('treasuries');
+    if (cached?.data case final List data) {
+      return (
+        data
+            .whereType<Map>()
+            .map(
+              (item) =>
+                  TreasuryAccount.fromJson(Map<String, dynamic>.from(item)),
+            )
+            .toList(growable: false),
+        cached!.savedAt,
+      );
+    }
+    return null;
+  }
 
   Future<TreasuryMovementPage> movements({
     required String treasuryId,
@@ -29,9 +53,33 @@ class TreasuryRepository {
         'size': '$size',
       },
     ).query;
-    return TreasuryMovementPage.fromJson(
-      requireMap(await _client.get('/treasuries/movements?$query')),
-    );
+    final json = requireMap(await _client.get('/treasuries/movements?$query'));
+    unawaited(_cache?.write('treasury-movements::$query', json));
+    return TreasuryMovementPage.fromJson(json);
+  }
+
+  Future<(TreasuryMovementPage, DateTime)?> cachedMovements({
+    required String treasuryId,
+    String status = '',
+    int page = 0,
+    int size = 20,
+  }) async {
+    final query = Uri(
+      queryParameters: {
+        'treasuryId': treasuryId,
+        if (status.isNotEmpty) 'status': status,
+        'page': '$page',
+        'size': '$size',
+      },
+    ).query;
+    final cached = await _cache?.read('treasury-movements::$query');
+    if (cached?.data case final Map data) {
+      return (
+        TreasuryMovementPage.fromJson(Map<String, dynamic>.from(data)),
+        cached!.savedAt,
+      );
+    }
+    return null;
   }
 
   Future<DirectExpenseOptions> expenseOptions() async =>

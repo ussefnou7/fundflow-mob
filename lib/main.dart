@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'app/app.dart';
+import 'core/cache/last_seen_cache.dart';
 import 'core/network/api_client.dart';
 import 'features/auth/application/auth_controller.dart';
 import 'features/auth/data/auth_repository.dart';
@@ -25,6 +26,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
     final client = await ApiClient.create();
+    final lastSeen = SecureLastSeenCache();
     final preferences = await SharedPreferences.getInstance();
     final notificationRepository = NotificationRepository(client);
     final pushNotifications = PushNotificationService(
@@ -39,15 +41,15 @@ Future<void> main() async {
       repository: WorkspaceRepository(client),
       custody: CustodyRepository(client),
       settings: SettingsRepository(client),
-      extracts: ExtractRepository(client),
+      extracts: ExtractRepository(client, cache: lastSeen),
       notifications: notificationRepository,
-      treasury: TreasuryRepository(client),
+      treasury: TreasuryRepository(client, cache: lastSeen),
       scm: ScmRepository(client),
       crm: CrmRepository(client),
       meetings: MeetingsRepository(client),
-      workflow: WorkflowRepository(client),
+      workflow: WorkflowRepository(client, cache: lastSeen),
       users: UsersRepository(client),
-      dashboard: DashboardRepository(client),
+      dashboard: DashboardRepository(client, cache: lastSeen),
     );
     controller.onSessionEnded = () {
       workspace.reset();
@@ -58,6 +60,10 @@ Future<void> main() async {
     workspace.addListener(() {
       client.operationScope = controller.user?.id;
       client.companyId = workspace.context?.activeCompanyId;
+      lastSeen.setScope(
+        userId: controller.user?.id,
+        companyId: workspace.context?.activeCompanyId,
+      );
     });
     client.onSessionExpired = controller.expireSession;
     runApp(

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -204,6 +206,49 @@ void main() {
     expect(find.text('التاريخ *'), findsOneWidget);
     expect(find.text('السبب *'), findsOneWidget);
     expect(find.text('تأكيد العكس'), findsOneWidget);
+  });
+
+  testWidgets('approval updates immediately and then reconciles with server', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final repository = _DelayedReviewTreasuryRepository();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light(),
+        home: Directionality(
+          textDirection: TextDirection.rtl,
+          child: Scaffold(
+            body: TreasuryScreen(
+              repository: repository,
+              custody: _FakeCustodyRepository(),
+              permissions: const {'TREASURY_VIEW', 'TREASURY_APPROVE'},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('إيداع بالخزنة'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('اعتماد الحركة'));
+    await tester.pumpAndSettle(const Duration(milliseconds: 50));
+
+    expect(repository.reviewStarted, isTrue);
+    expect(find.text('معتمدة'), findsOneWidget);
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/phase1_optimistic_approval_390x844.png'),
+    );
+
+    repository.completeReview();
+    await tester.pumpAndSettle();
+    expect(find.text('معتمدة'), findsOneWidget);
   });
 }
 
@@ -425,6 +470,51 @@ class _FakeTreasuryRepository extends TreasuryRepository {
     page: page,
     size: size,
   );
+}
+
+class _DelayedReviewTreasuryRepository extends _FakeTreasuryRepository {
+  final _review = Completer<void>();
+  bool reviewStarted = false;
+  bool reviewed = false;
+
+  @override
+  Future<void> review(
+    TreasuryMovement movement,
+    String decision, {
+    String? reason,
+  }) {
+    reviewStarted = true;
+    return _review.future;
+  }
+
+  void completeReview() {
+    reviewed = true;
+    _review.complete();
+  }
+
+  @override
+  Future<TreasuryMovementPage> movements({
+    required String treasuryId,
+    String status = '',
+    int page = 0,
+    int size = 20,
+  }) async {
+    final pageData = await super.movements(
+      treasuryId: treasuryId,
+      status: status,
+      page: page,
+      size: size,
+    );
+    if (!reviewed) return pageData;
+    return TreasuryMovementPage(
+      items: [
+        for (final item in pageData.items) item.copyWith(status: 'EXECUTED'),
+      ],
+      total: pageData.total,
+      page: pageData.page,
+      size: pageData.size,
+    );
+  }
 }
 
 class _FakeCustodyRepository extends CustodyRepository {

@@ -1,11 +1,16 @@
+import 'dart:async';
+
+import '../../../core/cache/last_seen_cache.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_error.dart';
 import '../domain/workflow_models.dart';
 
 class WorkflowRepository {
-  const WorkflowRepository(this._client);
+  const WorkflowRepository(this._client, {LastSeenCache? cache})
+    : _cache = cache;
 
   final ApiClient _client;
+  final LastSeenCache? _cache;
 
   Future<WorkflowInbox> inbox({
     String stage = 'APPROVAL',
@@ -21,9 +26,33 @@ class WorkflowRepository {
         'size': '$size',
       },
     ).query;
-    return WorkflowInbox.fromJson(
-      requireMap(await _client.get('/workflow/inbox?$query')),
-    );
+    final json = requireMap(await _client.get('/workflow/inbox?$query'));
+    unawaited(_cache?.write('workflow-inbox::$query', json));
+    return WorkflowInbox.fromJson(json);
+  }
+
+  Future<(WorkflowInbox, DateTime)?> cachedInbox({
+    String stage = 'APPROVAL',
+    bool all = false,
+    int page = 0,
+    int size = 20,
+  }) async {
+    final query = Uri(
+      queryParameters: {
+        'stage': stage,
+        'all': '$all',
+        'page': '$page',
+        'size': '$size',
+      },
+    ).query;
+    final cached = await _cache?.read('workflow-inbox::$query');
+    if (cached?.data case final Map data) {
+      return (
+        WorkflowInbox.fromJson(Map<String, dynamic>.from(data)),
+        cached!.savedAt,
+      );
+    }
+    return null;
   }
 
   Future<WorkflowInboxCount> count() async => WorkflowInboxCount.fromJson(

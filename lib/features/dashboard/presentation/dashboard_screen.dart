@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/app_freshness.dart';
 import '../../../core/widgets/app_refresh_page.dart';
+import '../../../core/widgets/app_skeleton.dart';
 import '../../../core/widgets/app_table.dart';
 import '../../custody/domain/custody_models.dart' show money;
 import '../../custody/presentation/custody_widgets.dart';
@@ -70,6 +72,7 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   FollowUpBoard? _board;
+  DateTime? _cachedAt;
   String? _error;
 
   @override
@@ -81,8 +84,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Future<void> _load() async {
     setState(() => _error = null);
     try {
-      final board = await widget.repository.load();
-      if (mounted) setState(() => _board = board);
+      final fresh = widget.repository.load();
+      if (_board == null) {
+        final cached = await widget.repository.cached();
+        if (cached != null && mounted) {
+          setState(() {
+            _board = cached.$1;
+            _cachedAt = cached.$2;
+          });
+        }
+      }
+      final board = await fresh;
+      if (mounted) {
+        setState(() {
+          _board = board;
+          _cachedAt = null;
+        });
+      }
     } catch (error) {
       if (mounted) setState(() => _error = error.toString());
     }
@@ -96,14 +114,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
       onRefresh: _load,
       children: [
         const PageHeader(title: 'لوحة المتابعة'),
+        if (_cachedAt != null) ...[
+          const SizedBox(height: AppSpace.sm),
+          AppFreshnessNotice(savedAt: _cachedAt!),
+        ],
         const SizedBox(height: AppSpace.md),
         if (_error != null)
           MessagePanel(message: _error!, onRetry: _load)
         else if (board == null)
-          const Padding(
-            padding: EdgeInsets.all(AppSpace.xl),
-            child: Center(child: CircularProgressIndicator()),
-          )
+          const AppSkeletonList(rows: 2, showHero: true)
         else ...[
           if (board.liquidity != null)
             _LiquidityHero(
