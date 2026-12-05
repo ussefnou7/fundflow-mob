@@ -894,7 +894,8 @@ class _WorkspaceShellState extends State<WorkspaceShell>
     } else if (kind.startsWith('CONTRACTOR_EXTRACT_')) {
       _selectPage(pages, 'المستخلصات');
     } else if (kind.startsWith('EXPENSE_') ||
-        kind == 'SETTLED_EXPENSE_REJECTED') {
+        kind == 'SETTLED_EXPENSE_REJECTED' ||
+        kind == 'SETTLED_EXPENSE_EDITED') {
       final hasAggregate = pages.any((page) => page.label == 'مجمع العهد');
       _selectPage(pages, hasAggregate ? 'مجمع العهد' : 'العهدة');
     }

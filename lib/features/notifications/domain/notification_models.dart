@@ -62,6 +62,7 @@ class AppNotification {
     'EXPENSE_REJECTED' || 'SETTLED_EXPENSE_REJECTED' => 'تم رفض المصروف',
     'EXPENSE_UPDATED' => 'تم تعديل بند المصروف',
     'EXPENSE_CORRECTED' => 'تصحيح إداري لبند المصروف',
+    'SETTLED_EXPENSE_EDITED' => 'تعديل بند مُصفّى',
     'CONTRACTOR_EXTRACT_REQUESTED' => 'مستخلص بانتظار الاعتماد',
     'CONTRACTOR_EXTRACT_APPROVED' => 'تم اعتماد المستخلص',
     'CONTRACTOR_EXTRACT_REJECTED' => 'تم رفض المستخلص',
