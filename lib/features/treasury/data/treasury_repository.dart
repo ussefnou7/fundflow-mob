@@ -39,6 +39,19 @@ class TreasuryRepository {
     return null;
   }
 
+  /// The balance split (GET /api/treasuries/{id}/balances).
+  Future<TreasuryBalances> balances(String treasuryId) async =>
+      TreasuryBalances.fromJson(
+        requireMap(await _client.get('/treasuries/$treasuryId/balances')),
+      );
+
+  /// One movement on its own (GET /api/treasuries/movements/{id}), for a
+  /// notification that points at it.
+  Future<TreasuryMovement> movement(String id) async =>
+      TreasuryMovement.fromJson(
+        requireMap(await _client.get('/treasuries/movements/$id')),
+      );
+
   Future<TreasuryMovementPage> movements({
     required String treasuryId,
     String status = '',
@@ -56,6 +69,26 @@ class TreasuryRepository {
     final json = requireMap(await _client.get('/treasuries/movements?$query'));
     unawaited(_cache?.write('treasury-movements::$query', json));
     return TreasuryMovementPage.fromJson(json);
+  }
+
+  /// «دفعات المقاولين»: treasury payments to a contractor, from every
+  /// treasury (GET /api/treasuries/movements?contractorPayments=true).
+  Future<TreasuryMovementPage> contractorPayments({
+    String status = '',
+    int page = 0,
+    int size = 20,
+  }) async {
+    final query = Uri(
+      queryParameters: {
+        'contractorPayments': 'true',
+        if (status.isNotEmpty) 'status': status,
+        'page': '$page',
+        'size': '$size',
+      },
+    ).query;
+    return TreasuryMovementPage.fromJson(
+      requireMap(await _client.get('/treasuries/movements?$query')),
+    );
   }
 
   Future<(TreasuryMovementPage, DateTime)?> cachedMovements({

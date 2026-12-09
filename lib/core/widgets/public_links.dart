@@ -5,6 +5,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../config/app_config.dart';
+import '../theme/app_text.dart';
+import 'app_toast.dart';
 
 /// Opens a public web page (privacy policy, support) in an in-app browser.
 Future<void> _open(BuildContext context, String url, String failure) async {
@@ -13,9 +15,7 @@ Future<void> _open(BuildContext context, String url, String failure) async {
     mode: LaunchMode.inAppBrowserView,
   );
   if (!opened && context.mounted) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(failure)));
+    showAppToast(context, failure, tone: AppTone.danger);
   }
 }
 

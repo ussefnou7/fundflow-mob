@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/widgets/monetizer_loader.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/format/exact_decimal.dart';
 import '../../../core/theme/app_theme.dart';
@@ -9,7 +10,12 @@ import '../../../core/widgets/app_date_picker.dart';
 import '../../../core/widgets/app_pagination.dart';
 import '../../../core/widgets/app_select.dart';
 import '../../../core/widgets/app_sheet.dart';
+import '../../../core/widgets/app_text_field.dart';
 import '../../../core/widgets/app_table.dart';
+import '../../../core/widgets/app_screen.dart';
+import '../../../core/widgets/app_skeleton.dart';
+import '../../../core/widgets/app_dialogs.dart';
+import '../../../core/widgets/app_toast.dart';
 import '../../custody/domain/custody_models.dart' show shortDate;
 import '../../custody/presentation/custody_widgets.dart';
 import '../../workflow/data/workflow_repository.dart';
@@ -146,62 +152,54 @@ class _ScmDocumentsScreenState extends State<ScmDocumentsScreen> {
   @override
   Widget build(BuildContext context) {
     final items = _result?.items ?? const <ScmDocumentSummary>[];
-    return RefreshIndicator(
-      onRefresh: _load,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
-        children: [
-          PageHeader(
-            title: _title(widget.kind),
-            subtitle: '${_result?.total ?? 0} مستند',
-            action: _canCreate
-                ? AppAddButton(
-                    key: ValueKey('create-${widget.kind.name}'),
-                    label: _createLabel,
-                    onPressed: _create,
-                  )
-                : null,
+    return AppScreen(
+      title: _title(widget.kind),
+      subtitle: '${_result?.total ?? 0} مستند',
+      actions: [
+        if (_canCreate)
+          AppAddButton(
+            key: ValueKey('create-${widget.kind.name}'),
+            label: _createLabel,
+            onPressed: _create,
           ),
-          if (widget.kind == ScmDocumentKind.receipts) ...[
-            const SizedBox(height: 10),
-            _ScmFlowHint(kind: widget.kind),
-          ],
-          if (_loading && _result != null) ...[
-            const SizedBox(height: 10),
-            const LinearProgressIndicator(minHeight: 2),
-          ],
-          const SizedBox(height: 12),
-          if (_error != null)
-            MessagePanel(message: _error!, onRetry: _load)
-          else if (_loading && _result == null)
-            const Padding(
-              padding: EdgeInsets.all(48),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (items.isEmpty)
-            AppEmptyState(
-              icon: _icon(widget.kind),
-              title: 'لا توجد ${_title(widget.kind)}',
-            )
-          else ...[
-            for (final item in items) ...[
-              _ScmDocumentCard(item: item, onTap: () => _open(item)),
-              const SizedBox(height: 10),
-            ],
-            AppPagination(
-              page: _page,
-              size: _result!.size,
-              total: _result!.total,
-              disabled: _loading,
-              onChanged: (page) {
-                setState(() => _page = page);
-                _load();
-              },
-            ),
-          ],
+      ],
+      onRefresh: _load,
+      body: [
+        if (widget.kind == ScmDocumentKind.receipts) ...[
+          _ScmFlowHint(kind: widget.kind),
+          const SizedBox(height: 10),
         ],
-      ),
+        if (_loading && _result != null) ...[
+          const LinearProgressIndicator(minHeight: 2),
+          const SizedBox(height: 10),
+        ],
+        if (_error != null)
+          AppErrorPanel(error: _error, onRetry: _load)
+        else if (_loading && _result == null)
+          const AppSkeletonList(rows: 3)
+        else if (items.isEmpty)
+          AppEmptyState(
+            icon: _icon(widget.kind),
+            title: 'لا توجد ${_title(widget.kind)}',
+          )
+        else ...[
+          for (final item in items) ...[
+            _ScmDocumentCard(item: item, onTap: () => _open(item)),
+            const SizedBox(height: 10),
+          ],
+          AppPagination(
+            page: _page,
+            size: _result!.size,
+            total: _result!.total,
+            disabled: _loading,
+            onChanged: (page) {
+              setState(() => _page = page);
+              _load();
+            },
+          ),
+        ],
+        const SizedBox(height: 24),
+      ],
     );
   }
 }
@@ -333,6 +331,35 @@ class _ScmDocumentSheetState extends State<_ScmDocumentSheet> {
 
   bool get _canEdit => _detail?.status == 'DRAFT' && _canSubmit;
 
+  /// A posted cash invoice is rejected under custody review, as its custody
+  /// line would be: both go, and its goods leave the warehouse.
+  bool get _canRejectCash =>
+      widget.kind == ScmDocumentKind.cashPurchases &&
+      _detail?.status == 'POSTED' &&
+      widget.permissions.contains('CUSTODY_EXPENSE_REVIEW');
+
+  Future<void> _rejectCash() async {
+    final reason = await showAppReasonSheet(
+      context,
+      title: 'رفض الفاتورة النقدية',
+      confirmLabel: 'رفض الفاتورة',
+      label: 'سبب الرفض',
+      message: 'يُرفض بند العهدة معها وتخرج خاماتها من المخزن.',
+    );
+    if (reason == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await widget.repository.rejectCashPurchase(_detail!.id, reason);
+      if (!mounted) return;
+      showAppToast(context, 'تم رفض الفاتورة', tone: AppTone.success);
+      Navigator.pop(context, true);
+    } catch (error) {
+      if (mounted) showAppErrorToast(context, error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   bool get _canSubmit => switch (widget.kind) {
     ScmDocumentKind.requests =>
       widget.permissions.contains('SCM_REQUESTS_CREATE') &&
@@ -386,11 +413,20 @@ class _ScmDocumentSheetState extends State<_ScmDocumentSheet> {
             secondaryLabel: _canEdit ? 'تعديل' : 'إغلاق',
             onSecondary: _canEdit ? _edit : () => Navigator.pop(context),
           )
+        : _canRejectCash
+        ? AppSheetActions(
+            primaryLabel: 'رفض الفاتورة',
+            destructive: true,
+            busy: _busy,
+            onPrimary: _rejectCash,
+            secondaryLabel: 'إغلاق',
+            onSecondary: () => Navigator.pop(context),
+          )
         : null,
     child: _error != null
         ? MessagePanel(message: _error!, onRetry: _load)
         : _detail == null
-        ? const Center(child: CircularProgressIndicator())
+        ? const Center(child: MonetizerLoader())
         : Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -706,7 +742,7 @@ class _PurchaseRequestSheetState extends State<_PurchaseRequestSheet> {
       onSecondary: () => Navigator.pop(context),
     ),
     child: _options == null && _error == null
-        ? const Center(child: CircularProgressIndicator())
+        ? const Center(child: MonetizerLoader())
         : Form(
             key: _form,
             child: Column(
@@ -751,11 +787,11 @@ class _PurchaseRequestSheetState extends State<_PurchaseRequestSheet> {
                       ],
                     ),
                     const SizedBox(height: 12),
-                    TextFormField(
+                    AppTextField(
+                      label: 'ملاحظات',
                       controller: _notes,
                       minLines: 2,
                       maxLines: 4,
-                      decoration: const InputDecoration(labelText: 'ملاحظات'),
                     ),
                   ],
                 ),
@@ -975,7 +1011,7 @@ class _PurchaseDocumentSheetState extends State<_PurchaseDocumentSheet> {
       onSecondary: () => Navigator.pop(context),
     ),
     child: _options == null && _error == null
-        ? const Center(child: CircularProgressIndicator())
+        ? const Center(child: MonetizerLoader())
         : Form(
             key: _form,
             child: Column(
@@ -1019,11 +1055,9 @@ class _PurchaseDocumentSheetState extends State<_PurchaseDocumentSheet> {
                     ),
                     if (_cash && _supplierId.isEmpty) ...[
                       const SizedBox(height: 12),
-                      TextFormField(
+                      AppTextField(
+                        label: 'اسم مورد غير مسجل',
                         controller: _supplierName,
-                        decoration: const InputDecoration(
-                          labelText: 'اسم مورد غير مسجل',
-                        ),
                       ),
                     ],
                     if (_cash) ...[
@@ -1042,11 +1076,9 @@ class _PurchaseDocumentSheetState extends State<_PurchaseDocumentSheet> {
                             setState(() => _categoryId = value ?? ''),
                       ),
                       const SizedBox(height: 12),
-                      TextFormField(
+                      AppTextField(
+                        label: 'رقم الفاتورة',
                         controller: _invoiceNo,
-                        decoration: const InputDecoration(
-                          labelText: 'رقم الفاتورة',
-                        ),
                       ),
                     ] else ...[
                       const SizedBox(height: 12),
@@ -1073,14 +1105,13 @@ class _PurchaseDocumentSheetState extends State<_PurchaseDocumentSheet> {
                           ),
                           const SizedBox(width: 8),
                           Expanded(
-                            child: TextFormField(
+                            child: AppTextField(
+                              label: 'العملة',
+                              required: true,
+                              showCounter: false,
                               controller: _currency,
                               textCapitalization: TextCapitalization.characters,
                               maxLength: 3,
-                              decoration: const InputDecoration(
-                                labelText: 'العملة *',
-                                counterText: '',
-                              ),
                               onChanged: (_) => setState(() {}),
                               validator: (value) =>
                                   RegExp(
@@ -1094,13 +1125,11 @@ class _PurchaseDocumentSheetState extends State<_PurchaseDocumentSheet> {
                       ),
                     ],
                     const SizedBox(height: 12),
-                    TextFormField(
+                    AppTextField(
+                      label: 'مصاريف النقل',
                       controller: _transportCost,
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
-                      ),
-                      decoration: const InputDecoration(
-                        labelText: 'مصاريف النقل',
                       ),
                       onChanged: (_) => setState(() {}),
                       validator: (value) {
@@ -1137,11 +1166,11 @@ class _PurchaseDocumentSheetState extends State<_PurchaseDocumentSheet> {
                         ),
                     ],
                     const SizedBox(height: 12),
-                    TextFormField(
+                    AppTextField(
+                      label: 'ملاحظات',
                       controller: _notes,
                       minLines: 2,
                       maxLines: 4,
-                      decoration: const InputDecoration(labelText: 'ملاحظات'),
                     ),
                   ],
                 ),
@@ -1264,16 +1293,16 @@ class _ReceiptEditSheetState extends State<_ReceiptEditSheet> {
             onChanged: (value) => setState(() => _date = value),
           ),
           const SizedBox(height: 12),
-          TextFormField(
+          AppTextField(
+            label: 'رقم إذن المورد',
             controller: _supplierDeliveryNo,
-            decoration: const InputDecoration(labelText: 'رقم إذن المورد'),
           ),
           const SizedBox(height: 12),
-          TextFormField(
+          AppTextField(
+            label: 'ملاحظات',
             controller: _notes,
             minLines: 2,
             maxLines: 4,
-            decoration: const InputDecoration(labelText: 'ملاحظات'),
           ),
           const SizedBox(height: 16),
           Text(
@@ -1287,13 +1316,11 @@ class _ReceiptEditSheetState extends State<_ReceiptEditSheet> {
               style: const TextStyle(fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 6),
-            TextFormField(
+            AppTextField(
+              label: 'المستلم (${source.unit})',
               controller: _lines[index].quantity,
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
-              ),
-              decoration: InputDecoration(
-                labelText: 'المستلم (${source.unit})',
               ),
               validator: (value) {
                 if (value == null || value.trim().isEmpty) return null;
@@ -1305,9 +1332,9 @@ class _ReceiptEditSheetState extends State<_ReceiptEditSheet> {
               },
             ),
             const SizedBox(height: 8),
-            TextFormField(
+            AppTextField(
+              label: 'ملاحظات البند',
               controller: _lines[index].notes,
-              decoration: const InputDecoration(labelText: 'ملاحظات البند'),
             ),
             const SizedBox(height: 14),
           ],
@@ -1355,23 +1382,14 @@ class _DateField extends StatelessWidget {
   final ValueChanged<DateTime> onChanged;
 
   @override
-  Widget build(BuildContext context) => InkWell(
-    onTap: () async {
-      final selected = await showAppDatePicker(
-        context: context,
-        initialDate: value ?? DateTime.now(),
-        firstDate: DateTime(2020),
-        lastDate: DateTime(2100),
-      );
-      if (selected != null) onChanged(selected);
-    },
-    child: InputDecorator(
-      decoration: InputDecoration(
-        labelText: label,
-        suffixIcon: const Icon(LucideIcons.calendarDays, size: 17),
-      ),
-      child: Text(value == null ? 'اختياري' : shortDate(value.toString())),
-    ),
+  Widget build(BuildContext context) => AppDateField(
+    label: label,
+    value: value == null
+        ? ''
+        : '${value!.year}-${value!.month.toString().padLeft(2, '0')}-${value!.day.toString().padLeft(2, '0')}',
+    firstDate: DateTime(2020),
+    lastDate: DateTime(2100),
+    onChanged: (iso) => onChanged(DateTime.parse(iso)),
   );
 }
 
@@ -1403,85 +1421,70 @@ class _ScmStockScreenState extends State<ScmStockScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => RefreshIndicator(
+  Widget build(BuildContext context) => AppScreen(
+    title: 'أرصدة المخازن',
+    subtitle: '${_items?.length ?? 0} رصيد',
     onRefresh: _load,
-    child: ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
-      children: [
-        PageHeader(
-          title: 'أرصدة المخازن',
-          subtitle: '${_items?.length ?? 0} رصيد',
-        ),
-        const SizedBox(height: 10),
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: context.tokens.wash,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: context.tokens.line),
-          ),
-          child: const Text(
+    body: [
+      const AppNotice(
+        icon: LucideIcons.refreshCw,
+        tone: AppTone.brand,
+        message:
             'الرصيد يتحدث تلقائيًا من أوامر الاستلام المعتمدة وفواتير الشراء النقدي؛ لذلك لا يُضاف رصيد يدويًا.',
-            style: TextStyle(fontSize: 12.5, height: 1.5),
-          ),
-        ),
-        const SizedBox(height: 14),
-        if (_error != null)
-          MessagePanel(message: _error!, onRetry: _load)
-        else if (_items == null)
-          const Padding(
-            padding: EdgeInsets.all(48),
-            child: Center(child: CircularProgressIndicator()),
-          )
-        else if (_items!.isEmpty)
-          const AppEmptyState(
-            icon: LucideIcons.boxes,
-            title: 'لا توجد أرصدة مخزون',
-          )
-        else
-          for (final item in _items!) ...[
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: context.tokens.line),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          item.material.name,
-                          style: const TextStyle(fontWeight: FontWeight.w800),
-                        ),
-                        Text(
-                          item.warehouse.name,
-                          style: TextStyle(
-                            color: context.tokens.muted,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Text(
-                    '${item.quantity} ${item.unit.name}',
-                    style: TextStyle(
-                      color: context.tokens.brandStrong,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                ],
-              ),
+      ),
+      const SizedBox(height: 14),
+      if (_error != null)
+        AppErrorPanel(error: _error, onRetry: _load)
+      else if (_items == null)
+        const AppSkeletonList(rows: 3)
+      else if (_items!.isEmpty)
+        const AppEmptyState(
+          icon: LucideIcons.boxes,
+          title: 'لا توجد أرصدة مخزون',
+        )
+      else
+        for (final item in _items!) ...[
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: context.tokens.line),
             ),
-            const SizedBox(height: 8),
-          ],
-      ],
-    ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.material.name,
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      Text(
+                        item.warehouse.name,
+                        style: TextStyle(
+                          color: context.tokens.muted,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Text(
+                  '${item.quantity} ${item.unit.name}',
+                  style: TextStyle(
+                    color: context.tokens.brandStrong,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
+      const SizedBox(height: 24),
+    ],
   );
 }
 
@@ -1521,81 +1524,74 @@ class _ScmDirectoryScreenState extends State<ScmDirectoryScreen> {
   Widget build(BuildContext context) {
     final warehouses = widget.kind == ScmDirectoryKind.warehouses;
     final title = warehouses ? 'المخازن' : 'الموردون';
-    return RefreshIndicator(
+    return AppScreen(
+      title: title,
+      subtitle: '${_items?.length ?? 0} سجل',
       onRefresh: _load,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
-        children: [
-          PageHeader(title: title, subtitle: '${_items?.length ?? 0} سجل'),
-          const SizedBox(height: 14),
-          if (_error != null)
-            MessagePanel(message: _error!, onRetry: _load)
-          else if (_items == null)
-            const Padding(
-              padding: EdgeInsets.all(48),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (_items!.isEmpty)
-            AppEmptyState(
-              icon: warehouses ? LucideIcons.warehouse : LucideIcons.truck,
-              title: 'لا توجد بيانات $title',
-            )
-          else
-            for (final item in _items!) ...[
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: context.tokens.line),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 42,
-                      height: 42,
-                      decoration: BoxDecoration(
-                        color: context.tokens.wash,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Icon(
-                        warehouses ? LucideIcons.warehouse : LucideIcons.truck,
-                        color: context.tokens.brandStrong,
-                        size: 19,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            item.name,
-                            style: const TextStyle(fontWeight: FontWeight.w800),
-                          ),
-                          Text(
-                            [
-                              if (item.code.isNotEmpty) item.code,
-                              if (item.subtitle != null) item.subtitle!,
-                            ].join(' · '),
-                            style: TextStyle(
-                              color: context.tokens.muted,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (!item.active)
-                      const AppTag('متوقف', tone: AppTone.danger),
-                  ],
-                ),
+      body: [
+        if (_error != null)
+          AppErrorPanel(error: _error, onRetry: _load)
+        else if (_items == null)
+          const AppSkeletonList(rows: 3)
+        else if (_items!.isEmpty)
+          AppEmptyState(
+            icon: warehouses ? LucideIcons.warehouse : LucideIcons.truck,
+            title: 'لا توجد بيانات $title',
+          )
+        else
+          for (final item in _items!) ...[
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: context.tokens.line),
               ),
-              const SizedBox(height: 8),
-            ],
-        ],
-      ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(
+                      color: context.tokens.wash,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(
+                      warehouses ? LucideIcons.warehouse : LucideIcons.truck,
+                      color: context.tokens.brandStrong,
+                      size: 19,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          item.name,
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                        Text(
+                          [
+                            if (item.code.isNotEmpty) item.code,
+                            if (item.subtitle != null) item.subtitle!,
+                          ].join(' · '),
+                          style: TextStyle(
+                            color: context.tokens.muted,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (!item.active) const AppTag('متوقف', tone: AppTone.danger),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
+        const SizedBox(height: 24),
+      ],
     );
   }
 }

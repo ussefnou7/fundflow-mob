@@ -197,6 +197,23 @@ class ApiClient {
     );
   }
 
+  Future<Response<dynamic>> patchJson(
+    String path,
+    Map<String, dynamic> values,
+  ) async {
+    final csrf = await _csrfToken();
+    return _networkRequest(
+      () => dio.patch<dynamic>(
+        '/api$path',
+        data: values,
+        options: Options(
+          contentType: Headers.jsonContentType,
+          headers: {csrf.headerName: csrf.token},
+        ),
+      ),
+    );
+  }
+
   Future<Response<dynamic>> delete(String path) async {
     final csrf = await _csrfToken();
     return _networkRequest(

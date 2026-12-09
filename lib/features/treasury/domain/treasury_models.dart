@@ -55,6 +55,7 @@ class TreasuryMovement {
     this.centerName,
     this.contractorName,
     this.depositKind,
+    this.docType = 'TREASURY_OPERATION',
   });
 
   factory TreasuryMovement.fromJson(Map<String, dynamic> json) =>
@@ -80,6 +81,7 @@ class TreasuryMovement {
         contractorName: json['contractorName']?.toString(),
         depositKind: json['depositKind']?.toString(),
         version: (json['version'] as num?)?.toInt() ?? 0,
+        docType: json['docType']?.toString() ?? 'TREASURY_OPERATION',
       );
 
   final String id;
@@ -102,6 +104,10 @@ class TreasuryMovement {
   final String? depositKind;
   final int version;
 
+  /// The workflow type it is approved under: TREASURY_OPERATION,
+  /// TREASURY_DISBURSEMENT or CONTRACTOR_PAYMENT.
+  final String docType;
+
   TreasuryMovement copyWith({String? status}) => TreasuryMovement(
     id: id,
     treasuryId: treasuryId,
@@ -122,6 +128,7 @@ class TreasuryMovement {
     centerName: centerName,
     contractorName: contractorName,
     depositKind: depositKind,
+    docType: docType,
   );
 }
 
@@ -535,4 +542,26 @@ class IntercompanyOptions {
   final String? activeCompanyId;
   final List<IntercompanyCompanyOption> companies;
   final String today;
+}
+
+/// The treasury's balance split as the web shows it: the treasury itself,
+/// the company's open custody, and both together. The custody figures come
+/// only to whoever may see company custody.
+class TreasuryBalances {
+  const TreasuryBalances({
+    required this.treasuryBalance,
+    this.companyCustodyBalance,
+    this.totalBalance,
+  });
+
+  factory TreasuryBalances.fromJson(Map<String, dynamic> json) =>
+      TreasuryBalances(
+        treasuryBalance: '${json['treasuryBalance'] ?? '0'}',
+        companyCustodyBalance: json['companyCustodyBalance']?.toString(),
+        totalBalance: json['totalBalance']?.toString(),
+      );
+
+  final String treasuryBalance;
+  final String? companyCustodyBalance;
+  final String? totalBalance;
 }

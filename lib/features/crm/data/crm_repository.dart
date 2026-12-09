@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_error.dart';
 import '../domain/crm_models.dart';
@@ -51,23 +53,23 @@ class CrmRepository {
           .whereType<Map>()
           .map((item) => CrmRef.fromJson(item))
           .toList(growable: false);
-  Future<List<CrmRef>> organizationUsers() async {
-    final options = requireMap(await _client.get('/organization/options'));
-    return (options['users'] as List? ?? const [])
-        .whereType<Map>()
-        .where((item) => item['active'] != false)
-        .map((item) => CrmRef.fromJson(item))
-        .toList(growable: false);
-  }
+
+  /// Who a lead can be given to: salespeople and sales managers only.
+  Future<List<CrmRef>> leadOwners() async =>
+      requireList(await _client.get('/crm/leads/owners'))
+          .whereType<Map>()
+          .map((item) => CrmRef.fromJson(item))
+          .toList(growable: false);
 
   Future<List<CrmRef>> inspectionEngineers() async =>
       requireList(await _client.get('/crm/inspections/engineers'))
           .whereType<Map>()
           .map((item) => CrmRef.fromJson(item))
           .toList(growable: false);
-  Future<List<CrmRef>> inspectionTypes() async =>
-      requireList(await _client.get('/crm/inspection-types'))
+  Future<List<CrmRef>> projectTypes({String? includeId}) async =>
+      requireList(await _client.get('/crm/project-types'))
           .whereType<Map>()
+          .where((item) => item['active'] != false || item['id'] == includeId)
           .map((item) => CrmRef.fromJson(item))
           .toList(growable: false);
 
@@ -81,8 +83,8 @@ class CrmRepository {
     required String name,
     required String mobile,
     String? altMobile,
-    String? area,
     String? address,
+    String? projectTypeId,
     String? notes,
     String? sourceId,
     String? ownerId,
@@ -91,8 +93,10 @@ class CrmRepository {
       'name': name.trim(),
       'mobile': mobile.trim(),
       'altMobile': altMobile?.trim().isEmpty == true ? null : altMobile?.trim(),
-      'area': area?.trim().isEmpty == true ? null : area?.trim(),
       'address': address?.trim().isEmpty == true ? null : address?.trim(),
+      'projectTypeId': projectTypeId?.isEmpty == true
+          ? null
+          : projectTypeId ?? lead?.projectType?.id,
       'sourceId': sourceId?.isEmpty == true
           ? null
           : sourceId ?? lead?.source?.id,
@@ -109,18 +113,20 @@ class CrmRepository {
   Future<CrmFollowUp> addFollowUp(
     String leadId, {
     required String channel,
-    required String outcome,
+    String? outcome,
     String? note,
     String? nextFollowUpAt,
+    String? inspectionId,
   }) async => CrmFollowUp.fromJson(
     requireMap(
       await _client.postJson('/crm/leads/$leadId/follow-ups', {
         'channel': channel,
-        'outcome': outcome,
+        'outcome': outcome?.isEmpty == true ? null : outcome,
         'note': note?.trim().isEmpty == true ? null : note?.trim(),
         'nextFollowUpAt': nextFollowUpAt?.isEmpty == true
             ? null
             : nextFollowUpAt,
+        'inspectionId': inspectionId?.isEmpty == true ? null : inspectionId,
       }),
     ),
   );
@@ -156,28 +162,114 @@ class CrmRepository {
     );
   }
 
+  Future<CrmInspection> uploadInspectionReportPhoto(
+    String inspectionId,
+    String path,
+  ) async => CrmInspection.fromJson(
+    requireMap(
+      await _client.postFieldsAndFiles(
+        '/crm/inspections/$inspectionId/report-photos',
+        fields: const {},
+        filePartName: 'files',
+        filePaths: [path],
+      ),
+    ),
+  );
+
+  Future<Uint8List> inspectionReportPhoto(
+    String inspectionId,
+    String photoId,
+  ) async {
+    final response = await _client.getBytes(
+      '/crm/inspections/$inspectionId/report-photos/$photoId',
+    );
+    if (response.statusCode != 200) throw ApiError.fromResponse(response);
+    return Uint8List.fromList(response.data!);
+  }
+
+  Future<Uint8List?> inspectionReportLogo() async {
+    final response = await _client.getBytes('/organization/tenant-logo');
+    final data = response.data;
+    return response.statusCode == 200 && data != null
+        ? Uint8List.fromList(data)
+        : null;
+  }
+
   Future<CrmInspection> inspection(String id) async => CrmInspection.fromJson(
     requireMap(await _client.get('/crm/inspections/$id')),
   );
-  Future<CrmInspection> addInspection({
+  Future<void> saveInspection({
     required String leadId,
-    required String inspectionTypeId,
-    required String scheduledAt,
-    required String engineerId,
+    String? inspectionTypeId,
+    required List<String> engineerIds,
     required num agreedPrice,
-    String? address,
-  }) async => CrmInspection.fromJson(
-    requireMap(
+    required String address,
+    required String locationUrl,
+    required num? area,
+    required num? expectedHours,
+    String? scheduledAt,
+    CrmInspection? existing,
+  }) async {
+    final fields = {
+      'inspectionTypeId': ?inspectionTypeId,
+      'engineerIds': engineerIds,
+      'agreedPrice': agreedPrice,
+      'address': address.trim().isEmpty ? null : address.trim(),
+      'locationUrl': locationUrl.trim().isEmpty ? null : locationUrl.trim(),
+      'area': area,
+      'expectedHours': expectedHours,
+      'notes': existing?.notes,
+    };
+    if (existing == null) {
       await _client.postJson('/crm/inspections', {
+        ...fields,
         'leadId': leadId,
-        'inspectionTypeId': inspectionTypeId,
         'scheduledAt': scheduledAt,
-        'address': address?.trim().isEmpty == true ? null : address?.trim(),
-        'locationUrl': null,
-        'engineerId': engineerId,
-        'agreedPrice': agreedPrice,
-        'notes': null,
-      }),
-    ),
-  );
+      });
+    } else {
+      await _client.putJson('/crm/inspections/${existing.id}', {
+        ...fields,
+        'version': existing.version,
+      });
+    }
+  }
+
+  Future<CrmInspection> changeInspectionAppointment(
+    CrmInspection item, {
+    required String side,
+    required String reason,
+    String? scheduledAt,
+  }) async {
+    final action = scheduledAt == null ? 'cancel' : 'reschedule';
+    return CrmInspection.fromJson(
+      requireMap(
+        await _client.postJson('/crm/inspections/${item.id}/$action', {
+          'side': side,
+          'reason': reason.trim().isEmpty ? null : reason.trim(),
+          'version': item.version,
+          'scheduledAt': ?scheduledAt,
+        }),
+      ),
+    );
+  }
+
+  Future<void> collectInspection(CrmInspection item, num amount) async {
+    await _client.postJson('/crm/inspections/${item.id}/collect', {
+      'amount': amount,
+      'version': item.version,
+    });
+  }
+
+  Future<void> addInspectionExpense(
+    String id, {
+    required String expenseType,
+    required num amount,
+    required String note,
+  }) async {
+    await _client.postJson('/crm/inspections/$id/expenses', {
+      'expenseType': expenseType.trim(),
+      'amount': amount,
+      'note': note.trim().isEmpty ? null : note.trim(),
+    });
+  }
 }

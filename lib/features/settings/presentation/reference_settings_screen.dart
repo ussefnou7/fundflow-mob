@@ -10,7 +10,15 @@ import '../../../core/widgets/app_pagination.dart';
 import '../../../core/widgets/app_select.dart';
 import '../../../core/widgets/app_sheet.dart';
 import '../../../core/widgets/app_table.dart';
+import '../../../core/theme/app_text.dart';
+import '../../../core/widgets/app_screen.dart';
+import '../../../core/widgets/app_skeleton.dart';
+import '../../../core/widgets/app_text_field.dart';
+import '../../../core/widgets/app_toast.dart';
+import '../../../core/widgets/app_dialogs.dart';
 import '../../custody/presentation/custody_widgets.dart';
+import '../../extracts/data/extract_repository.dart';
+import '../../workflow/data/workflow_repository.dart';
 import '../data/settings_repository.dart';
 import '../domain/settings_models.dart';
 import 'contractor_detail_screen.dart';
@@ -24,6 +32,9 @@ class ReferenceSettingsScreen extends StatefulWidget {
     required this.canManage,
     this.canOpenCenter = false,
     this.canViewContract = false,
+    this.extracts,
+    this.workflow,
+    this.canCreateClientPayment = false,
   });
 
   final SettingsRepository repository;
@@ -35,6 +46,11 @@ class ReferenceSettingsScreen extends StatefulWidget {
 
   /// CLIENT_CONTRACT_VIEW: the centre file's contract tab.
   final bool canViewContract;
+
+  /// Passed to the cost centre file for its «دفعات العميل» tab.
+  final ExtractRepository? extracts;
+  final WorkflowRepository? workflow;
+  final bool canCreateClientPayment;
 
   @override
   State<ReferenceSettingsScreen> createState() =>
@@ -218,9 +234,7 @@ class _ReferenceSettingsScreenState extends State<ReferenceSettingsScreen> {
       ),
     );
     if (saved == true && mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('تم حفظ التغييرات بنجاح')));
+      showAppToast(context, 'تم حفظ التغييرات بنجاح');
       await _load();
       return true;
     }
@@ -242,6 +256,9 @@ class _ReferenceSettingsScreenState extends State<ReferenceSettingsScreen> {
         repository: widget.repository,
         centerId: _openedCenterId!,
         canViewContract: widget.canViewContract,
+        extracts: widget.extracts,
+        workflow: widget.workflow,
+        canCreateClientPayment: widget.canCreateClientPayment,
         onBack: () {
           setState(() => _openedCenterId = null);
           _load();
@@ -260,157 +277,124 @@ class _ReferenceSettingsScreenState extends State<ReferenceSettingsScreen> {
     final tokens = context.tokens;
     final data = _data;
     final filtered = _query.isNotEmpty || _active(_filters);
-    return RefreshIndicator(
+    return AppScreen(
+      title: widget.section.title,
+      subtitle: _isCenters
+          ? 'المشروعات والمراكز الإدارية. الأرقام المالية في ملف كل مركز.'
+          : data == null
+          ? null
+          : '${data.total} سجل',
+      actions: [
+        if (widget.canManage)
+          AppAddButton(
+            label: _isCenters ? 'مركز جديد' : 'إضافة',
+            onPressed: () => _edit(),
+          ),
+      ],
       onRefresh: _load,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(
-          AppSpace.md,
-          AppSpace.md,
-          AppSpace.md,
-          40,
+      body: [
+        AppTextField(
+          label: '',
+          hint: 'ابحث بالاسم أو الكود…',
+          controller: _searchController,
+          prefixIcon: LucideIcons.search,
+          textInputAction: TextInputAction.search,
+          onChanged: _search,
         ),
-        children: [
-          PageHeader(
-            title: widget.section.title,
-            subtitle: _isCenters
-                ? 'المشروعات والمراكز الإدارية. الأرقام المالية في ملف كل مركز.'
-                : data == null
-                ? null
-                : '${data.total} سجل',
-            action: widget.canManage
-                ? AppAddButton(
-                    label: _isCenters ? 'مركز جديد' : 'إضافة',
-                    onPressed: () => _edit(),
-                  )
-                : null,
+        const SizedBox(height: 10),
+        AppFilterBar(
+          activeCount: _active(_filters) ? 1 : 0,
+          summary: _summary,
+          onOpen: _openFilters,
+          onClear: () {
+            setState(() {
+              _filters = _empty(_filters.size);
+              _page = 0;
+            });
+            _load();
+          },
+        ),
+        if (_loading && data != null)
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: LinearProgressIndicator(minHeight: 2),
           ),
-          const SizedBox(height: 14),
-          TextField(
-            controller: _searchController,
-            textAlign: TextAlign.right,
-            onChanged: _search,
-            decoration: InputDecoration(
-              hintText: 'ابحث بالاسم أو الكود…',
-              fillColor: Colors.white,
-              prefixIcon: const Icon(LucideIcons.search, size: 19),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(16),
-                borderSide: BorderSide(color: tokens.line),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(16),
-                borderSide: BorderSide(color: tokens.brand, width: 1.4),
-              ),
-              suffixIcon: _searchController.text.isEmpty
-                  ? null
-                  : IconButton(
-                      tooltip: 'مسح البحث',
-                      onPressed: () {
-                        _searchController.clear();
-                        _search('');
-                      },
-                      icon: const Icon(LucideIcons.x, size: 18),
-                    ),
+        const SizedBox(height: 12),
+        if (_error != null)
+          AppErrorPanel(error: _error, onRetry: _load)
+        else if (_loading && data == null)
+          const AppSkeletonList(rows: 3)
+        else if (data == null || data.items.isEmpty)
+          Container(
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(AppRadius.lg),
+              border: Border.all(color: tokens.line),
             ),
-          ),
-          const SizedBox(height: 10),
-          AppFilterBar(
-            activeCount: _active(_filters) ? 1 : 0,
-            summary: _summary,
-            onOpen: _openFilters,
-            onClear: () {
-              setState(() {
-                _filters = _empty(_filters.size);
-                _page = 0;
-              });
+            child: AppEmptyState(
+              icon: filtered ? LucideIcons.searchX : widget.section.icon,
+              title: filtered ? 'لا توجد نتائج مطابقة' : 'لا توجد بيانات بعد',
+              action: !filtered && widget.canManage
+                  ? AppAddButton(
+                      label: 'إضافة ${widget.section.singular}',
+                      onPressed: () => _edit(),
+                      secondary: true,
+                    )
+                  : null,
+            ),
+          )
+        else ...[
+          if (_isCenters)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${data.total} مركز تكلفة مطابق',
+                      style: context.text.label.copyWith(color: tokens.ink),
+                    ),
+                  ),
+                  Text(
+                    'صفحة ${_page + 1} من ${(data.total / data.size).ceil()}',
+                    style: context.text.caption,
+                  ),
+                ],
+              ),
+            ),
+          for (final record in data.items) ...[
+            RepaintBoundary(
+              child: _ReferenceCard(
+                record: record,
+                section: widget.section,
+                canManage: widget.canManage,
+                onEdit: () => _edit(record),
+                onOpen: switch (widget.section) {
+                  SettingsSection.contractors => () => setState(
+                    () => _openedContractorId = record.id,
+                  ),
+                  SettingsSection.costCenters when widget.canOpenCenter =>
+                    () => setState(() => _openedCenterId = record.id),
+                  _ => null,
+                },
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
+          const SizedBox(height: 2),
+          AppPagination(
+            page: _page,
+            size: data.size,
+            total: data.total,
+            disabled: _loading,
+            onChanged: (page) {
+              setState(() => _page = page);
               _load();
             },
           ),
-          if (_loading && data != null)
-            const Padding(
-              padding: EdgeInsets.only(top: 8),
-              child: LinearProgressIndicator(minHeight: 2),
-            ),
-          const SizedBox(height: 12),
-          if (_error != null)
-            MessagePanel(message: _error!, onRetry: _load)
-          else if (_loading && data == null)
-            const Padding(
-              padding: EdgeInsets.all(40),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (data == null || data.items.isEmpty)
-            Container(
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: tokens.line),
-              ),
-              child: AppEmptyState(
-                icon: filtered ? LucideIcons.searchX : widget.section.icon,
-                title: filtered ? 'لا توجد نتائج مطابقة' : 'لا توجد بيانات بعد',
-                action: !filtered && widget.canManage
-                    ? AppAddButton(
-                        label: 'إضافة ${widget.section.singular}',
-                        onPressed: () => _edit(),
-                        secondary: true,
-                      )
-                    : null,
-              ),
-            )
-          else ...[
-            if (_isCenters)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '${data.total} مركز تكلفة مطابق',
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                    Text(
-                      'صفحة ${_page + 1} من ${(data.total / data.size).ceil()}',
-                      style: TextStyle(color: tokens.muted, fontSize: 12),
-                    ),
-                  ],
-                ),
-              ),
-            for (final record in data.items) ...[
-              RepaintBoundary(
-                child: _ReferenceCard(
-                  record: record,
-                  section: widget.section,
-                  canManage: widget.canManage,
-                  onEdit: () => _edit(record),
-                  onOpen: switch (widget.section) {
-                    SettingsSection.contractors => () => setState(
-                      () => _openedContractorId = record.id,
-                    ),
-                    SettingsSection.costCenters when widget.canOpenCenter =>
-                      () => setState(() => _openedCenterId = record.id),
-                    _ => null,
-                  },
-                ),
-              ),
-              const SizedBox(height: 10),
-            ],
-            const SizedBox(height: 2),
-            AppPagination(
-              page: _page,
-              size: data.size,
-              total: data.total,
-              disabled: _loading,
-              onChanged: (page) {
-                setState(() => _page = page);
-                _load();
-              },
-            ),
-          ],
         ],
-      ),
+        const SizedBox(height: 24),
+      ],
     );
   }
 }
@@ -949,7 +933,6 @@ class _ReferenceFormSheetState extends State<_ReferenceFormSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tokens;
     return AppSheetScaffold(
       title:
           '${widget.record == null ? 'إضافة' : 'تعديل'} ${widget.section.singular}',
@@ -972,18 +955,21 @@ class _ReferenceFormSheetState extends State<_ReferenceFormSheet> {
               MessagePanel(message: _error!),
               const SizedBox(height: AppSpace.sm),
             ],
-            TextFormField(
+            AppTextField(
+              label: 'الاسم',
+              required: true,
               controller: _name,
+              enabled: !_saving,
               autofocus: widget.record == null,
-              textAlign: TextAlign.right,
-              decoration: const InputDecoration(labelText: 'الاسم *'),
               validator: _required,
             ),
             const SizedBox(height: 12),
-            TextFormField(
+            AppTextField(
+              label: 'الكود',
+              required: true,
               controller: _code,
-              textDirection: TextDirection.ltr,
-              decoration: const InputDecoration(labelText: 'الكود *'),
+              enabled: !_saving,
+              textInputAction: TextInputAction.done,
               validator: _required,
             ),
             if (widget.section == SettingsSection.costCenters) ...[
@@ -1033,25 +1019,14 @@ class _ReferenceFormSheetState extends State<_ReferenceFormSheet> {
               ),
             ],
             const SizedBox(height: 12),
-            Container(
-              decoration: BoxDecoration(
-                color: tokens.sunken,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: tokens.line),
-              ),
-              child: SwitchListTile.adaptive(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 14),
-                title: const Text(
-                  'نشط',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-                subtitle: Text(
-                  _active ? 'يظهر في الاختيارات' : 'مخفي من الاختيارات الجديدة',
-                  style: TextStyle(fontSize: 12, color: tokens.muted),
-                ),
-                value: _active,
-                onChanged: (value) => setState(() => _active = value),
-              ),
+            AppSwitchTile(
+              boxed: true,
+              label: 'نشط',
+              hint: _active
+                  ? 'يظهر في الاختيارات'
+                  : 'مخفي من الاختيارات الجديدة',
+              value: _active,
+              onChanged: (value) => setState(() => _active = value),
             ),
           ],
         ),

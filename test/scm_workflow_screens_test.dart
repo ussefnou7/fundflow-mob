@@ -96,22 +96,84 @@ void main() {
       matchesGoldenFile('goldens/approvals_390x844.png'),
     );
 
+    // The decision is taken right in the inbox, as on the web.
     await tester.tap(find.text('طلب شراء PR-104'));
     await tester.pumpAndSettle();
     expect(find.text('مسار الموافقة'), findsOneWidget);
-    expect(find.text('أسمنت بورتلاندي'), findsWidgets);
     expect(find.text('موافقة'), findsOneWidget);
-    expect(find.text('سحب الطلب'), findsOneWidget);
-    expect(find.text('إجمالي الفاتورة'), findsOneWidget);
-    expect(find.text('تكلفة النقل'), findsOneWidget);
-    expect(find.text('سعر الوحدة'), findsOneWidget);
+    expect(find.text('مقدم الطلب'), findsOneWidget);
+    // Without a purchasing permission there is no way into the document,
+    // so nothing fails trying to load it.
+    expect(find.text('فتح المستند'), findsNothing);
     await expectLater(
       find.byType(MaterialApp),
-      matchesGoldenFile('goldens/scm_document_workflow_390x844.png'),
+      matchesGoldenFile('goldens/approval_sheet_390x844.png'),
     );
     await tester.tap(find.text('موافقة'));
     await tester.pumpAndSettle();
     expect(find.text('تأكيد موافقة'), findsOneWidget);
+  });
+
+  testWidgets(
+    'who may read the purchase opens the full document from the inbox',
+    (tester) async {
+      await pump(
+        tester,
+        ApprovalsScreen(
+          repository: _FakeWorkflowRepository(),
+          permissions: const {'WORKFLOW_VIEW_ALL', 'SCM_REQUESTS_VIEW'},
+          scm: _FakeScmRepository(),
+        ),
+      );
+      await tester.tap(find.text('طلب شراء PR-104'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('فتح المستند'));
+      await tester.pumpAndSettle();
+      expect(find.text('أسمنت بورتلاندي'), findsWidgets);
+      expect(find.text('إجمالي الفاتورة'), findsOneWidget);
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/scm_document_workflow_390x844.png'),
+      );
+    },
+  );
+
+  testWidgets('other document types open their workspace page', (tester) async {
+    String? opened;
+    await pump(
+      tester,
+      ApprovalsScreen(
+        repository: _FakeWorkflowRepository(docType: 'CONTRACTOR_EXTRACT'),
+        permissions: const {'WORKFLOW_VIEW_ALL'},
+        onOpenPage: (label) {
+          opened = label;
+          return true;
+        },
+      ),
+    );
+    await tester.tap(find.textContaining('PR-104').first);
+    await tester.pumpAndSettle();
+    expect(find.text('مسار الموافقة'), findsOneWidget);
+    await tester.tap(find.text('فتح المستند'));
+    await tester.pumpAndSettle();
+    expect(opened, 'المستخلصات');
+  });
+
+  testWidgets('a notification opens its approval sheet straight away', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      ApprovalsScreen(
+        repository: _FakeWorkflowRepository(),
+        permissions: const {'WORKFLOW_VIEW_ALL'},
+      ),
+    );
+    openApproval('PURCHASE_REQUEST', 'request-1', title: 'طلب شراء جديد');
+    await tester.pumpAndSettle();
+    expect(find.text('مسار الموافقة'), findsOneWidget);
+    // The row came from the inbox, so its facts are there too.
+    expect(find.text('مقدم الطلب'), findsOneWidget);
   });
 
   testWidgets('workflow panel can be attached to any document screen', (
@@ -301,12 +363,15 @@ Future<void> _loadFonts() async {
 ApiClient _client() => ApiClient(dio: Dio(), cookieJar: CookieJar());
 
 class _FakeWorkflowRepository extends WorkflowRepository {
-  _FakeWorkflowRepository() : super(_client());
+  _FakeWorkflowRepository({this.docType = 'PURCHASE_REQUEST'})
+    : super(_client());
+
+  final String docType;
 
   int actionCount = 0;
 
-  static const row = WorkflowInboxRow(
-    docType: 'PURCHASE_REQUEST',
+  WorkflowInboxRow get row => WorkflowInboxRow(
+    docType: docType,
     docTypeName: 'طلب شراء',
     docId: 'request-1',
     number: 'PR-104',
@@ -325,7 +390,7 @@ class _FakeWorkflowRepository extends WorkflowRepository {
     int page = 0,
     int size = 20,
   }) async => WorkflowInbox(
-    items: stage == 'APPROVAL' ? const [row] : const [],
+    items: stage == 'APPROVAL' ? [row] : const [],
     total: stage == 'APPROVAL' ? 1 : 0,
     page: page,
     size: size,

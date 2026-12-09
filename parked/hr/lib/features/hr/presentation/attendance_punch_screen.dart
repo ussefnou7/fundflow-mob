@@ -13,9 +13,11 @@ import '../../../core/widgets/app_table.dart';
 import '../../custody/presentation/custody_widgets.dart';
 import '../application/face_liveness.dart';
 import '../application/punch_sensors.dart';
+import '../application/site_watch.dart';
 import '../data/hr_repository.dart';
 import '../domain/hr_models.dart';
 import 'hr_widgets.dart';
+import 'site_watch_card.dart';
 
 /// «الحضور والانصراف»: the employee's punch for today. Every time shown is
 /// the server's; the phone's clock is only reported with the punch.
@@ -24,10 +26,15 @@ class AttendancePunchScreen extends StatefulWidget {
     super.key,
     required this.repository,
     required this.sensors,
+    this.siteWatch,
   });
 
   final HrRepository repository;
   final PunchSensors sensors;
+
+  /// Runs the company's site watch from the punch-in to the punch-out; null
+  /// where there is no native side (tests).
+  final SiteWatchCoordinator? siteWatch;
 
   @override
   State<AttendancePunchScreen> createState() => _AttendancePunchScreenState();
@@ -56,6 +63,8 @@ class _AttendancePunchScreenState extends State<AttendancePunchScreen> {
 
   /// The punch the employee chose; null follows the expected next one.
   String? _type;
+  SiteWatchStatus _watch = SiteWatchStatus.none;
+  bool _batteryRestricted = false;
   Timer? _ticker;
 
   @override
@@ -90,11 +99,43 @@ class _AttendancePunchScreenState extends State<AttendancePunchScreen> {
         _type = null;
       });
       if (today.needsPlace && _fix == null) unawaited(_locate());
+      unawaited(_syncWatch(today));
     } catch (error) {
       if (mounted) setState(() => _error = _message(error));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  /// The watch is extra: a failure here never stops the punch screen.
+  Future<void> _syncWatch(HrToday today) async {
+    final coordinator = widget.siteWatch;
+    if (coordinator == null) return;
+    try {
+      final status = await coordinator.sync(today);
+      final battery = status == SiteWatchStatus.running &&
+          await coordinator.native.batteryRestricted();
+      if (mounted) {
+        setState(() {
+          _watch = status;
+          _batteryRestricted = battery;
+        });
+      }
+    } catch (_) {
+      // The server's sweep reports a phone that never started as out of contact.
+    }
+  }
+
+  /// The disclosure first, then the system's own prompt or settings.
+  Future<void> _enableWatch() async {
+    final coordinator = widget.siteWatch;
+    final today = _today;
+    if (coordinator == null || today == null) return;
+    if (_watch == SiteWatchStatus.needsPermission) {
+      if (!await showSiteWatchDisclosure(context)) return;
+    }
+    await coordinator.native.requestAlways();
+    await _syncWatch(today);
   }
 
   /// The summary is extra: without it the screen still punches.
@@ -290,6 +331,16 @@ class _AttendancePunchScreenState extends State<AttendancePunchScreen> {
           )
         else ...[
           ..._notices(today),
+          SiteWatchCard(
+            status: _watch,
+            locationName: today.siteWatch?.locationName ?? '',
+            batteryRestricted: _batteryRestricted,
+            onEnable: _enableWatch,
+            onBattery: () async {
+              await widget.siteWatch?.native.openBatterySettings();
+              if (_today != null) await _syncWatch(_today!);
+            },
+          ),
           if (today.mayEnrolFace) ...[
             _FaceEnrolCard(
               busy: _enrolling || _punching,

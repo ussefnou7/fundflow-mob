@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import '../theme/app_text.dart';
+import '../widgets/app_toast.dart';
 
 /// Permission denial/cancellation must leave the financial form usable.
 Future<List<XFile>> pickInvoiceImages(
@@ -37,12 +39,10 @@ Future<List<XFile>> pickInvoiceImages(
           total > 50 * 1024 * 1024 ||
           files.length > 10) {
         if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'اختر حتى 10 صور؛ الحد 10 ميجابايت للصورة و50 ميجابايت إجمالًا.',
-              ),
-            ),
+          showAppToast(
+            context,
+            'اختر حتى 10 صور؛ الحد 10 ميجابايت للصورة و50 ميجابايت إجمالًا.',
+            tone: AppTone.warning,
           );
         }
         return [];
@@ -51,21 +51,19 @@ Future<List<XFile>> pickInvoiceImages(
     return files;
   } on PlatformException {
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'تعذر فتح الكاميرا أو الصور. راجع الإذن في إعدادات الجهاز ثم حاول مجددًا.',
-          ),
-        ),
+      showAppToast(
+        context,
+        'تعذر فتح الكاميرا أو الصور. راجع الإذن في إعدادات الجهاز ثم حاول مجددًا.',
+        tone: AppTone.danger,
       );
     }
     return [];
   } catch (_) {
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('تعذر قراءة الصورة. اختر صورة أخرى أو أعد المحاولة.'),
-        ),
+      showAppToast(
+        context,
+        'تعذر قراءة الصورة. اختر صورة أخرى أو أعد المحاولة.',
+        tone: AppTone.danger,
       );
     }
     return [];

@@ -6,7 +6,9 @@ import '../../../core/widgets/app_pagination.dart';
 import '../../../core/widgets/app_select.dart';
 import '../../../core/widgets/app_sheet.dart';
 import '../../../core/widgets/app_table.dart';
-import '../../custody/presentation/custody_widgets.dart';
+import '../../../core/widgets/app_screen.dart';
+import '../../../core/widgets/app_toast.dart';
+import '../../../core/widgets/app_text_field.dart';
 import '../../meetings/data/meetings_repository.dart';
 import '../data/crm_repository.dart';
 import '../domain/crm_models.dart';
@@ -71,15 +73,17 @@ class _LeadsScreenState extends State<LeadsScreen> {
         context,
         tall: true,
         dismissible: false,
-        builder: (_) => _LeadSheet(repository: widget.repository, lead: lead),
+        builder: (_) => _LeadSheet(
+          repository: widget.repository,
+          lead: lead,
+          canAssign: widget.permissions.contains('CRM_LEAD_MANAGE'),
+        ),
       );
 
   Future<void> _create() async {
     final saved = await _leadSheet();
     if (saved == null || !mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('تمت إضافة العميل')));
+    showAppToast(context, 'تمت إضافة العميل');
     await _load();
     if (mounted) setState(() => _selectedId = saved.id);
   }
@@ -104,83 +108,85 @@ class _LeadsScreenState extends State<LeadsScreen> {
       );
     }
     final rows = _result?.items ?? const <CrmLeadSummary>[];
-    return RefreshIndicator(
+    return AppScreen(
+      title: 'العملاء',
+      subtitle: '${_result?.total ?? 0} عميل',
+      actions: [
+        if (widget.permissions.contains('CRM_LEAD_MANAGE') ||
+            widget.permissions.contains('CRM_LEAD_OWN'))
+          AppAddButton(label: 'عميل جديد', onPressed: _create),
+      ],
       onRefresh: _load,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
-        children: [
-          PageHeader(
-            title: 'العملاء',
-            subtitle: '${_result?.total ?? 0} عميل',
-            action: widget.permissions.contains('CRM_LEAD_MANAGE')
-                ? AppAddButton(label: 'عميل جديد', onPressed: _create)
-                : null,
+      body: [
+        AppTextField(
+          label: 'بحث',
+          hint: 'الاسم أو الموبايل أو العنوان',
+          controller: _search,
+          prefixIcon: LucideIcons.search,
+          textInputAction: TextInputAction.search,
+          onSubmitted: (_) {
+            _page = 0;
+            _load();
+          },
+          suffix: IconButton(
+            tooltip: 'بحث',
+            onPressed: _load,
+            icon: const Icon(LucideIcons.arrowLeft, size: 18),
           ),
+        ),
+        const SizedBox(height: 12),
+        if (_error != null)
+          AppErrorPanel(error: _error, onRetry: _load)
+        else
+          AppDataTable<CrmLeadSummary>(
+            loading: _loading,
+            rows: rows,
+            onTap: _open,
+            columns: const [
+              AppTableColumn('الاسم', 170),
+              AppTableColumn('الموبايل', 130),
+              AppTableColumn('نوع المشروع', 130),
+              AppTableColumn('الحالة', 130),
+              AppTableColumn('المسؤول', 140),
+            ],
+            cells: (row) => [
+              AppTableTitle(title: row.name, subtitle: row.altMobile),
+              Text(row.mobile, textDirection: TextDirection.ltr),
+              Text(row.projectType?.name ?? '—'),
+              Text(crmLeadStatusLabels[row.status] ?? row.status),
+              Text(row.owner?.name ?? '—'),
+            ],
+          ),
+        if (_result != null) ...[
           const SizedBox(height: 12),
-          TextField(
-            controller: _search,
-            textInputAction: TextInputAction.search,
-            onSubmitted: (_) {
-              _page = 0;
+          AppPagination(
+            page: _page,
+            size: _result!.size,
+            total: _result!.total,
+            disabled: _loading,
+            onChanged: (page) {
+              setState(() => _page = page);
               _load();
             },
-            decoration: InputDecoration(
-              labelText: 'بحث',
-              hintText: 'الاسم أو الموبايل أو المنطقة',
-              prefixIcon: const Icon(LucideIcons.search, size: 19),
-              suffixIcon: IconButton(
-                onPressed: _load,
-                icon: const Icon(LucideIcons.arrowLeft, size: 18),
-              ),
-            ),
           ),
-          const SizedBox(height: 12),
-          if (_error != null)
-            MessagePanel(message: _error!, onRetry: _load)
-          else
-            AppDataTable<CrmLeadSummary>(
-              loading: _loading,
-              rows: rows,
-              onTap: _open,
-              columns: const [
-                AppTableColumn('الاسم', 170),
-                AppTableColumn('الموبايل', 130),
-                AppTableColumn('المنطقة', 130),
-                AppTableColumn('الحالة', 130),
-                AppTableColumn('المسؤول', 140),
-              ],
-              cells: (row) => [
-                AppTableTitle(title: row.name, subtitle: row.altMobile),
-                Text(row.mobile, textDirection: TextDirection.ltr),
-                Text(row.area ?? '—'),
-                Text(crmLeadStatusLabels[row.status] ?? row.status),
-                Text(row.owner?.name ?? '—'),
-              ],
-            ),
-          if (_result != null) ...[
-            const SizedBox(height: 12),
-            AppPagination(
-              page: _page,
-              size: _result!.size,
-              total: _result!.total,
-              disabled: _loading,
-              onChanged: (page) {
-                setState(() => _page = page);
-                _load();
-              },
-            ),
-          ],
         ],
-      ),
+        const SizedBox(height: 24),
+      ],
     );
   }
 }
 
 class _LeadSheet extends StatefulWidget {
-  const _LeadSheet({required this.repository, this.lead});
+  const _LeadSheet({
+    required this.repository,
+    required this.canAssign,
+    this.lead,
+  });
   final CrmRepository repository;
   final CrmLeadDetail? lead;
+
+  /// A sales manager gives the lead to a salesperson; a salesperson's lead is theirs.
+  final bool canAssign;
   @override
   State<_LeadSheet> createState() => _LeadSheetState();
 }
@@ -189,11 +195,12 @@ class _LeadSheetState extends State<_LeadSheet> {
   late final _name = TextEditingController(text: widget.lead?.name);
   late final _mobile = TextEditingController(text: widget.lead?.mobile);
   late final _altMobile = TextEditingController(text: widget.lead?.altMobile);
-  late final _area = TextEditingController(text: widget.lead?.area);
   late final _address = TextEditingController(text: widget.lead?.address);
   late final _notes = TextEditingController(text: widget.lead?.notes);
   List<CrmRef> _sources = const [];
-  List<CrmRef> _users = const [];
+  List<CrmRef> _owners = const [];
+  List<CrmRef> _types = const [];
+  late String _typeId = widget.lead?.projectType?.id ?? '';
   late String _sourceId = widget.lead?.source?.id ?? '';
   late String _ownerId = widget.lead?.owner?.id ?? '';
   bool _busy = false;
@@ -207,13 +214,15 @@ class _LeadSheetState extends State<_LeadSheet> {
   Future<void> _loadOptions() async {
     try {
       final values = await Future.wait([
+        widget.repository.projectTypes(includeId: _typeId),
         widget.repository.sources(),
-        widget.repository.organizationUsers(),
+        if (widget.canAssign) widget.repository.leadOwners(),
       ]);
       if (!mounted) return;
       setState(() {
-        _sources = values[0];
-        _users = values[1];
+        _types = values[0];
+        _sources = values[1];
+        if (widget.canAssign) _owners = values[2];
       });
     } catch (error) {
       if (mounted) setState(() => _error = error.toString());
@@ -222,14 +231,7 @@ class _LeadSheetState extends State<_LeadSheet> {
 
   @override
   void dispose() {
-    for (final controller in [
-      _name,
-      _mobile,
-      _altMobile,
-      _area,
-      _address,
-      _notes,
-    ]) {
+    for (final controller in [_name, _mobile, _altMobile, _address, _notes]) {
       controller.dispose();
     }
     super.dispose();
@@ -250,8 +252,8 @@ class _LeadSheetState extends State<_LeadSheet> {
         name: _name.text,
         mobile: _mobile.text,
         altMobile: _altMobile.text,
-        area: _area.text,
         address: _address.text,
+        projectTypeId: _typeId,
         notes: _notes.text,
         sourceId: _sourceId,
         ownerId: _ownerId,
@@ -287,40 +289,55 @@ class _LeadSheetState extends State<_LeadSheet> {
               style: const TextStyle(color: AppTokens.danger),
             ),
           ),
-        TextField(
-          controller: _name,
-          decoration: const InputDecoration(labelText: 'الاسم *'),
-        ),
+        AppTextField(label: 'الاسم', required: true, controller: _name),
         const SizedBox(height: 12),
-        TextField(
+        AppTextField(
+          label: 'الموبايل',
+          required: true,
           controller: _mobile,
           keyboardType: TextInputType.phone,
           textDirection: TextDirection.ltr,
-          decoration: const InputDecoration(labelText: 'الموبايل *'),
         ),
         const SizedBox(height: 12),
-        TextField(
+        AppSelect<String>(
+          label: 'نوع المشروع',
+          value: _typeId,
+          placeholder: 'اختياري',
+          options: [
+            const AppSelectOption(value: '', label: 'غير محدد (اختياري)'),
+            for (final type in _types)
+              AppSelectOption(value: type.id, label: type.name),
+          ],
+          onChanged: (value) => setState(() => _typeId = value ?? ''),
+        ),
+        if (_types.isEmpty)
+          const Padding(
+            padding: EdgeInsets.only(top: 4),
+            child: Text(
+              'لا توجد أنواع مشاريع بعد؛ يضيفها مدير المبيعات من الإعدادات.',
+              style: TextStyle(fontSize: 12),
+            ),
+          ),
+        const SizedBox(height: 12),
+        AppTextField(
+          label: 'موبايل آخر',
+          hint: 'اختياري',
           controller: _altMobile,
           keyboardType: TextInputType.phone,
           textDirection: TextDirection.ltr,
-          decoration: const InputDecoration(labelText: 'موبايل آخر'),
         ),
         const SizedBox(height: 12),
-        TextField(
-          controller: _area,
-          decoration: const InputDecoration(labelText: 'المنطقة'),
-        ),
-        const SizedBox(height: 12),
-        TextField(
+        AppTextField(
+          label: 'العنوان',
+          hint: 'اختياري — المنطقة والشارع في سطر واحد',
           controller: _address,
-          decoration: const InputDecoration(labelText: 'العنوان'),
         ),
         const SizedBox(height: 12),
         AppSelect<String>(
           label: 'المصدر',
           value: _sourceId,
           options: [
-            const AppSelectOption(value: '', label: 'بدون مصدر'),
+            const AppSelectOption(value: '', label: 'بدون مصدر (اختياري)'),
             for (final source in _sources)
               AppSelectOption(
                 value: source.id,
@@ -331,22 +348,32 @@ class _LeadSheetState extends State<_LeadSheet> {
           ],
           onChanged: (value) => setState(() => _sourceId = value ?? ''),
         ),
+        if (widget.canAssign) ...[
+          const SizedBox(height: 12),
+          AppSelect<String>(
+            label: 'المسؤول (موظف المبيعات)',
+            value: _ownerId,
+            options: [
+              const AppSelectOption(value: '', label: 'بدون مسؤول'),
+              for (final user in _owners)
+                AppSelectOption(value: user.id, label: user.name),
+              if (_ownerId.isNotEmpty &&
+                  _owners.every((user) => user.id != _ownerId) &&
+                  widget.lead?.owner != null)
+                AppSelectOption(
+                  value: _ownerId,
+                  label: widget.lead!.owner!.name,
+                ),
+            ],
+            onChanged: (value) => setState(() => _ownerId = value ?? ''),
+          ),
+        ],
         const SizedBox(height: 12),
-        AppSelect<String>(
-          label: 'المسؤول',
-          value: _ownerId,
-          options: [
-            const AppSelectOption(value: '', label: 'بدون مسؤول'),
-            for (final user in _users)
-              AppSelectOption(value: user.id, label: user.name),
-          ],
-          onChanged: (value) => setState(() => _ownerId = value ?? ''),
-        ),
-        const SizedBox(height: 12),
-        TextField(
+        AppTextField(
+          label: 'ملاحظات',
+          hint: 'اختياري',
           controller: _notes,
-          maxLines: 3,
-          decoration: const InputDecoration(labelText: 'ملاحظات'),
+          maxLines: 5,
         ),
       ],
     ),

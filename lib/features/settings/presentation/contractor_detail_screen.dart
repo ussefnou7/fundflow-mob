@@ -4,12 +4,14 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_pagination.dart';
 import '../../../core/widgets/app_table.dart';
-import '../../custody/presentation/custody_widgets.dart';
+import '../../../core/format/app_value.dart';
+import '../../../core/widgets/app_stat_card.dart';
+import '../../../core/widgets/app_screen.dart';
+import '../../../core/widgets/app_skeleton.dart';
 import '../../extracts/domain/extract_models.dart';
 import '../../extracts/presentation/contractor_extract_screen.dart';
 import '../data/settings_repository.dart';
 import '../domain/contractor_financial_detail.dart';
-import 'settings_widgets.dart';
 
 class ContractorDetailScreen extends StatefulWidget {
   const ContractorDetailScreen({
@@ -31,7 +33,7 @@ class _ContractorDetailScreenState extends State<ContractorDetailScreen> {
   static const _pageSize = 10;
   ContractorFinancialDetail? _detail;
   String? _expandedId;
-  String? _error;
+  Object? _error;
   int _page = 0;
   bool _loading = true;
 
@@ -52,7 +54,7 @@ class _ContractorDetailScreenState extends State<ContractorDetailScreen> {
       );
       if (mounted) setState(() => _detail = detail);
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) setState(() => _error = error);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -62,86 +64,101 @@ class _ContractorDetailScreenState extends State<ContractorDetailScreen> {
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     final detail = _detail;
-    if (_error != null && detail == null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpace.md),
-          child: MessagePanel(message: _error!, onRetry: _load),
-        ),
+    if (detail == null) {
+      return AppScreen(
+        title: 'حساب المقاول',
+        onBack: widget.onBack,
+        backTooltip: 'العودة للمقاولين',
+        onRefresh: _load,
+        error: _error,
+        onRetry: _load,
+        body: [if (_error == null) const AppSkeletonList(rows: 2)],
       );
     }
-    if (detail == null) return const Center(child: CircularProgressIndicator());
     final extracts = detail.extracts;
     final visible = extracts
         .skip(_page * _pageSize)
         .take(_pageSize)
         .toList(growable: false);
-    return RefreshIndicator(
+    return AppScreen(
+      title: detail.contractor.name,
+      subtitle: '${detail.contractor.code} · ${detail.projectCount} مشروع',
+      onBack: widget.onBack,
+      backTooltip: 'العودة للمقاولين',
       onRefresh: _load,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(
-          AppSpace.md,
-          AppSpace.md,
-          AppSpace.md,
-          40,
-        ),
-        children: [
-          AccountHero(
-            title: detail.contractor.name,
-            subtitle:
-                '${detail.contractor.code} · ${detail.projectCount} مشروع',
-            backTooltip: 'العودة للمقاولين',
-            onBack: widget.onBack,
-            metrics: [
-              ('المستحق', accountMoney(detail.due), tokens.brandStrong),
-              ('المسدّد', accountMoney(detail.settled), AppTokens.success),
-              ('المتبقي', accountMoney(detail.debt), AppTokens.warning),
-            ],
-          ),
-          if (_loading)
-            const Padding(
-              padding: EdgeInsets.only(top: 8),
-              child: LinearProgressIndicator(minHeight: 2),
+      error: _error,
+      onRetry: _load,
+      body: [
+        // An account, not a headline: the three figures side by side.
+        AppStatGrid(
+          key: const ValueKey('contractor-account'),
+          stretchLast: true,
+          children: [
+            AppStatCard(
+              label: 'المستحق',
+              value: AppValue.money(detail.due, currency: ''),
+              icon: LucideIcons.fileSpreadsheet,
+              tone: AppTone.neutral,
             ),
-          const SizedBox(height: 14),
-          if (visible.isEmpty)
-            Container(
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: tokens.line),
-              ),
-              child: const AppEmptyState(
-                icon: LucideIcons.fileSpreadsheet,
-                title: 'لا توجد مستخلصات لهذا المقاول',
-              ),
-            )
-          else
-            for (final ContractorExtract extract in visible) ...[
-              RepaintBoundary(
-                child: ContractorExtractCard(
-                  extract: extract,
-                  expanded: _expandedId == extract.id,
-                  showFinancials: true,
-                  onToggle: () => setState(() {
-                    _expandedId = _expandedId == extract.id ? null : extract.id;
-                  }),
-                  onPrice: () {},
-                  onReject: () {},
-                ),
-              ),
-              const SizedBox(height: 10),
-            ],
-          AppPagination(
-            page: _page,
-            size: _pageSize,
-            total: extracts.length,
-            disabled: _loading,
-            onChanged: (page) => setState(() => _page = page),
+            AppStatCard(
+              label: 'المسدّد',
+              value: AppValue.money(detail.settled, currency: ''),
+              icon: LucideIcons.circleCheck,
+              tone: AppTone.success,
+              tintValue: true,
+            ),
+            AppStatCard(
+              label: 'المتبقي للمقاول',
+              value: AppValue.money(detail.debt, currency: ''),
+              icon: LucideIcons.wallet,
+              tone: AppTone.warning,
+              tintValue: true,
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpace.md),
+        if (_loading)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 8),
+            child: LinearProgressIndicator(minHeight: 2),
           ),
-        ],
-      ),
+        if (visible.isEmpty)
+          Container(
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: tokens.line),
+            ),
+            child: const AppEmptyState(
+              icon: LucideIcons.fileSpreadsheet,
+              title: 'لا توجد مستخلصات لهذا المقاول',
+            ),
+          )
+        else
+          for (final ContractorExtract extract in visible) ...[
+            RepaintBoundary(
+              child: ContractorExtractCard(
+                extract: extract,
+                expanded: _expandedId == extract.id,
+                showFinancials: true,
+                onToggle: () => setState(() {
+                  _expandedId = _expandedId == extract.id ? null : extract.id;
+                }),
+                onPrice: () {},
+                onReject: () {},
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
+        AppPagination(
+          page: _page,
+          size: _pageSize,
+          total: extracts.length,
+          disabled: _loading,
+          onChanged: (page) => setState(() => _page = page),
+        ),
+        const SizedBox(height: 24),
+      ],
     );
   }
 }

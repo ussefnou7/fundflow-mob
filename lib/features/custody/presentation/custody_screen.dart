@@ -1,20 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../../../core/interaction/app_feedback.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_filter.dart';
 import '../../../core/widgets/app_pagination.dart';
-import '../../../core/widgets/app_refresh_page.dart';
+import '../../../core/format/app_value.dart';
+import '../../../core/widgets/app_hero.dart';
+import '../../../core/widgets/app_screen.dart';
+import '../../../core/widgets/app_toast.dart';
 import '../../../core/widgets/app_select.dart';
 import '../../../core/widgets/app_sheet.dart';
 import '../../../core/widgets/app_table.dart';
+import '../../../core/widgets/app_freshness.dart';
 import '../data/custody_repository.dart';
 import '../domain/custody_models.dart';
 import 'custody_ledger.dart';
 import 'custody_requests_transfers.dart';
-import 'custody_widgets.dart';
 import 'expense_form_sheet.dart';
 
 enum CustodyTab { moves, requests, transfers }
@@ -29,8 +31,18 @@ class CustodyScreen extends StatefulWidget {
     required this.currentUserId,
     required this.permissions,
     this.initialTab = CustodyTab.moves,
+    this.ownerName,
+    this.onBack,
+    this.backTooltip = 'رجوع',
   });
   final CustodyRepository repository;
+
+  /// Shown as the title when the custody is another employee's.
+  final String? ownerName;
+
+  /// Set when the custody opens inside another screen (the aggregate).
+  final VoidCallback? onBack;
+  final String backTooltip;
   final String? ownerId;
   final CustodyTab initialTab;
   final String currentUserId;
@@ -44,8 +56,9 @@ class _CustodyScreenState extends State<CustodyScreen> {
   late CustodyTab _tab = widget.initialTab;
   CustodyBalance? _balance;
   ExpenseFilters? _filterOptions;
-  String? _error;
+  Object? _error;
   bool _loading = true;
+  DateTime? _cachedAt;
 
   // Movements
   PageData<LedgerItem>? _moves;
@@ -94,6 +107,17 @@ class _CustodyScreenState extends State<CustodyScreen> {
       _loading = true;
       _error = null;
     });
+    if (_balance == null) {
+      final owner = _owner;
+      final cached = await widget.repository.cachedOpening(owner);
+      if (cached != null && mounted && _balance == null && owner == _owner) {
+        setState(() {
+          _balance = cached.$1;
+          _moves ??= cached.$2;
+          _cachedAt = cached.$3;
+        });
+      }
+    }
     try {
       await Future.wait([
         _loadBalance(),
@@ -101,8 +125,9 @@ class _CustodyScreenState extends State<CustodyScreen> {
         if (_canRequest) _loadRequests(),
         if (_canTransfer) _loadTransfers(),
       ]);
+      if (mounted) setState(() => _cachedAt = null);
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) setState(() => _error = error);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -168,18 +193,13 @@ class _CustodyScreenState extends State<CustodyScreen> {
         CustodyTab.transfers => _loadTransfers(),
       };
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) setState(() => _error = error);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
-  void _notify(String message) {
-    AppFeedback.success();
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
-  }
+  void _notify(String message) => showAppToast(context, message);
 
   Future<void> _addExpense() async {
     final saved = await showExpenseForm(
@@ -239,90 +259,94 @@ class _CustodyScreenState extends State<CustodyScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final tabs = [
-      (CustodyTab.moves, 'الحركات', 0),
-      if (_canRequest)
-        (
-          CustodyTab.requests,
-          'الطلبات',
-          _requests?.items.where((item) => item.status == 'PENDING').length ??
-              0,
-        ),
-      if (_canTransfer) (CustodyTab.transfers, 'التحويلات', _awaitingReceipt),
-    ];
     final balance = _balance;
-    return AppRefreshPage(
+    return AppScreen(
+      title: !_isOwn && widget.ownerName != null ? widget.ownerName! : 'العهدة',
+      subtitle: _isOwn ? null : 'عرض عهدة موظف',
+      onBack: widget.onBack,
+      backTooltip: widget.backTooltip,
       onRefresh: _load,
-      children: [
-        PageHeader(title: 'العهدة', subtitle: _isOwn ? null : 'عرض عهدة موظف'),
-        const SizedBox(height: 14),
-        if (_error != null && balance == null)
-          MessagePanel(message: _error!, onRetry: _load)
-        else ...[
-          if (balance != null)
-            BalanceHero(
-              remaining: money(balance.remaining),
-              pendingIncoming: money(balance.pendingIncoming),
-              pendingOutgoing: money(balance.pendingOutgoing),
-            )
-          else
-            const _BalancePlaceholder(),
-          if (_canAdd || _canRequest || _canTransfer) ...[
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                if (_canAdd)
-                  Expanded(
-                    child: QuickActionTile(
-                      label: 'إضافة بند',
-                      icon: LucideIcons.plus,
-                      primary: true,
-                      onTap: _addExpense,
-                    ),
-                  ),
-                if (_canRequest) ...[
-                  if (_canAdd) const SizedBox(width: 10),
-                  Expanded(
-                    child: QuickActionTile(
-                      label: 'طلب عهدة',
-                      icon: LucideIcons.filePlus2,
-                      onTap: _requestCustody,
-                    ),
-                  ),
-                ],
-                if (_canTransfer) ...[
-                  if (_canAdd || _canRequest) const SizedBox(width: 10),
-                  Expanded(
-                    child: QuickActionTile(
-                      label: 'تحويل',
-                      icon: LucideIcons.arrowLeftRight,
-                      onTap: _transfer,
-                    ),
-                  ),
-                ],
+      error: _error,
+      onRetry: balance == null ? _load : _reloadTab,
+      notice: _cachedAt == null
+          ? null
+          : AppFreshnessNotice(savedAt: _cachedAt!),
+      hero: balance != null
+          ? AppHero(
+              key: const ValueKey('custody-balance'),
+              label: 'الرصيد الحالي',
+              icon: LucideIcons.wallet,
+              value: AppValue.money(balance.remaining),
+              concealable: true,
+              metrics: [
+                AppMetric(
+                  'وارد معلّق',
+                  AppValue.money(balance.pendingIncoming, currency: ''),
+                  icon: LucideIcons.arrowDownLeft,
+                  tone: AppTone.success,
+                ),
+                AppMetric(
+                  'صادر معلّق',
+                  AppValue.money(balance.pendingOutgoing, currency: ''),
+                  icon: LucideIcons.arrowUpRight,
+                  tone: AppTone.warning,
+                ),
               ],
-            ),
-          ],
-          const SizedBox(height: 22),
-          if (tabs.length > 1) ...[
-            LedgerTabs<CustodyTab>(
-              value: _tab,
-              tabs: tabs,
-              onChanged: (tab) => setState(() => _tab = tab),
-            ),
-            const SizedBox(height: 10),
-          ],
-          if (_error != null) ...[
-            MessagePanel(message: _error!, onRetry: _reloadTab),
-            const SizedBox(height: 10),
-          ],
-          ...switch (_tab) {
-            CustodyTab.moves => _movesTab(context),
-            CustodyTab.requests => _requestsTab(context),
-            CustodyTab.transfers => _transfersTab(context),
-          },
-        ],
+            )
+          : _error == null
+          ? const AppHeroPlaceholder(key: ValueKey('custody-balance-loading'))
+          : null,
+      quickActions: [
+        if (_canAdd)
+          AppQuickAction(
+            label: 'إضافة بند',
+            icon: LucideIcons.plus,
+            primary: true,
+            onTap: _addExpense,
+          ),
+        if (_canRequest)
+          AppQuickAction(
+            label: 'طلب عهدة',
+            icon: LucideIcons.filePlus2,
+            onTap: _requestCustody,
+          ),
+        if (_canTransfer)
+          AppQuickAction(
+            label: 'تحويل',
+            icon: LucideIcons.arrowLeftRight,
+            onTap: _transfer,
+          ),
       ],
+      tabs: _canRequest || _canTransfer
+          ? AppTabs<CustodyTab>(
+              value: _tab,
+              tabs: [
+                const AppTab(CustodyTab.moves, 'الحركات'),
+                if (_canRequest)
+                  AppTab(
+                    CustodyTab.requests,
+                    'الطلبات',
+                    count:
+                        _requests?.items
+                            .where((item) => item.status == 'PENDING')
+                            .length ??
+                        0,
+                  ),
+                if (_canTransfer)
+                  AppTab(
+                    CustodyTab.transfers,
+                    'التحويلات',
+                    count: _awaitingReceipt,
+                  ),
+              ],
+              onChanged: (tab) => setState(() => _tab = tab),
+            )
+          : null,
+      body: switch (_tab) {
+        CustodyTab.moves => _movesTab(context),
+        CustodyTab.requests => _requestsTab(context),
+        CustodyTab.transfers => _transfersTab(context),
+      },
     );
   }
 
@@ -628,10 +652,10 @@ class _CustodyScreenState extends State<CustodyScreen> {
           icon: LucideIcons.arrowLeftRight,
           title: 'لا توجد تحويلات',
           message: 'حوّل جزءًا من عهدتك لزميل، أو استلم تحويلًا واردًا من هنا.',
-          action: FilledButton.icon(
+          action: AppAddButton(
+            label: 'تحويل جديد',
+            icon: LucideIcons.arrowLeftRight,
             onPressed: _transfer,
-            icon: const Icon(LucideIcons.arrowLeftRight, size: 18),
-            label: const Text('تحويل جديد'),
           ),
         ),
       ),
@@ -717,16 +741,3 @@ String _statusLabel(String status) => switch (status) {
   'REJECTED' => 'مرفوض',
   _ => status,
 };
-
-class _BalancePlaceholder extends StatelessWidget {
-  const _BalancePlaceholder();
-
-  @override
-  Widget build(BuildContext context) => Container(
-    height: 176,
-    decoration: BoxDecoration(
-      color: context.tokens.line,
-      borderRadius: BorderRadius.circular(24),
-    ),
-  );
-}

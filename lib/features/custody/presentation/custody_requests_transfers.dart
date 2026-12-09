@@ -10,6 +10,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_select.dart';
 import '../../../core/widgets/app_sheet.dart';
 import '../../../core/widgets/app_table.dart';
+import '../../../core/widgets/app_text_field.dart';
 import '../data/custody_repository.dart';
 import '../domain/custody_models.dart';
 import 'custody_ledger.dart';
@@ -130,6 +131,15 @@ class RequestSummary extends StatelessWidget {
           ('مقدّم الطلب', item.requesterName),
           ('الموقع', item.centerName),
           ('تاريخ الطلب', dateTimeLabel(item.createdAt)),
+          ('المبلغ المطلوب', '${money(item.amount)} ج.م'),
+          if (item.fundingStatus == 'FUNDED' && item.fundedAmount != null)
+            ('المبلغ المحوّل', '${money(item.fundedAmount!)} ج.م'),
+          for (final movement in item.fundingMovements)
+            (
+              'حركة التمويل',
+              '${movement.referenceNo} · ${shortDate(movement.entryDate)} · '
+                  '${money(movement.amount)} ج.م',
+            ),
         ]),
         const SizedBox(height: 16),
         Text(
@@ -292,18 +302,15 @@ class _RequestFormState extends State<_RequestForm> {
             validator: (value) => value == null ? 'اختر الموقع' : null,
           ),
           const SizedBox(height: 12),
-          TextFormField(
+          AppTextField(
+            label: 'الوصف (اختياري)',
+            hint: 'مثال: تمويل أعمال الخرسانة للدور الخامس',
+            showCounter: false,
             controller: _description,
             enabled: !_busy,
             maxLength: 1000,
             maxLines: 3,
             minLines: 2,
-            decoration: const InputDecoration(
-              labelText: 'الوصف (اختياري)',
-              hintText: 'مثال: تمويل أعمال الخرسانة للدور الخامس',
-              alignLabelWithHint: true,
-              counterText: '',
-            ),
           ),
         ],
       ),
@@ -762,14 +769,12 @@ class _TransferFormState extends State<_TransferForm> {
                 ),
               ),
             const SizedBox(height: 14),
-            TextFormField(
+            AppTextField(
+              label: 'الوصف (اختياري)',
+              showCounter: false,
               controller: _description,
               enabled: !_busy,
               maxLength: 1000,
-              decoration: const InputDecoration(
-                labelText: 'الوصف (اختياري)',
-                counterText: '',
-              ),
             ),
             const SizedBox(height: 12),
             Container(

@@ -3,7 +3,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/navigation/app_page_route.dart';
 import '../../../core/widgets/app_table.dart';
-import '../../custody/presentation/custody_widgets.dart';
+import '../../../core/widgets/app_screen.dart';
 import '../data/crm_repository.dart';
 import '../domain/crm_models.dart';
 import 'lead_file_screen.dart';
@@ -46,21 +46,19 @@ class _FollowUpsTodayScreenState extends State<FollowUpsTodayScreen> {
   @override
   Widget build(BuildContext context) {
     final rows = _rows ?? const <CrmLeadSummary>[];
-    return RefreshIndicator(
+    return AppScreen(
+      title: 'متابعات اليوم',
+      subtitle: '${rows.length} متابعة',
       onRefresh: _load,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
-        children: [
-          PageHeader(title: 'متابعات اليوم', subtitle: '${rows.length} متابعة'),
-          const SizedBox(height: 12),
-          if (_error != null)
-            MessagePanel(message: _error!, onRetry: _load)
-          else
-            AppDataTable<CrmLeadSummary>(
-              loading: _rows == null,
-              rows: rows,
-              onTap: (lead) => Navigator.of(context).push(
+      body: [
+        if (_error != null)
+          AppErrorPanel(error: _error, onRetry: _load)
+        else
+          AppDataTable<CrmLeadSummary>(
+            loading: _rows == null,
+            rows: rows,
+            onTap: (lead) async {
+              await Navigator.of(context).push(
                 AppPageRoute(
                   builder: (_) => LeadFileScreen(
                     repository: widget.repository,
@@ -69,25 +67,27 @@ class _FollowUpsTodayScreenState extends State<FollowUpsTodayScreen> {
                     initialSection: 1,
                   ),
                 ),
+              );
+              if (mounted) await _load();
+            },
+            columns: const [
+              AppTableColumn('الاسم', 170),
+              AppTableColumn('الموبايل', 150),
+              AppTableColumn('الحالة', 130),
+              AppTableColumn('المتابعة القادمة', 180),
+            ],
+            cells: (lead) => [
+              Text(lead.name),
+              TextButton(
+                onPressed: () => launchUrl(Uri.parse('tel:${lead.mobile}')),
+                child: Text(lead.mobile),
               ),
-              columns: const [
-                AppTableColumn('الاسم', 170),
-                AppTableColumn('الموبايل', 150),
-                AppTableColumn('الحالة', 130),
-                AppTableColumn('المتابعة القادمة', 180),
-              ],
-              cells: (lead) => [
-                Text(lead.name),
-                TextButton(
-                  onPressed: () => launchUrl(Uri.parse('tel:${lead.mobile}')),
-                  child: Text(lead.mobile),
-                ),
-                Text(crmLeadStatusLabels[lead.status] ?? lead.status),
-                Text(crmEnglishDateTime(lead.nextFollowUpAt)),
-              ],
-            ),
-        ],
-      ),
+              Text(crmLeadStatusLabels[lead.status] ?? lead.status),
+              Text(crmEnglishDateTime(lead.nextFollowUpAt)),
+            ],
+          ),
+        const SizedBox(height: 24),
+      ],
     );
   }
 }

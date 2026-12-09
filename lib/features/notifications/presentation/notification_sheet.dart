@@ -3,6 +3,9 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_pagination.dart';
+import '../../../core/widgets/app_skeleton.dart';
+import '../../../core/interaction/app_feedback.dart';
+import '../../../core/widgets/app_sheet.dart';
 import '../../custody/presentation/custody_widgets.dart';
 import '../application/push_notification_service.dart';
 import '../data/notification_repository.dart';
@@ -103,37 +106,27 @@ class _NotificationSheetState extends State<NotificationSheet> {
 
   Future<void> _showPushDiagnostics() async {
     final push = widget.push!;
-    await showDialog<void>(
-      context: context,
+    await showAppSheet<void>(
+      context,
       builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('حالة إشعارات الجهاز'),
-          content: SizedBox(
-            width: double.maxFinite,
-            height: 320,
-            child: SingleChildScrollView(
-              child: SelectableText(
-                push.diagnostics.isEmpty
-                    ? 'لا توجد خطوات مسجلة بعد'
-                    : push.diagnostics.join('\n'),
-                textDirection: TextDirection.ltr,
-                style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
-              ),
-            ),
+        builder: (context, setSheetState) => AppSheetScaffold(
+          title: 'حالة إشعارات الجهاز',
+          footer: AppSheetActions(
+            primaryLabel: 'إعادة التسجيل',
+            onPrimary: () async {
+              await push.retryRegistration();
+              setSheetState(() {});
+            },
+            secondaryLabel: 'إغلاق',
+            onSecondary: () => Navigator.pop(context),
           ),
-          actions: [
-            TextButton(
-              onPressed: () async {
-                await push.retryRegistration();
-                setDialogState(() {});
-              },
-              child: const Text('إعادة التسجيل'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('إغلاق'),
-            ),
-          ],
+          child: SelectableText(
+            push.diagnostics.isEmpty
+                ? 'لا توجد خطوات مسجلة بعد'
+                : push.diagnostics.join('\n'),
+            textDirection: TextDirection.ltr,
+            style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
+          ),
         ),
       ),
     );
@@ -212,11 +205,14 @@ class _NotificationSheetState extends State<NotificationSheet> {
                     child: MessagePanel(message: _error!, onRetry: _load),
                   )
                 : _loading && inbox == null
-                ? const Center(child: CircularProgressIndicator())
+                ? const Padding(
+                    padding: EdgeInsets.all(AppSpace.sm),
+                    child: AppSkeletonList(rows: 3),
+                  )
                 : inbox == null || inbox.items.isEmpty
                 ? const _EmptyNotifications()
                 : RefreshIndicator(
-                    onRefresh: _load,
+                    onRefresh: () => AppFeedback.refresh(_load),
                     child: ListView.separated(
                       padding: const EdgeInsets.all(AppSpace.sm),
                       itemCount: inbox.items.length + 1,

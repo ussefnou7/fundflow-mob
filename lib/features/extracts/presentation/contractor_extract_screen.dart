@@ -15,20 +15,36 @@ import '../../../core/widgets/app_select.dart';
 import '../../../core/widgets/app_sheet.dart';
 import '../../../core/widgets/app_skeleton.dart';
 import '../../../core/widgets/app_table.dart';
+import '../../../core/theme/app_text.dart';
+import '../../../core/widgets/app_decision.dart';
+import '../../../core/widgets/app_screen.dart';
+import '../../../core/widgets/app_text_field.dart';
+import '../../../core/widgets/app_toast.dart';
 import '../../custody/domain/custody_models.dart' show shortDate;
-import '../../custody/presentation/custody_widgets.dart';
 import '../../settings/domain/settings_models.dart';
+import '../../workflow/data/workflow_repository.dart';
+import '../../workflow/presentation/workflow_panel.dart';
 import '../data/extract_repository.dart';
 import '../domain/extract_models.dart';
+
+final _extractRequests = ValueNotifier<String?>(null);
+
+/// Opens one extract in the extracts page and scrolls to it (from a
+/// notification, after the workspace has switched to that page).
+void focusExtract(String id) => _extractRequests.value = id;
 
 class ContractorExtractScreen extends StatefulWidget {
   const ContractorExtractScreen({
     super.key,
     required this.repository,
     required this.permissions,
+    this.workflow,
   });
   final ExtractRepository repository;
   final Set<String> permissions;
+
+  /// The generic approval panel on an extract and its measurement batches.
+  final WorkflowRepository? workflow;
   @override
   State<ContractorExtractScreen> createState() =>
       _ContractorExtractScreenState();
@@ -39,7 +55,7 @@ class _ContractorExtractScreenState extends State<ContractorExtractScreen> {
   ExtractOptions? _options;
   List<ContractorExtract> _extracts = const [];
   String _contractorId = '', _centerId = '', _approval = '';
-  String? _expandedId, _error;
+  Object? _error;
   int _page = 0, _pageSize = 10;
   bool _loading = true;
   DateTime? _cachedAt;
@@ -67,14 +83,38 @@ class _ContractorExtractScreenState extends State<ContractorExtractScreen> {
         .toList(growable: false);
   }
 
+  /// The extract whose page is open, inside this screen.
+  String? _opened;
+
   @override
   void initState() {
     super.initState();
-    _initialize();
+    _initialize().then((_) => _takeRequest());
+    _extractRequests.addListener(_takeRequest);
+  }
+
+  /// Clears the filters, puts the page on the extract, opens it and scrolls
+  /// to it; an extract not in the list yet is fetched on its own.
+  Future<void> _takeRequest() async {
+    final id = _extractRequests.value;
+    if (id == null || !mounted || (_loading && _extracts.isEmpty)) return;
+    _extractRequests.value = null;
+    if (!_extracts.any((row) => row.id == id)) {
+      try {
+        final extract = await widget.repository.get(id);
+        if (!mounted) return;
+        setState(() => _extracts = [extract, ..._extracts]);
+      } catch (error) {
+        if (mounted) showAppErrorToast(context, error);
+        return;
+      }
+    }
+    if (mounted) setState(() => _opened = id);
   }
 
   @override
   void dispose() {
+    _extractRequests.removeListener(_takeRequest);
     _search.dispose();
     super.dispose();
   }
@@ -106,7 +146,7 @@ class _ContractorExtractScreenState extends State<ContractorExtractScreen> {
         _cachedAt = null;
       });
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) setState(() => _error = error);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -124,7 +164,7 @@ class _ContractorExtractScreenState extends State<ContractorExtractScreen> {
       );
       if (mounted) setState(() => _extracts = rows);
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) setState(() => _error = error);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -180,10 +220,7 @@ class _ContractorExtractScreenState extends State<ContractorExtractScreen> {
     }
   }
 
-  void _notify(String value) {
-    AppFeedback.success();
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(value)));
-  }
+  void _notify(String value) => showAppToast(context, value);
 
   String get _summary {
     String? name(List<ReferenceRecord>? list, String id) => id.isEmpty
@@ -257,6 +294,8 @@ class _ContractorExtractScreenState extends State<ContractorExtractScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final opened = _extracts.where((row) => row.id == _opened).firstOrNull;
+    if (opened != null) return _detail(opened);
     final filtered = _filtered;
     final start = _page * _pageSize;
     final visible = start >= filtered.length
@@ -265,111 +304,125 @@ class _ContractorExtractScreenState extends State<ContractorExtractScreen> {
             start,
             (start + _pageSize).clamp(0, filtered.length),
           );
-    return RefreshIndicator(
-      onRefresh: () => AppFeedback.refresh(_refresh),
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(
-          AppSpace.md,
-          AppSpace.md,
-          AppSpace.md,
-          40,
-        ),
-        children: [
-          PageHeader(
-            title: 'مستخلصات المقاولين',
-            subtitle: '${_extracts.length} مستخلص',
-            action: _canCreate
-                ? AppAddButton(
-                    label: 'مستخلص جديد',
-                    onPressed: _options == null ? null : _create,
-                  )
-                : null,
+    return AppScreen(
+      title: 'مستخلصات المقاولين',
+      subtitle: '${_extracts.length} مستخلص',
+      actions: [
+        if (_canCreate)
+          AppAddButton(
+            label: 'مستخلص جديد',
+            onPressed: _options == null ? null : _create,
           ),
-          const SizedBox(height: 14),
-          if (_cachedAt != null) ...[
-            AppFreshnessNotice(savedAt: _cachedAt!),
+      ],
+      onRefresh: _refresh,
+      buildAll: true,
+      notice: _cachedAt == null
+          ? null
+          : AppFreshnessNotice(savedAt: _cachedAt!),
+      body: [
+        AppTextField(
+          label: '',
+          hint: 'ابحث بالمقاول، المركز أو رقم المستخلص…',
+          controller: _search,
+          prefixIcon: LucideIcons.search,
+          textInputAction: TextInputAction.search,
+          onChanged: (_) => setState(() => _page = 0),
+        ),
+        const SizedBox(height: 10),
+        AppFilterBar(
+          activeCount: _summary.isEmpty ? 0 : 1,
+          summary: _summary,
+          onOpen: _openFilters,
+          onClear: () {
+            final reload = _centerId.isNotEmpty || _contractorId.isNotEmpty;
+            setState(() {
+              _centerId = '';
+              _contractorId = '';
+              _approval = '';
+              _page = 0;
+            });
+            if (reload) _refresh();
+          },
+        ),
+        if (_loading && _extracts.isNotEmpty)
+          const LinearProgressIndicator(minHeight: 2),
+        const SizedBox(height: 12),
+        if (_error != null)
+          AppErrorPanel(error: _error, onRetry: _initialize)
+        else if (_loading && _extracts.isEmpty)
+          const AppSkeletonList()
+        else if (visible.isEmpty)
+          const AppEmptyState(
+            icon: LucideIcons.fileSpreadsheet,
+            title: 'لا توجد مستخلصات مطابقة للفلاتر',
+          )
+        else ...[
+          for (final extract in visible) ...[
+            ContractorExtractCard(
+              extract: extract,
+              expanded: false,
+              opensPage: true,
+              showFinancials: extract.financialsVisible,
+              canReview: _canApprove,
+              repository: widget.repository,
+              workflow: widget.workflow,
+              permissions: widget.permissions,
+              units: _options?.units ?? const [],
+              onToggle: () => setState(() => _opened = extract.id),
+              onChanged: _replace,
+              onReload: () => _reloadOne(extract.id),
+              onEdit: _canCreate && extract.financialsVisible
+                  ? () => _edit(extract)
+                  : null,
+            ),
             const SizedBox(height: 10),
           ],
-          TextField(
-            controller: _search,
-            textAlign: TextAlign.right,
-            onChanged: (_) => setState(() => _page = 0),
-            decoration: InputDecoration(
-              hintText: 'ابحث بالمقاول، المركز أو رقم المستخلص…',
-              prefixIcon: const Icon(LucideIcons.search, size: 19),
-              suffixIcon: _search.text.isEmpty
-                  ? null
-                  : IconButton(
-                      onPressed: () {
-                        _search.clear();
-                        setState(() => _page = 0);
-                      },
-                      icon: const Icon(LucideIcons.x, size: 18),
-                    ),
-            ),
+          AppPagination(
+            page: _page,
+            size: _pageSize,
+            total: filtered.length,
+            disabled: _loading,
+            onChanged: (v) => setState(() => _page = v),
           ),
-          const SizedBox(height: 10),
-          AppFilterBar(
-            activeCount: _summary.isEmpty ? 0 : 1,
-            summary: _summary,
-            onOpen: _openFilters,
-            onClear: () {
-              final reload = _centerId.isNotEmpty || _contractorId.isNotEmpty;
-              setState(() {
-                _centerId = '';
-                _contractorId = '';
-                _approval = '';
-                _page = 0;
-              });
-              if (reload) _refresh();
-            },
-          ),
-          if (_loading && _extracts.isNotEmpty)
-            const LinearProgressIndicator(minHeight: 2),
-          const SizedBox(height: 12),
-          if (_error != null)
-            MessagePanel(message: _error!, onRetry: _initialize)
-          else if (_loading && _extracts.isEmpty)
-            const AppSkeletonList()
-          else if (visible.isEmpty)
-            const AppEmptyState(
-              icon: LucideIcons.fileSpreadsheet,
-              title: 'لا توجد مستخلصات مطابقة للفلاتر',
-            )
-          else ...[
-            for (final extract in visible) ...[
-              ContractorExtractCard(
-                extract: extract,
-                expanded: _expandedId == extract.id,
-                showFinancials: extract.financialsVisible,
-                canReview: _canApprove,
-                repository: widget.repository,
-                permissions: widget.permissions,
-                units: _options?.units ?? const [],
-                onToggle: () => setState(
-                  () => _expandedId = _expandedId == extract.id
-                      ? null
-                      : extract.id,
-                ),
-                onChanged: _replace,
-                onReload: () => _reloadOne(extract.id),
-                onEdit: _canCreate && extract.financialsVisible
-                    ? () => _edit(extract)
-                    : null,
-              ),
-              const SizedBox(height: 10),
-            ],
-            AppPagination(
-              page: _page,
-              size: _pageSize,
-              total: filtered.length,
-              disabled: _loading,
-              onChanged: (v) => setState(() => _page = v),
-            ),
-          ],
         ],
-      ),
+        const SizedBox(height: 24),
+      ],
+    );
+  }
+
+  /// The extract's own page: a plain summary (status, date, amounts), then
+  /// what waits on this user, the tools and the items, all from the same card
+  /// logic. A document, so no hero card.
+  Widget _detail(ContractorExtract extract) {
+    return AppScreen(
+      title: extract.contractorName,
+      subtitle: '${extract.centerName} · مستخلص ${extract.extractNo}',
+      onBack: () {
+        setState(() => _opened = null);
+        _refresh();
+      },
+      backTooltip: 'العودة للمستخلصات',
+      onRefresh: () => _reloadOne(extract.id),
+      body: [
+        ContractorExtractCard(
+          asPage: true,
+          extract: extract,
+          expanded: true,
+          showFinancials: extract.financialsVisible,
+          canReview: _canApprove,
+          repository: widget.repository,
+          workflow: widget.workflow,
+          permissions: widget.permissions,
+          units: _options?.units ?? const [],
+          onToggle: () {},
+          onChanged: _replace,
+          onReload: () => _reloadOne(extract.id),
+          onEdit: _canCreate && extract.financialsVisible
+              ? () => _edit(extract)
+              : null,
+        ),
+        const SizedBox(height: 24),
+      ],
     );
   }
 }
@@ -401,6 +454,7 @@ class ContractorExtractCard extends StatefulWidget {
     required this.onToggle,
     this.canReview = false,
     this.repository,
+    this.workflow,
     this.permissions = const {},
     this.units = const [],
     this.onChanged,
@@ -408,17 +462,30 @@ class ContractorExtractCard extends StatefulWidget {
     this.onPrice,
     this.onReject,
     this.onEdit,
+    this.asPage = false,
+    this.opensPage = false,
   });
   final ContractorExtract extract;
   final bool expanded, showFinancials, canReview;
   final VoidCallback onToggle;
   final ExtractRepository? repository;
+
+  /// With it, the extract and its measurement batches are decided in the
+  /// generic [WorkflowPanel]; without it, by the extract's own buttons.
+  final WorkflowRepository? workflow;
   final Set<String> permissions;
   final List<ReferenceRecord> units;
   final ValueChanged<ContractorExtract>? onChanged;
   final Future<void> Function()? onReload;
   final VoidCallback? onPrice, onReject;
   final VoidCallback? onEdit;
+
+  /// The extract's own page: only the content (decisions, tools, items),
+  /// without the summary header that the page shows above it.
+  final bool asPage;
+
+  /// In the list: the header only, a tap opens the extract's page.
+  final bool opensPage;
   @override
   State<ContractorExtractCard> createState() => _ContractorExtractCardState();
 }
@@ -443,9 +510,19 @@ class _ContractorExtractCardState extends State<ContractorExtractCard> {
       )
       .toList();
   List<String> get _measurementIds => widget.extract.items
+      .where((i) => widget.workflow == null || i.pendingBatchId == null)
       .map((i) => i.pendingMeasurementId)
       .whereType<String>()
       .toList();
+
+  /// Measurement batches waiting in their chain, each decided whole.
+  List<String> get _pendingBatches => widget.workflow == null
+      ? const []
+      : widget.extract.items
+            .map((i) => i.pendingBatchId)
+            .whereType<String>()
+            .toSet()
+            .toList();
 
   @override
   void dispose() {
@@ -491,17 +568,9 @@ class _ContractorExtractCardState extends State<ContractorExtractCard> {
     try {
       await action();
       if (widget.onReload != null) await widget.onReload!();
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(success)));
-      }
+      if (mounted) showAppToast(context, success);
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(error.toString())));
-      }
+      if (mounted) showAppErrorToast(context, error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -519,7 +588,22 @@ class _ContractorExtractCardState extends State<ContractorExtractCard> {
     if (mounted) setState(() => _measuring = false);
   }
 
-  Future<void> _reviewMeasurements(List<String> ids, String decision) async {
+  Future<void> _reviewMeasurements(
+    List<String> ids,
+    String decision, {
+    bool confirm = false,
+  }) async {
+    if (confirm &&
+        decision == 'REJECTED' &&
+        (!await _confirm(
+              context,
+              title: 'رفض الحصر كله',
+              message:
+                  'سيُرفض الحصر المعلّق على ${ids.length} بنود وتبقى نسب الإنجاز كما هي. هل تريد المتابعة؟',
+            ) ||
+            !mounted)) {
+      return;
+    }
     if (widget.repository != null && ids.isNotEmpty) {
       await _run(
         () => widget.repository!.reviewMeasurements(
@@ -605,12 +689,76 @@ class _ContractorExtractCardState extends State<ContractorExtractCard> {
     }, decision == 'APPROVED' ? 'تم اعتماد المستخلص' : 'تم رفض المستخلص');
   }
 
+  /// Status, date and, for whoever sees money, the amount due and what is
+  /// left: the same in the list card and on the page.
+  List<Widget> _summary(
+    BuildContext context, {
+    required bool approved,
+    required int waiting,
+  }) {
+    final extract = widget.extract, tokens = context.tokens;
+    return [
+      Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          _statusTag(extract.status),
+          if (waiting > 0)
+            AppTag(
+              'بانتظار الاعتماد ($waiting)',
+              tone: AppTone.warning,
+              icon: LucideIcons.clock,
+            ),
+          AppTag(
+            shortDate(extract.extractDate),
+            icon: LucideIcons.calendarDays,
+          ),
+        ],
+      ),
+      if (widget.showFinancials && extract.financialsVisible) ...[
+        const SizedBox(height: 12),
+        Container(
+          decoration: BoxDecoration(
+            color: tokens.sunken,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: tokens.line),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: _Amount(
+                  label: 'المستحق',
+                  value: approved ? _money(extract.net) : '—',
+                ),
+              ),
+              Expanded(
+                child: _Amount(
+                  label: 'المتبقي',
+                  value: approved ? _money(extract.outstanding) : '—',
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final extract = widget.extract, tokens = context.tokens;
     final approved = extract.status == 'APPROVED',
-        waiting = _waitingCount(extract),
-        changed = _measuring ? _changed.length : 0;
+        waiting = _waitingCount(extract);
+    if (widget.asPage) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ..._summary(context, approved: approved, waiting: waiting),
+          const SizedBox(height: AppSpace.md),
+          ..._body(context),
+        ],
+      );
+    }
     return Material(
       color: Colors.white,
       clipBehavior: Clip.antiAlias,
@@ -669,245 +817,217 @@ class _ContractorExtractCardState extends State<ContractorExtractCard> {
                           ],
                         ),
                       ),
-                      AnimatedRotation(
-                        turns: widget.expanded ? .5 : 0,
-                        duration: AppMotion.duration(
-                          context,
-                          AppMotion.feedback,
-                        ),
-                        child: Icon(
-                          LucideIcons.chevronDown,
+                      if (widget.opensPage)
+                        Icon(
+                          LucideIcons.chevronLeft,
                           color: tokens.muted,
                           size: 19,
+                        )
+                      else
+                        AnimatedRotation(
+                          turns: widget.expanded ? .5 : 0,
+                          duration: AppMotion.duration(
+                            context,
+                            AppMotion.feedback,
+                          ),
+                          child: Icon(
+                            LucideIcons.chevronDown,
+                            color: tokens.muted,
+                            size: 19,
+                          ),
                         ),
-                      ),
                     ],
                   ),
                   const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      _statusTag(extract.status),
-                      if (waiting > 0)
-                        AppTag(
-                          'بانتظار الاعتماد ($waiting)',
-                          tone: AppTone.warning,
-                          icon: LucideIcons.clock,
-                        ),
-                      AppTag(
-                        shortDate(extract.extractDate),
-                        icon: LucideIcons.calendarDays,
-                      ),
-                    ],
-                  ),
-                  if (widget.showFinancials && extract.financialsVisible) ...[
-                    const SizedBox(height: 12),
-                    Container(
-                      decoration: BoxDecoration(
-                        color: tokens.sunken,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: tokens.line),
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: _Amount(
-                              label: 'المستحق',
-                              value: approved ? _money(extract.net) : '—',
-                            ),
-                          ),
-                          Expanded(
-                            child: _Amount(
-                              label: 'المتبقي',
-                              value: approved
-                                  ? _money(extract.outstanding)
-                                  : '—',
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+                  ..._summary(context, approved: approved, waiting: waiting),
                 ],
               ),
             ),
           ),
-          if (widget.expanded)
+          if (widget.expanded && !widget.opensPage)
             Container(
               color: tokens.sunken,
               padding: const EdgeInsets.all(14),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (_canMeasure &&
-                      !_canApprove &&
-                      approved &&
-                      !_measuring) ...[
-                    _EngineerMeasurementPanel(
-                      pendingCount: _measurementIds.length,
-                      canStart: _measurable.isNotEmpty && !_busy,
-                      onStart: _startMeasurement,
-                    ),
-                    const SizedBox(height: 10),
-                  ],
-                  if (widget.onEdit != null) ...[
-                    OutlinedButton.icon(
-                      key: const ValueKey('edit-extract-button'),
-                      onPressed: _busy ? null : widget.onEdit,
-                      icon: const Icon(LucideIcons.pencil, size: 17),
-                      label: const Text('تعديل المستخلص'),
-                    ),
-                    const SizedBox(height: 10),
-                  ],
-                  if (_measuring) ...[
-                    Text(
-                      'أدخل نسبة الإنجاز التراكمية لكل بند ثم ارفع الحصر للاعتماد.',
-                      style: TextStyle(
-                        color: tokens.muted,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: _all,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      inputFormatters: [_decimalFormatter],
-                      decoration: const InputDecoration(
-                        labelText: 'نفس النسبة لكل البنود',
-                        suffixText: '%',
-                      ),
-                      onChanged: (value) {
-                        for (final c in _drafts.values) {
-                          c.text = value;
-                        }
-                        setState(() {});
-                      },
-                    ),
-                    const SizedBox(height: 10),
-                  ],
-                  _ExtractItemsTable(
-                    items: extract.items,
-                    showFinancials:
-                        widget.showFinancials && extract.financialsVisible,
-                    measuring: _measuring,
-                    drafts: _drafts,
-                    canReview: _canApprove && widget.repository != null,
-                    onDraftChanged: () => setState(() {}),
-                    onReviewMeasurement: (item, decision) =>
-                        _reviewMeasurements([
-                          item.pendingMeasurementId!,
-                        ], decision),
-                    onReviewItem: _reviewItem,
-                  ),
-                  if (_measuring) ...[
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: _busy
-                                ? null
-                                : () => setState(() => _measuring = false),
-                            child: const Text('إلغاء'),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          flex: 2,
-                          child: FilledButton.icon(
-                            onPressed: _busy || changed == 0
-                                ? null
-                                : _saveMeasurement,
-                            icon: const Icon(LucideIcons.ruler, size: 17),
-                            label: Text('حفظ الحصر ($changed بنود)'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ] else if (approved && widget.repository != null) ...[
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        if (_canApprove && _measurable.isNotEmpty)
-                          OutlinedButton.icon(
-                            onPressed: _busy ? null : _startMeasurement,
-                            icon: const Icon(LucideIcons.ruler, size: 17),
-                            label: const Text('تسجيل حصر'),
-                          ),
-                        if (_canMeasure)
-                          AppAddButton(
-                            label: 'إضافة بند',
-                            onPressed: _busy ? null : _addItem,
-                            secondary: true,
-                          ),
-                        if (_canApprove && _measurementIds.length > 1) ...[
-                          FilledButton.icon(
-                            onPressed: _busy
-                                ? null
-                                : () => _reviewMeasurements(
-                                    _measurementIds,
-                                    'APPROVED',
-                                  ),
-                            icon: const Icon(LucideIcons.check, size: 17),
-                            label: const Text('اعتماد الحصر كله'),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed: _busy
-                                ? null
-                                : () => _reviewMeasurements(
-                                    _measurementIds,
-                                    'REJECTED',
-                                  ),
-                            icon: const Icon(LucideIcons.x, size: 17),
-                            label: const Text('رفض الحصر كله'),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ],
-                  if (_canApprove &&
-                      extract.status == 'PENDING' &&
-                      widget.repository != null) ...[
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: _busy
-                                ? null
-                                : () => _reviewExtract('REJECTED'),
-                            child: const Text('رفض'),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          flex: 2,
-                          child: FilledButton(
-                            onPressed: _busy
-                                ? null
-                                : () => _reviewExtract('APPROVED'),
-                            child: const Text('اعتماد المستخلص'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                  if (extract.note?.isNotEmpty == true) ...[
-                    const SizedBox(height: 10),
-                    Text('ملاحظات: ${extract.note}'),
-                  ],
-                ],
+                children: _body(context),
               ),
             ),
         ],
       ),
     );
+  }
+
+  /// Everything under the summary: what waits on this user, the tools, the
+  /// measurement, the items and the note. The list card shows it opened;
+  /// the extract's page shows it as its content.
+  List<Widget> _body(BuildContext context) {
+    final extract = widget.extract;
+    final approved = extract.status == 'APPROVED',
+        changed = _measuring ? _changed.length : 0;
+    return [
+      // What waits on this user comes first.
+      if (widget.workflow != null && extract.status == 'PENDING') ...[
+        WorkflowPanel(
+          key: ValueKey('extract-workflow-${extract.id}'),
+          repository: widget.workflow!,
+          docType: 'CONTRACTOR_EXTRACT',
+          docId: extract.id,
+          onChanged: () => widget.onReload?.call(),
+        ),
+        const SizedBox(height: 12),
+      ] else if (_canApprove &&
+          extract.status == 'PENDING' &&
+          widget.repository != null) ...[
+        AppDecisionPanel(
+          key: const ValueKey('extract-decision'),
+          title: 'المستخلص بانتظار اعتمادك',
+          message: 'راجع البنود والكميات والأسعار قبل القرار.',
+          approveLabel: 'اعتماد المستخلص',
+          enabled: !_busy,
+          onApprove: () => _reviewExtract('APPROVED'),
+          onReject: () => _reviewExtract('REJECTED'),
+        ),
+        const SizedBox(height: 12),
+      ],
+      if (approved && !_measuring)
+        for (final batchId in _pendingBatches) ...[
+          WorkflowPanel(
+            key: ValueKey('measurement-workflow-$batchId'),
+            repository: widget.workflow!,
+            docType: 'MEASUREMENT_BATCH',
+            docId: batchId,
+            onChanged: () => widget.onReload?.call(),
+          ),
+          const SizedBox(height: 12),
+        ],
+      if (_canApprove &&
+          approved &&
+          !_measuring &&
+          widget.repository != null &&
+          _measurementIds.length > 1) ...[
+        AppDecisionPanel(
+          key: const ValueKey('measurement-decision'),
+          title: 'حصر بانتظار اعتمادك',
+          count: _measurementIds.length,
+          message:
+              'بنود فيها نسب إنجاز جديدة. قرّر للكل من هنا، أو لكل بند من الجدول.',
+          approveLabel: 'اعتماد الحصر كله',
+          rejectLabel: 'رفض الحصر كله',
+          enabled: !_busy,
+          onApprove: () => _reviewMeasurements(_measurementIds, 'APPROVED'),
+          onReject: () =>
+              _reviewMeasurements(_measurementIds, 'REJECTED', confirm: true),
+        ),
+        const SizedBox(height: 12),
+      ],
+      if (_canMeasure && !_canApprove && approved && !_measuring) ...[
+        _EngineerMeasurementPanel(
+          pendingCount: _measurementIds.length,
+          canStart: _measurable.isNotEmpty && !_busy,
+          onStart: _startMeasurement,
+        ),
+        const SizedBox(height: 10),
+      ],
+      if (!_measuring) ...[
+        Builder(
+          builder: (context) {
+            final tools = [
+              if (widget.onEdit != null)
+                AppTool(
+                  key: const ValueKey('edit-extract-button'),
+                  label: 'تعديل المستخلص',
+                  icon: LucideIcons.pencil,
+                  onTap: _busy ? null : widget.onEdit,
+                ),
+              if (approved && widget.repository != null) ...[
+                if (_canApprove && _measurable.isNotEmpty)
+                  AppTool(
+                    label: 'تسجيل حصر',
+                    icon: LucideIcons.ruler,
+                    onTap: _busy ? null : _startMeasurement,
+                  ),
+                if (_canMeasure)
+                  AppTool(
+                    label: 'إضافة بند',
+                    icon: LucideIcons.plus,
+                    onTap: _busy ? null : _addItem,
+                  ),
+              ],
+            ];
+            if (tools.isEmpty) return const SizedBox.shrink();
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: AppToolbar(tools: tools),
+            );
+          },
+        ),
+      ],
+      if (_measuring) ...[
+        Text(
+          'أدخل نسبة الإنجاز التراكمية لكل بند ثم ارفع الحصر للاعتماد.',
+          style: context.text.caption,
+        ),
+        const SizedBox(height: 8),
+        AppTextField(
+          label: 'نفس النسبة لكل البنود',
+          controller: _all,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          textInputAction: TextInputAction.done,
+          inputFormatters: [_decimalFormatter],
+          suffixText: '%',
+          onChanged: (value) {
+            for (final c in _drafts.values) {
+              c.text = value;
+            }
+            setState(() {});
+          },
+        ),
+        const SizedBox(height: 10),
+      ],
+      _ExtractItemsTable(
+        items: extract.items,
+        showFinancials: widget.showFinancials && extract.financialsVisible,
+        measuring: _measuring,
+        drafts: _drafts,
+        canReview: _canApprove && widget.repository != null,
+        batchesInPanel: widget.workflow != null,
+        reviewEnabled: !_busy,
+        onDraftChanged: () => setState(() {}),
+        onReviewMeasurement: (item, decision) =>
+            _reviewMeasurements([item.pendingMeasurementId!], decision),
+        onReviewItem: _reviewItem,
+      ),
+      if (_measuring) ...[
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: _busy
+                    ? null
+                    : () => setState(() => _measuring = false),
+                style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+                child: const Text('إلغاء'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              flex: 2,
+              child: AppPrimaryButton(
+                label: 'حفظ الحصر ($changed بنود)',
+                icon: LucideIcons.ruler,
+                onPressed: _busy || changed == 0 ? null : _saveMeasurement,
+              ),
+            ),
+          ],
+        ),
+      ],
+      if (extract.note?.isNotEmpty == true) ...[
+        const SizedBox(height: 10),
+        Text('ملاحظات: ${extract.note}', style: context.text.body),
+      ],
+    ];
   }
 }
 
@@ -918,12 +1038,17 @@ class _ExtractItemsTable extends StatefulWidget {
     required this.measuring,
     required this.drafts,
     required this.canReview,
+    this.reviewEnabled = true,
+    this.batchesInPanel = false,
     required this.onDraftChanged,
     required this.onReviewMeasurement,
     required this.onReviewItem,
   });
   final List<ExtractItem> items;
-  final bool showFinancials, measuring, canReview;
+  final bool showFinancials, measuring, canReview, reviewEnabled;
+
+  /// A batched measurement is decided whole in its workflow panel, not per row.
+  final bool batchesInPanel;
   final Map<String, TextEditingController> drafts;
   final VoidCallback onDraftChanged;
   final void Function(ExtractItem, String) onReviewMeasurement, onReviewItem;
@@ -933,124 +1058,213 @@ class _ExtractItemsTable extends StatefulWidget {
 }
 
 class _ExtractItemsTableState extends State<_ExtractItemsTable> {
-  final _horizontal = ScrollController();
-
-  @override
-  void dispose() {
-    _horizontal.dispose();
-    super.dispose();
-  }
-
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    final tableWidth = widget.showFinancials
-        ? (widget.canReview ? 840.0 : 760.0)
-        : (widget.canReview ? 620.0 : 520.0);
+    final money = widget.showFinancials;
+    final caption = TextStyle(
+      fontSize: 10.5,
+      fontWeight: FontWeight.w700,
+      color: tokens.muted,
+    );
+    // Stacked rows rather than a wide grid: on a phone every figure of an
+    // item stays in view, with no sideways scrolling.
     return Container(
+      key: const ValueKey('extract-items-list'),
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: tokens.line),
       ),
-      child: Scrollbar(
-        key: const ValueKey('extract-items-horizontal-scrollbar'),
-        controller: _horizontal,
-        thumbVisibility: true,
-        interactive: true,
-        thickness: 5,
-        radius: const Radius.circular(999),
-        notificationPredicate: (notification) =>
-            notification.metrics.axis == Axis.horizontal,
-        child: SingleChildScrollView(
-          controller: _horizontal,
-          scrollDirection: Axis.horizontal,
-          child: SizedBox(
-            key: const ValueKey('extract-items-scroll-content'),
-            width: tableWidth,
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Table(
-                columnWidths: {
-                  0: const FlexColumnWidth(2.2),
-                  1: const FlexColumnWidth(.8),
-                  2: const FlexColumnWidth(.9),
-                  3: const FlexColumnWidth(1.35),
-                  if (widget.showFinancials) 4: const FlexColumnWidth(1),
-                  if (widget.showFinancials) 5: const FlexColumnWidth(1.1),
-                  if (widget.canReview)
-                    (widget.showFinancials ? 6 : 4): const FlexColumnWidth(.9),
-                },
-                border: TableBorder(
-                  horizontalInside: BorderSide(color: tokens.line),
-                ),
-                defaultVerticalAlignment: TableCellVerticalAlignment.middle,
-                children: [
-                  TableRow(
-                    decoration: BoxDecoration(color: tokens.sunken),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            color: tokens.sunken,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const _Cell('البند', header: true),
-                      const _Cell('الكمية', header: true),
-                      const _Cell('الوحدة', header: true),
-                      const _Cell('الإنجاز', header: true),
-                      if (widget.showFinancials)
-                        const _Cell('سعر الوحدة', header: true),
-                      if (widget.showFinancials)
-                        const _Cell('الإجمالي', header: true),
-                      if (widget.canReview) const _Cell('مراجعة', header: true),
+                      Text('البند', style: caption),
+                      Text(
+                        money ? 'الكمية × سعر الوحدة' : 'الكمية',
+                        style: caption.copyWith(
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                     ],
                   ),
-                  for (final item in widget.items)
-                    TableRow(
-                      decoration: BoxDecoration(
-                        color:
-                            item.status == 'PENDING' ||
-                                item.pendingMeasurementId != null
-                            ? const Color(0xFFFFF4DF)
-                            : Colors.white,
-                      ),
-                      children: [
-                        _Description(item),
-                        _Cell(_number(item.quantity), numeric: true),
-                        _Cell(item.unitName),
-                        if (widget.measuring &&
-                            widget.drafts.containsKey(item.id))
-                          Padding(
-                            padding: const EdgeInsets.all(5),
-                            child: TextField(
-                              controller: widget.drafts[item.id],
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                    decimal: true,
-                                  ),
-                              inputFormatters: [_decimalFormatter],
-                              textDirection: TextDirection.ltr,
-                              decoration: const InputDecoration(
-                                isDense: true,
-                                suffixText: '%',
-                              ),
-                              onChanged: (_) => widget.onDraftChanged(),
-                            ),
-                          )
-                        else
-                          _Progress(item),
-                        if (widget.showFinancials)
-                          _Cell(_money(item.rate), numeric: true),
-                        if (widget.showFinancials) _TotalCell(item),
-                        if (widget.canReview)
-                          _ReviewButtons(
-                            item: item,
-                            onMeasurement: widget.onReviewMeasurement,
-                            onItem: widget.onReviewItem,
-                          ),
-                      ],
-                    ),
-                ],
-              ),
+                ),
+                Text(money ? 'الإجمالي' : 'الإنجاز', style: caption),
+              ],
             ),
           ),
-        ),
+          for (final item in widget.items)
+            _ItemRow(
+              item: item,
+              showFinancials: money,
+              measuring: widget.measuring && widget.drafts.containsKey(item.id),
+              draft: widget.drafts[item.id],
+              onDraftChanged: widget.onDraftChanged,
+              review: widget.canReview
+                  ? _ReviewButtons(
+                      item: item,
+                      batchesInPanel: widget.batchesInPanel,
+                      enabled: widget.reviewEnabled,
+                      onMeasurement: widget.onReviewMeasurement,
+                      onItem: widget.onReviewItem,
+                    )
+                  : null,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One item: what it is and its total on the first line, quantity × price
+/// under it, then its progress (or the measuring field) across the row, and
+/// the decision buttons when something of it waits for review.
+class _ItemRow extends StatelessWidget {
+  const _ItemRow({
+    required this.item,
+    required this.showFinancials,
+    required this.measuring,
+    required this.draft,
+    required this.onDraftChanged,
+    required this.review,
+  });
+
+  final ExtractItem item;
+  final bool showFinancials, measuring;
+  final TextEditingController? draft;
+  final VoidCallback onDraftChanged;
+  final _ReviewButtons? review;
+
+  bool get _waiting =>
+      item.status == 'PENDING' || item.pendingMeasurementId != null;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final quantity = '${_number(item.quantity)} ${item.unitName}';
+    final hasReview =
+        review != null &&
+        (item.pendingMeasurementId != null || item.status == 'PENDING');
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(
+        color: _waiting ? const Color(0xFFFFF8EA) : Colors.white,
+        border: Border(top: BorderSide(color: tokens.line)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.description,
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.45,
+                        fontWeight: FontWeight.w800,
+                        color: tokens.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      showFinancials
+                          ? '$quantity × ${_money(item.rate)}'
+                          : quantity,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: tokens.muted,
+                        fontFeatures: AppTypography.tabular,
+                      ),
+                    ),
+                    if (item.status == 'PENDING' ||
+                        item.kind == 'RETURN' ||
+                        item.kind == 'PENALTY') ...[
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 4,
+                        children: [
+                          if (item.status == 'PENDING')
+                            const AppTag('بند مضاف', tone: AppTone.warning),
+                          if (item.kind == 'RETURN')
+                            const AppTag('مرتجع', tone: AppTone.danger),
+                          if (item.kind == 'PENALTY')
+                            const AppTag('خصم', tone: AppTone.danger),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              if (showFinancials)
+                _TotalCell(item)
+              else if (item.kind == 'WORK')
+                Text(
+                  '${_displayPercent(item.percentage)}%',
+                  textDirection: TextDirection.ltr,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: tokens.ink,
+                  ),
+                ),
+            ],
+          ),
+          if (item.kind == 'WORK') ...[
+            const SizedBox(height: 10),
+            if (measuring && draft != null)
+              AppTextField(
+                label: 'نسبة الإنجاز',
+                controller: draft,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                inputFormatters: [_decimalFormatter],
+                textDirection: TextDirection.ltr,
+                suffixText: '%',
+                onChanged: (_) => onDraftChanged(),
+              )
+            else
+              _Progress(item, showPercent: showFinancials),
+          ],
+          if (hasReview) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    item.status == 'PENDING'
+                        ? 'بند مضاف بانتظار مراجعتك'
+                        : 'حصر بانتظار مراجعتك',
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF9A5B00),
+                    ),
+                  ),
+                ),
+                review!,
+              ],
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -1119,94 +1333,83 @@ class _EngineerMeasurementPanel extends StatelessWidget {
   }
 }
 
-class _Description extends StatelessWidget {
-  const _Description(this.item);
-  final ExtractItem item;
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.all(8),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          item.description,
-          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
-        ),
-        if (item.status == 'PENDING')
-          const AppTag('بند مضاف', tone: AppTone.warning),
-        if (item.kind == 'RETURN') const AppTag('مرتجع', tone: AppTone.danger),
-        if (item.kind == 'PENALTY') const AppTag('خصم', tone: AppTone.danger),
-      ],
-    ),
-  );
-}
-
 class _Progress extends StatelessWidget {
-  const _Progress(this.item);
+  const _Progress(this.item, {this.showPercent = true});
   final ExtractItem item;
+
+  /// Off where the row already shows the percentage at its end.
+  final bool showPercent;
   @override
   Widget build(BuildContext context) {
-    if (item.kind != 'WORK') return const _Cell('—');
     final current = _share(item.percentage),
         pending = item.pendingPercentage == null
             ? null
             : _share(item.pendingPercentage);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-      child: Column(
-        children: [
-          SizedBox(
+    final tokens = context.tokens;
+    Widget bar(double factor, Color color) => FractionallySizedBox(
+      widthFactor: factor,
+      child: Container(
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(5),
+        ),
+      ),
+    );
+    return Row(
+      children: [
+        Expanded(
+          child: SizedBox(
             height: 7,
             child: Stack(
               children: [
                 Container(
                   decoration: BoxDecoration(
-                    color: context.tokens.line,
+                    color: tokens.line,
                     borderRadius: BorderRadius.circular(5),
                   ),
                 ),
-                FractionallySizedBox(
-                  widthFactor: pending ?? current,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: pending == null
-                          ? context.tokens.brand
-                          : const Color(0xFFF2B45D),
-                      borderRadius: BorderRadius.circular(5),
-                    ),
-                  ),
-                ),
-                FractionallySizedBox(
-                  widthFactor: current,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: context.tokens.brand,
-                      borderRadius: BorderRadius.circular(5),
-                    ),
-                  ),
-                ),
+                if (pending != null) bar(pending, const Color(0xFFF2B45D)),
+                bar(current, tokens.brand),
               ],
             ),
           ),
-          const SizedBox(height: 3),
+        ),
+        if (showPercent) ...[
+          const SizedBox(width: 10),
           Text(
             '${_displayPercent(item.percentage)}%',
             textDirection: TextDirection.ltr,
-            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
           ),
-          if (pending != null)
-            Text(
-              '← ${_displayPercent(item.pendingPercentage)}% معلّق',
-              style: const TextStyle(
-                fontSize: 9.5,
-                color: Color(0xFF9A5B00),
-                fontWeight: FontWeight.w700,
-              ),
-            ),
         ],
-      ),
+        if (pending != null) ...[
+          const SizedBox(width: 8),
+          const _PendingArrow(),
+          Text(
+            '${_displayPercent(item.pendingPercentage)}% معلّق',
+            style: const TextStyle(
+              fontSize: 10.5,
+              color: _pendingInk,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ],
     );
   }
+}
+
+const _pendingInk = Color(0xFF9A5B00);
+
+/// Points from the approved figure to the one waiting for approval (Cairo
+/// has no ← glyph).
+class _PendingArrow extends StatelessWidget {
+  const _PendingArrow();
+  @override
+  Widget build(BuildContext context) => const Padding(
+    padding: EdgeInsetsDirectional.only(end: 3),
+    child: Icon(LucideIcons.arrowLeft, size: 11, color: _pendingInk),
+  );
 }
 
 class _TotalCell extends StatelessWidget {
@@ -1214,22 +1417,33 @@ class _TotalCell extends StatelessWidget {
   final ExtractItem item;
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.all(5),
+    padding: const EdgeInsets.only(top: 1),
     child: Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
       children: [
         Text(
           _money(item.amount),
           textDirection: TextDirection.ltr,
-          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+          style: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w800,
+            fontFeatures: AppTypography.tabular,
+          ),
         ),
         if (item.pendingPercentage != null)
-          Text(
-            '← ${_pendingAmount(item)}',
-            style: const TextStyle(
-              fontSize: 10,
-              color: Color(0xFF9A5B00),
-              fontWeight: FontWeight.w700,
-            ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const _PendingArrow(),
+              Text(
+                _pendingAmount(item),
+                style: const TextStyle(
+                  fontSize: 10.5,
+                  color: _pendingInk,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
           ),
       ],
     ),
@@ -1241,59 +1455,32 @@ class _ReviewButtons extends StatelessWidget {
     required this.item,
     required this.onMeasurement,
     required this.onItem,
+    this.enabled = true,
+    this.batchesInPanel = false,
   });
   final ExtractItem item;
+  final bool batchesInPanel;
   final void Function(ExtractItem, String) onMeasurement, onItem;
+  final bool enabled;
   @override
   Widget build(BuildContext context) {
     if (item.pendingMeasurementId == null && item.status != 'PENDING') {
       return const SizedBox.shrink();
     }
+    if (batchesInPanel &&
+        item.status != 'PENDING' &&
+        item.pendingBatchId != null) {
+      return const SizedBox.shrink();
+    }
     void decide(String value) => item.status == 'PENDING'
         ? onItem(item, value)
         : onMeasurement(item, value);
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        InkWell(
-          onTap: () => decide('APPROVED'),
-          child: const SizedBox(
-            width: 30,
-            height: 36,
-            child: Icon(LucideIcons.check, color: AppTokens.success, size: 18),
-          ),
-        ),
-        InkWell(
-          onTap: () => decide('REJECTED'),
-          child: const SizedBox(
-            width: 30,
-            height: 36,
-            child: Icon(LucideIcons.x, color: AppTokens.danger, size: 18),
-          ),
-        ),
-      ],
+    return AppRowDecision(
+      enabled: enabled,
+      onApprove: () => decide('APPROVED'),
+      onReject: () => decide('REJECTED'),
     );
   }
-}
-
-class _Cell extends StatelessWidget {
-  const _Cell(this.value, {this.header = false, this.numeric = false});
-  final String value;
-  final bool header, numeric;
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 9),
-    child: Text(
-      value,
-      textAlign: TextAlign.center,
-      textDirection: numeric ? TextDirection.ltr : null,
-      style: TextStyle(
-        fontSize: header ? 10.5 : 11.5,
-        fontWeight: header ? FontWeight.w700 : FontWeight.w600,
-        color: header ? context.tokens.muted : null,
-      ),
-    ),
-  );
 }
 
 class _Amount extends StatelessWidget {
@@ -1352,11 +1539,12 @@ class _RejectSheetState extends State<_RejectSheet> {
     ),
     child: Form(
       key: _form,
-      child: TextFormField(
+      child: AppTextField(
+        label: 'سبب الرفض',
+        required: true,
         controller: _reason,
         minLines: 2,
         maxLines: 4,
-        decoration: const InputDecoration(labelText: 'سبب الرفض *'),
         validator: _required,
       ),
     ),
@@ -1413,9 +1601,10 @@ class _AddItemSheetState extends State<_AddItemSheet> {
       key: _form,
       child: Column(
         children: [
-          TextFormField(
+          AppTextField(
+            label: 'بيان الأعمال',
+            required: true,
             controller: _description,
-            decoration: const InputDecoration(labelText: 'بيان الأعمال *'),
             validator: _required,
           ),
           const SizedBox(height: 12),
@@ -1435,19 +1624,21 @@ class _AddItemSheetState extends State<_AddItemSheet> {
             onChanged: (v) => setState(() => _unitId = v ?? ''),
           ),
           const SizedBox(height: 12),
-          TextFormField(
+          AppTextField(
+            label: 'الكمية',
+            required: true,
             controller: _quantity,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             inputFormatters: [_decimalFormatter],
-            decoration: const InputDecoration(labelText: 'الكمية *'),
             validator: _positive,
           ),
           const SizedBox(height: 12),
-          TextFormField(
+          AppTextField(
+            label: 'سعر الوحدة',
+            required: true,
             controller: _rate,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             inputFormatters: [_decimalFormatter],
-            decoration: const InputDecoration(labelText: 'سعر الوحدة *'),
             validator: _nonNegative,
           ),
         ],
@@ -1498,25 +1689,24 @@ class _ReviewItemSheetState extends State<_ReviewItemSheet> {
       key: _form,
       child: Column(
         children: [
-          TextFormField(
+          AppTextField(
+            label: 'سعر المقاول',
+            required: true,
             controller: _rate,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             inputFormatters: [_decimalFormatter],
-            decoration: const InputDecoration(labelText: 'سعر المقاول *'),
             validator: _nonNegative,
           ),
           if (widget.canClient) ...[
             const SizedBox(height: 12),
-            TextFormField(
+            AppTextField(
+              label: 'سعر العميل',
+              hint: widget.item.rate ?? 'مماثل لسعر المقاول',
               controller: _clientRate,
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
               inputFormatters: [_decimalFormatter],
-              decoration: InputDecoration(
-                labelText: 'سعر العميل',
-                hintText: widget.item.rate ?? 'مماثل لسعر المقاول',
-              ),
               validator: (value) => value == null || value.trim().isEmpty
                   ? null
                   : _nonNegative(value),
@@ -1664,8 +1854,10 @@ class _CreateExtractSheetState extends State<_CreateExtractSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (_error != null)
-            Text(_error!, style: const TextStyle(color: AppTokens.danger)),
+          if (_error != null) ...[
+            AppErrorPanel(error: _error),
+            const SizedBox(height: 12),
+          ],
           AppSelect<String>(
             label: 'المقاول *',
             value: _contractorId.isEmpty ? null : _contractorId,
@@ -1699,23 +1891,14 @@ class _CreateExtractSheetState extends State<_CreateExtractSheet> {
             onChanged: (v) => setState(() => _centerId = v ?? ''),
           ),
           const SizedBox(height: 12),
-          InkWell(
-            onTap: () async {
-              final value = await showAppDatePicker(
-                context: context,
-                initialDate: _date,
-                firstDate: DateTime(2000),
-                lastDate: DateTime(2100),
-              );
-              if (value != null && mounted) setState(() => _date = value);
-            },
-            child: InputDecorator(
-              decoration: const InputDecoration(
-                labelText: 'تاريخ المستخلص *',
-                suffixIcon: Icon(LucideIcons.calendarDays, size: 18),
-              ),
-              child: Text(_date.toIso8601String().substring(0, 10)),
-            ),
+          AppDateField(
+            label: 'تاريخ المستخلص',
+            required: true,
+            value: _date.toIso8601String().substring(0, 10),
+            firstDate: DateTime(2000),
+            lastDate: DateTime(2100),
+            enabled: !_saving,
+            onChanged: (value) => setState(() => _date = DateTime.parse(value)),
           ),
           const SizedBox(height: 16),
           for (final (index, line) in _lines.indexed) ...[
@@ -1749,11 +1932,12 @@ class _CreateExtractSheetState extends State<_CreateExtractSheet> {
             ],
           ),
           const SizedBox(height: 12),
-          TextFormField(
+          AppTextField(
+            label: 'ملاحظات',
             controller: _note,
+            enabled: !_saving,
             minLines: 2,
             maxLines: 4,
-            decoration: const InputDecoration(labelText: 'ملاحظات'),
           ),
         ],
       ),
@@ -1847,9 +2031,10 @@ class _DraftLineCard extends StatelessWidget {
           },
         ),
         const SizedBox(height: 10),
-        TextFormField(
+        AppTextField(
+          label: 'بيان الأعمال',
+          required: true,
           controller: line.description,
-          decoration: const InputDecoration(labelText: 'بيان الأعمال *'),
           validator: _required,
         ),
         const SizedBox(height: 10),
@@ -1871,35 +2056,33 @@ class _DraftLineCard extends StatelessWidget {
           },
         ),
         const SizedBox(height: 10),
-        TextFormField(
+        AppTextField(
+          label: 'الكمية',
+          required: true,
           controller: line.quantity,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           inputFormatters: [_decimalFormatter],
-          decoration: const InputDecoration(labelText: 'الكمية *'),
           validator: _positive,
           onChanged: (_) => onChanged(),
         ),
         const SizedBox(height: 10),
-        TextFormField(
+        AppTextField(
+          label: canClient ? 'سعر المقاول' : 'سعر الوحدة',
+          required: true,
           controller: line.rate,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           inputFormatters: [_decimalFormatter],
-          decoration: InputDecoration(
-            labelText: canClient ? 'سعر المقاول *' : 'سعر الوحدة *',
-          ),
           validator: _nonNegative,
           onChanged: (_) => onChanged(),
         ),
         if (canClient) ...[
           const SizedBox(height: 10),
-          TextFormField(
+          AppTextField(
+            label: 'سعر العميل',
+            hint: line.kind == 'PENALTY' ? '0' : line.rate.text,
             controller: line.clientRate,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             inputFormatters: [_decimalFormatter],
-            decoration: InputDecoration(
-              labelText: 'سعر العميل',
-              hintText: line.kind == 'PENALTY' ? '0' : line.rate.text,
-            ),
             validator: (v) =>
                 v == null || v.trim().isEmpty ? null : _nonNegative(v),
           ),

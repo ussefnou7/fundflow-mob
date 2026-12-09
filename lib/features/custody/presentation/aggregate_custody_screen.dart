@@ -3,18 +3,27 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/widgets/app_filter.dart';
 import '../../../core/widgets/app_pagination.dart';
-import '../../../core/widgets/app_refresh_page.dart';
+import '../../../core/widgets/app_buttons.dart';
+import '../../../core/widgets/app_screen.dart';
+import '../../../core/widgets/app_toast.dart';
 import '../../../core/widgets/app_select.dart';
+import '../../../core/format/arabic_search.dart';
 import '../../../core/widgets/app_table.dart';
+import '../../../core/widgets/app_text_field.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/app_text.dart';
 import '../data/custody_repository.dart';
 import '../domain/custody_models.dart';
 import 'custody_ledger.dart';
-import 'custody_widgets.dart';
+import 'custody_screen.dart';
 import 'expense_form_sheet.dart';
+
+enum _AggregateTab { items, balances }
 
 /// Every employee's custody items in one table. This is where managers act on
 /// items: Snag, edit, reject, administrative correction and spending on an
-/// employee's behalf.
+/// employee's behalf. A second tab, as on the web, lists every employee's
+/// current balance; tapping one opens that employee's custody here.
 class AggregateCustodyScreen extends StatefulWidget {
   const AggregateCustodyScreen({
     super.key,
@@ -38,7 +47,129 @@ class _AggregateCustodyScreenState extends State<AggregateCustodyScreen> {
   int _pageIndex = 0;
   int _pageSize = 20;
   bool _loading = true;
-  String? _error;
+  Object? _error;
+
+  _AggregateTab _tab = _AggregateTab.items;
+  List<CompanyCustodyBalance>? _balances;
+  bool _balancesLoading = false;
+  Object? _balancesError;
+  final _search = TextEditingController();
+  CompanyCustodyBalance? _opened;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadBalances() async {
+    setState(() {
+      _balancesLoading = true;
+      _balancesError = null;
+    });
+    try {
+      final rows = await widget.repository.balances();
+      if (mounted) setState(() => _balances = rows);
+    } catch (error) {
+      if (mounted) setState(() => _balancesError = error);
+    } finally {
+      if (mounted) setState(() => _balancesLoading = false);
+    }
+  }
+
+  void _selectTab(_AggregateTab tab) {
+    if (tab == _tab) return;
+    setState(() => _tab = tab);
+    if (tab == _AggregateTab.balances && _balances == null) _loadBalances();
+  }
+
+  Future<void> _refresh() =>
+      _tab == _AggregateTab.balances ? _loadBalances() : _load();
+
+  /// Employees with a custody opened, filtered by name or code.
+  List<CompanyCustodyBalance> get _visibleBalances {
+    final term = normalizeArabic(_search.text.trim());
+    return [
+      for (final row in _balances ?? const <CompanyCustodyBalance>[])
+        if (row.custodyId != null &&
+            (term.isEmpty ||
+                normalizeArabic('${row.name} ${row.code}').contains(term)))
+          row,
+    ];
+  }
+
+  List<Widget> _balancesBody(BuildContext context) {
+    final rows = _visibleBalances;
+    final searching = _search.text.trim().isNotEmpty;
+    return [
+      AppTextField(
+        label: '',
+        hint: 'ابحث باسم الموظف أو الكود',
+        controller: _search,
+        prefixIcon: LucideIcons.search,
+        textInputAction: TextInputAction.search,
+        onChanged: (_) => setState(() {}),
+      ),
+      const SizedBox(height: 10),
+      AppDataTable<CompanyCustodyBalance>(
+        key: const ValueKey('custody-balances'),
+        columns: const [
+          AppTableColumn('اسم الموظف', 150),
+          AppTableColumn('الكود', 78),
+          AppTableColumn('الرصيد الحالي', 122, numeric: true),
+        ],
+        rows: rows,
+        loading: _balancesLoading,
+        cells: (row) {
+          final negative = row.remaining.trim().startsWith('-');
+          return [
+            Text(
+              row.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+            Text(
+              row.code,
+              textDirection: TextDirection.ltr,
+              style: TextStyle(color: context.tokens.muted, fontSize: 12),
+            ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    money(row.remaining),
+                    textDirection: TextDirection.ltr,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontFeatures: AppTypography.tabular,
+                      color: negative ? AppTokens.danger : null,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Icon(
+                  LucideIcons.chevronLeft,
+                  size: 15,
+                  color: context.tokens.muted,
+                ),
+              ],
+            ),
+          ];
+        },
+        onTap: (row) => setState(() => _opened = row),
+        empty: AppEmptyState(
+          icon: searching ? LucideIcons.searchX : LucideIcons.wallet,
+          title: searching
+              ? 'لا توجد عهد مطابقة للبحث'
+              : 'لا توجد عهد في الشركة',
+        ),
+      ),
+      const SizedBox(height: 24),
+    ];
+  }
 
   bool get _canReview => widget.permissions.contains('CUSTODY_EXPENSE_REVIEW');
   bool get _canCorrect => widget.permissions.contains('CUSTODY_CORRECT');
@@ -73,7 +204,7 @@ class _AggregateCustodyScreenState extends State<AggregateCustodyScreen> {
         _page = results.last as PageData<LedgerItem>;
       });
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) setState(() => _error = error);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -88,9 +219,7 @@ class _AggregateCustodyScreenState extends State<AggregateCustodyScreen> {
       onBehalf: true,
     );
     if (!mounted || !saved) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('تم صرف البند على عهدة الموظف')),
-    );
+    showAppToast(context, 'تم صرف البند على عهدة الموظف');
     setState(() => _pageIndex = 0);
     await _load();
   }
@@ -217,80 +346,105 @@ class _AggregateCustodyScreenState extends State<AggregateCustodyScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final opened = _opened;
+    if (opened != null) {
+      return CustodyScreen(
+        key: ValueKey('aggregate-owner-${opened.ownerId}'),
+        repository: widget.repository,
+        ownerId: opened.ownerId,
+        ownerName: opened.name,
+        currentUserId: widget.currentUserId,
+        permissions: widget.permissions,
+        backTooltip: 'العودة لأرصدة العهد',
+        onBack: () {
+          setState(() => _opened = null);
+          _loadBalances();
+        },
+      );
+    }
     final page = _page;
     final actions = LedgerReviewActions(
       canReview: _canReview,
       canCorrect: _canCorrect,
       categories: _options?.categories ?? const [],
     );
-    return AppRefreshPage(
-      onRefresh: _load,
-      children: [
-        PageHeader(
-          title: 'مجمع العهد',
-          action: _canOnBehalf
-              ? FilledButton.icon(
-                  onPressed: _spendOnBehalf,
-                  icon: const Icon(LucideIcons.userPlus, size: 18),
-                  label: const Text('صرف باسم موظف'),
-                )
-              : null,
-        ),
-        const SizedBox(height: 14),
-        AppFilterBar(
-          activeCount: _filters.isActive ? 1 : 0,
-          summary: _summary(),
-          onOpen: _openFilters,
-          onClear: () {
-            setState(() {
-              _filters = const ExpenseFilterState();
-              _pageIndex = 0;
-            });
-            _load();
-          },
-        ),
-        const SizedBox(height: 10),
-        if (_error != null) ...[
-          MessagePanel(message: _error!, onRetry: _load),
-          const SizedBox(height: 10),
-        ],
-        AppDataTable<LedgerItem>(
-          columns: ledgerColumns(aggregate: true),
-          rows: page?.items ?? const [],
-          loading: _loading,
-          rowColor: (item) => ledgerRowColor(item, showSnag: _canReview),
-          cells: (item) => ledgerCells(context, item, aggregate: true),
-          onTap: (item) => showLedgerDetail(
-            context,
-            item: item,
-            repository: widget.repository,
-            actions: actions,
-            onChanged: _load,
+    return AppScreen(
+      title: 'مجمع العهد',
+      actions: [
+        if (_canOnBehalf)
+          AppAddButton(
+            label: 'صرف باسم موظف',
+            icon: LucideIcons.userPlus,
+            onPressed: _spendOnBehalf,
           ),
-          empty: AppEmptyState(
-            icon: _filters.isActive ? LucideIcons.searchX : LucideIcons.inbox,
-            title: _filters.isActive
-                ? 'لا توجد بنود مطابقة'
-                : 'لا توجد بنود بعد',
-            message: _filters.isActive
-                ? 'غيّر الفلاتر أو امسحها لعرض كل البنود.'
-                : null,
-          ),
-        ),
-        if (page != null) ...[
-          const SizedBox(height: 12),
-          AppPagination(
-            page: _pageIndex,
-            size: _pageSize,
-            total: page.total,
-            disabled: _loading,
-            onChanged: (index) {
-              setState(() => _pageIndex = index);
-              _load();
-            },
-          ),
-        ],
       ],
+      onRefresh: _refresh,
+      error: _tab == _AggregateTab.balances ? _balancesError : _error,
+      onRetry: _refresh,
+      tabs: AppTabs<_AggregateTab>(
+        value: _tab,
+        onChanged: _selectTab,
+        tabs: const [
+          AppTab(_AggregateTab.items, 'بنود العهد'),
+          AppTab(_AggregateTab.balances, 'أرصدة العهد'),
+        ],
+      ),
+      body: _tab == _AggregateTab.balances
+          ? _balancesBody(context)
+          : [
+              AppFilterBar(
+                activeCount: _filters.isActive ? 1 : 0,
+                summary: _summary(),
+                onOpen: _openFilters,
+                onClear: () {
+                  setState(() {
+                    _filters = const ExpenseFilterState();
+                    _pageIndex = 0;
+                  });
+                  _load();
+                },
+              ),
+              const SizedBox(height: 10),
+              AppDataTable<LedgerItem>(
+                columns: ledgerColumns(aggregate: true),
+                rows: page?.items ?? const [],
+                loading: _loading,
+                rowColor: (item) => ledgerRowColor(item, showSnag: _canReview),
+                cells: (item) => ledgerCells(context, item, aggregate: true),
+                onTap: (item) => showLedgerDetail(
+                  context,
+                  item: item,
+                  repository: widget.repository,
+                  actions: actions,
+                  onChanged: _load,
+                ),
+                empty: AppEmptyState(
+                  icon: _filters.isActive
+                      ? LucideIcons.searchX
+                      : LucideIcons.inbox,
+                  title: _filters.isActive
+                      ? 'لا توجد بنود مطابقة'
+                      : 'لا توجد بنود بعد',
+                  message: _filters.isActive
+                      ? 'غيّر الفلاتر أو امسحها لعرض كل البنود.'
+                      : null,
+                ),
+              ),
+              if (page != null) ...[
+                const SizedBox(height: 12),
+                AppPagination(
+                  page: _pageIndex,
+                  size: _pageSize,
+                  total: page.total,
+                  disabled: _loading,
+                  onChanged: (index) {
+                    setState(() => _pageIndex = index);
+                    _load();
+                  },
+                ),
+              ],
+              const SizedBox(height: 24),
+            ],
     );
   }
 }

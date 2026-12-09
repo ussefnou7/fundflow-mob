@@ -1,9 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/widgets/app_decision.dart';
+
+import '../../../core/widgets/monetizer_loader.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_sheet.dart';
 import '../../../core/widgets/app_table.dart';
+import '../../../core/widgets/app_text_field.dart';
+import '../../../core/widgets/app_toast.dart';
 import '../../custody/domain/custody_models.dart' show shortDate;
 import '../../custody/presentation/custody_widgets.dart';
 import '../data/workflow_repository.dart';
@@ -94,6 +99,52 @@ class _WorkflowPanelState extends State<WorkflowPanel> {
     }
   }
 
+  /// Approve / reject become the shared decision panel; the other steps
+  /// (submit, withdraw, complete) stay as buttons under it.
+  List<Widget> _actions(BuildContext context) {
+    final actions = _state!.actions;
+    if (actions.isEmpty) return const [];
+    final approve = actions.where((a) => a.code == 'APPROVE').firstOrNull;
+    final reject = actions.where((a) => a.code == 'REJECT').firstOrNull;
+    final others = [
+      for (final action in actions)
+        if (approve == null || (action != approve && action != reject)) action,
+    ];
+    return [
+      Divider(height: 24, color: context.tokens.line),
+      if (approve != null) ...[
+        AppDecisionPanel(
+          title: 'بانتظار قرارك',
+          message: _state!.currentStep?.isNotEmpty == true
+              ? 'الخطوة الحالية: ${_state!.currentStep}'
+              : null,
+          approveLabel: _actionButtonLabel(approve),
+          rejectLabel: reject == null ? 'رفض' : _actionButtonLabel(reject),
+          enabled: !_busy,
+          onApprove: () => _act(approve),
+          onReject: reject == null ? null : () => _act(reject),
+        ),
+        if (others.isNotEmpty) const SizedBox(height: 10),
+      ],
+      if (others.isNotEmpty)
+        Row(
+          children: [
+            for (var index = 0; index < others.length; index++) ...[
+              Expanded(
+                flex: others[index].code == 'WITHDRAW' ? 4 : 3,
+                child: _WorkflowActionButton(
+                  action: others[index],
+                  busy: _busy,
+                  onPressed: () => _act(others[index]),
+                ),
+              ),
+              if (index != others.length - 1) const SizedBox(width: 8),
+            ],
+          ],
+        ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(14),
@@ -152,7 +203,7 @@ class _WorkflowPanelState extends State<WorkflowPanel> {
           MessagePanel(message: _error!, onRetry: _load),
         ] else if (_state == null) ...[
           const SizedBox(height: 14),
-          const Center(child: CircularProgressIndicator()),
+          const Center(child: MonetizerLoader()),
         ] else ...[
           if (_state!.steps.isNotEmpty) ...[
             const SizedBox(height: 12),
@@ -168,29 +219,7 @@ class _WorkflowPanelState extends State<WorkflowPanel> {
             for (final decision in _state!.history)
               _DecisionRow(decision: decision),
           ],
-          if (_state!.actions.isNotEmpty) ...[
-            Divider(height: 24, color: context.tokens.line),
-            Row(
-              children: [
-                for (
-                  var index = 0;
-                  index < _state!.actions.length;
-                  index++
-                ) ...[
-                  Expanded(
-                    flex: _state!.actions[index].code == 'WITHDRAW' ? 4 : 3,
-                    child: _WorkflowActionButton(
-                      action: _state!.actions[index],
-                      busy: _busy,
-                      onPressed: () => _act(_state!.actions[index]),
-                    ),
-                  ),
-                  if (index != _state!.actions.length - 1)
-                    const SizedBox(width: 8),
-                ],
-              ],
-            ),
-          ],
+          ..._actions(context),
         ],
       ],
     ),
@@ -373,9 +402,7 @@ class _WorkflowActionSheetState extends State<_WorkflowActionSheet> {
       primaryLabel: 'تأكيد ${_actionButtonLabel(widget.action)}',
       onPrimary: () {
         if (widget.action.commentRequired && _comment.text.trim().isEmpty) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('اكتب سبب القرار أولًا')),
-          );
+          showAppToast(context, 'اكتب سبب القرار أولًا', tone: AppTone.warning);
           return;
         }
         Navigator.pop(context, _comment.text.trim());
@@ -384,15 +411,11 @@ class _WorkflowActionSheetState extends State<_WorkflowActionSheet> {
       onSecondary: () => Navigator.pop(context),
       destructive: widget.action.code == 'REJECT',
     ),
-    child: TextField(
+    child: AppTextField(
+      label: widget.action.commentRequired ? 'سبب القرار *' : 'تعليق اختياري',
       controller: _comment,
       minLines: 3,
       maxLines: 5,
-      decoration: InputDecoration(
-        labelText: widget.action.commentRequired
-            ? 'سبب القرار *'
-            : 'تعليق اختياري',
-      ),
     ),
   );
 }

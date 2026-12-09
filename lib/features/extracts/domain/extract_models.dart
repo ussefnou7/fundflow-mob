@@ -13,6 +13,7 @@ class ExtractItem {
     this.status = 'APPROVED',
     this.pendingPercentage,
     this.pendingMeasurementId,
+    this.pendingBatchId,
     this.rate,
     this.clientRate,
     this.percentage,
@@ -30,6 +31,7 @@ class ExtractItem {
     status: json['status']?.toString() ?? 'APPROVED',
     pendingPercentage: json['pendingPercentage']?.toString(),
     pendingMeasurementId: json['pendingMeasurementId']?.toString(),
+    pendingBatchId: json['pendingBatchId']?.toString(),
     rate: json['rate']?.toString(),
     clientRate: json['clientRate']?.toString(),
     percentage: json['percentage']?.toString(),
@@ -46,6 +48,10 @@ class ExtractItem {
   final String status;
   final String? pendingPercentage;
   final String? pendingMeasurementId;
+
+  /// The batch the pending measurement was sent with: it is decided whole,
+  /// in its MEASUREMENT_BATCH chain. Null when it was sent alone.
+  final String? pendingBatchId;
   final String? rate;
   final String? clientRate;
   final String? percentage;

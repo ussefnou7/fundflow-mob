@@ -3,12 +3,15 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/widgets/monetizer_loader.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_date_picker.dart';
 import '../../../core/widgets/app_filter.dart';
 import '../../../core/widgets/app_select.dart';
 import '../../../core/widgets/app_sheet.dart';
 import '../../../core/widgets/app_table.dart';
+import '../../../core/widgets/app_text_field.dart';
+import '../../../core/widgets/app_dialogs.dart';
 import '../data/custody_repository.dart';
 import '../domain/custody_models.dart';
 
@@ -95,9 +98,10 @@ class LedgerLook {
 }
 
 List<AppTableColumn> ledgerColumns({required bool aggregate}) => [
-  const AppTableColumn('البيان', 180),
-  const AppTableColumn('المبلغ', 112, numeric: true),
-  if (aggregate) const AppTableColumn('الموظف', 130),
+  // The first three fit a phone: what, how much, who.
+  const AppTableColumn('البيان', 148),
+  const AppTableColumn('المبلغ', 100, numeric: true),
+  if (aggregate) const AppTableColumn('الموظف', 106),
   const AppTableColumn('التاريخ', 96),
   const AppTableColumn('مركز التكلفة', 150),
   const AppTableColumn('بند الصرف', 150),
@@ -531,12 +535,22 @@ class _LedgerDetailState extends State<_LedgerDetail> {
             style: const TextStyle(fontSize: 13, height: 1.8),
           ),
         ),
-      if (_expense && actions != null && actions.any)
+      if (_expense && _item.fromDocument)
+        _Section(
+          title: 'المصدر',
+          child: Text(
+            '${expenseSourceLabel(_item.sourceType)} — '
+            '${_item.pendingDocument ? 'يُقرَّر مع اعتماد المستند' : 'لا يُعدَّل وحده، ورفضه يلغي المستند ويُخرج خاماته من المخزن'}',
+            style: const TextStyle(fontSize: 13, height: 1.8),
+          ),
+        ),
+      // A line waiting for its document's chain is decided there only.
+      if (_expense && actions != null && actions.any && !_item.pendingDocument)
         _Section(
           title: 'إجراءات المراجعة',
           child: AppFilterGrid(
             children: [
-              if (actions.canReview)
+              if (actions.canReview && !_item.fromDocument)
                 _ActionTile(
                   label: 'تعديل البند',
                   icon: LucideIcons.pencil,
@@ -557,7 +571,7 @@ class _LedgerDetailState extends State<_LedgerDetail> {
                           ),
                         ),
                 ),
-              if (actions.canCorrect)
+              if (actions.canCorrect && !_item.fromDocument)
                 _ActionTile(
                   label: 'تصحيح إداري',
                   icon: LucideIcons.scale,
@@ -602,16 +616,14 @@ class _LedgerDetailState extends State<_LedgerDetail> {
               validator: (value) => value == null ? 'اختر بند الصرف' : null,
             ),
             const SizedBox(height: 12),
-            TextFormField(
+            AppTextField(
+              label: 'البيان',
+              required: true,
+              showCounter: false,
               controller: _description,
               enabled: !_busy,
               maxLines: 3,
               maxLength: 2000,
-              decoration: const InputDecoration(
-                labelText: 'البيان *',
-                alignLabelWithHint: true,
-                counterText: '',
-              ),
               validator: (value) =>
                   value == null || value.trim().isEmpty ? 'البيان مطلوب' : null,
             ),
@@ -632,16 +644,13 @@ class _LedgerDetailState extends State<_LedgerDetail> {
             style: TextStyle(fontSize: 12.5, color: context.tokens.muted),
           ),
           const SizedBox(height: 10),
-          TextFormField(
+          AppTextField(
+            label: 'سبب الرفض (اختياري)',
+            showCounter: false,
             controller: _reason,
             enabled: !_busy,
             maxLines: 3,
             maxLength: 1000,
-            decoration: const InputDecoration(
-              labelText: 'سبب الرفض (اختياري)',
-              alignLabelWithHint: true,
-              counterText: '',
-            ),
           ),
         ],
       ),
@@ -668,43 +677,26 @@ class _LedgerDetailState extends State<_LedgerDetail> {
           FormField<String>(
             validator: (_) =>
                 DateTime.tryParse(_date) == null ? 'تاريخ غير صحيح' : null,
-            builder: (state) => InkWell(
-              borderRadius: BorderRadius.circular(AppRadius.md),
-              onTap: _busy
-                  ? null
-                  : () async {
-                      final picked = await showAppDatePicker(
-                        context: context,
-                        initialDate: DateTime.tryParse(_date) ?? DateTime.now(),
-                        firstDate: DateTime(2020),
-                        lastDate: DateTime.now(),
-                      );
-                      if (picked != null) {
-                        setState(() => _date = formatIsoDate(picked));
-                      }
-                    },
-              child: InputDecorator(
-                decoration: InputDecoration(
-                  labelText: 'التاريخ الصحيح *',
-                  errorText: state.errorText,
-                  suffixIcon: const Icon(LucideIcons.calendarDays, size: 18),
-                ),
-                child: Text(shortDate(_date)),
-              ),
+            builder: (state) => AppDateField(
+              label: 'التاريخ الصحيح',
+              required: true,
+              value: _date,
+              enabled: !_busy,
+              errorText: state.errorText,
+              firstDate: DateTime(2020),
+              onChanged: (value) => setState(() => _date = value),
             ),
           ),
           const SizedBox(height: 12),
-          TextFormField(
+          AppTextField(
+            label: 'سبب التصحيح',
+            required: true,
+            showCounter: false,
             controller: _reason,
             enabled: !_busy,
             minLines: 2,
             maxLines: 3,
             maxLength: 1000,
-            decoration: const InputDecoration(
-              labelText: 'سبب التصحيح *',
-              alignLabelWithHint: true,
-              counterText: '',
-            ),
             validator: (value) => value == null || value.trim().isEmpty
                 ? 'سبب التصحيح مطلوب'
                 : null,
@@ -1047,10 +1039,7 @@ class _ActionTile extends StatelessWidget {
                 child: busy
                     ? Padding(
                         padding: const EdgeInsets.all(9),
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: fg,
-                        ),
+                        child: MonetizerLoader(),
                       )
                     : Icon(icon, size: 17, color: fg),
               ),
@@ -1093,38 +1082,7 @@ class _InvoiceThumb extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: snapshot.hasData
-              ? () => showDialog<void>(
-                  context: context,
-                  builder: (context) => Dialog(
-                    insetPadding: const EdgeInsets.all(14),
-                    backgroundColor: Colors.black87,
-                    child: Stack(
-                      children: [
-                        Positioned.fill(
-                          child: InteractiveViewer(
-                            minScale: .8,
-                            maxScale: 5,
-                            child: Center(
-                              child: Image.memory(
-                                snapshot.data!,
-                                fit: BoxFit.contain,
-                              ),
-                            ),
-                          ),
-                        ),
-                        PositionedDirectional(
-                          top: 8,
-                          end: 8,
-                          child: IconButton.filled(
-                            tooltip: 'إغلاق',
-                            onPressed: () => Navigator.pop(context),
-                            icon: const Icon(LucideIcons.x),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                )
+              ? () => showAppImageViewer(context, snapshot.data!)
               : null,
           child: snapshot.hasData
               ? Image.memory(snapshot.data!, fit: BoxFit.cover, cacheWidth: 300)
@@ -1133,7 +1091,7 @@ class _InvoiceThumb extends StatelessWidget {
               : const Center(
                   child: SizedBox.square(
                     dimension: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: MonetizerLoader(),
                   ),
                 ),
         ),

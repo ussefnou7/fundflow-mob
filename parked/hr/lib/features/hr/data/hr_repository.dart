@@ -173,6 +173,15 @@ class HrRepository {
     );
   }
 
+  /// A fresh token for the phone's background reports on [watchId]; the one
+  /// before it stops working.
+  Future<String> siteWatchToken(String watchId) async {
+    final body = requireMap(
+      await _client.postJson('/hr/site-watch/$watchId/token', const {}),
+    );
+    return body['token'].toString();
+  }
+
   /// The action the next face punch shows, drawn by the server.
   Future<HrFaceChallenge> faceChallenge() async => HrFaceChallenge.fromJson(
     requireMap(await _client.postJson('/hr/face/challenge', const {})),

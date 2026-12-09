@@ -246,6 +246,14 @@ class ScmRepository {
     ),
   );
 
+  /// Rejects a posted cash invoice: its custody line is rejected and its
+  /// goods leave the warehouse (POST /api/scm/cash-purchases/{id}/reject).
+  Future<void> rejectCashPurchase(String id, String reason) async {
+    await _client.postJson('/scm/cash-purchases/$id/reject', {
+      'reason': reason,
+    });
+  }
+
   Future<ScmDocumentDetail> createCashPurchase({
     required String warehouseId,
     required String date,

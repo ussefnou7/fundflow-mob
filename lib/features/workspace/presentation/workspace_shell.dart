@@ -1,10 +1,11 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/widgets/monetizer_loader.dart';
 import '../../../core/format/arabic_search.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_edge_back.dart';
@@ -25,16 +26,28 @@ import '../../notifications/application/push_notification_service.dart';
 import '../../notifications/domain/notification_models.dart';
 import '../../notifications/presentation/notification_sheet.dart';
 import '../../meetings/presentation/meetings_screen.dart';
+import '../../tasks/presentation/tasks_screen.dart';
+import '../../plans/domain/plan_models.dart';
+import '../../plans/presentation/plans_screen.dart';
 import '../../settings/domain/settings_models.dart';
 import '../../settings/presentation/reference_settings_screen.dart';
 import '../../scm/domain/scm_models.dart';
 import '../../scm/presentation/scm_materials_screen.dart';
 import '../../scm/presentation/scm_screens.dart';
+import '../../treasury/presentation/contractor_payments_screen.dart';
 import '../../treasury/presentation/treasury_screen.dart';
 import '../../users/presentation/users_screen.dart';
 import '../../workflow/presentation/approvals_screen.dart';
 import '../application/workspace_controller.dart';
 import '../domain/workspace_context.dart';
+import '../../../core/navigation/app_page_route.dart';
+import '../../../core/widgets/app_toast.dart';
+import '../../../core/widgets/app_text_field.dart';
+import '../../../core/theme/app_text.dart';
+import '../../crm/presentation/inspection_detail_screen.dart';
+import '../../crm/presentation/lead_file_screen.dart';
+import '../../custody/presentation/custody_ledger.dart';
+import '../../custody/presentation/custody_requests_transfers.dart';
 
 class WorkspaceShell extends StatefulWidget {
   const WorkspaceShell({
@@ -60,7 +73,8 @@ class _WorkspaceShellState extends State<WorkspaceShell>
   String? _selectedOwner;
   CustodyTab _custodyTab = CustodyTab.moves;
   int _notificationCount = 0;
-  String? _pendingPushKind;
+  bool _headerHidden = false;
+  NotificationTarget? _pendingTarget;
   PushEvent? _pendingPushEvent;
   OverlayEntry? _foregroundNotification;
   Timer? _foregroundNotificationTimer;
@@ -102,9 +116,7 @@ class _WorkspaceShellState extends State<WorkspaceShell>
       listenable: widget.workspace,
       builder: (context, _) {
         if (widget.workspace.loading && widget.workspace.context == null) {
-          return const Scaffold(
-            body: Center(child: CircularProgressIndicator()),
-          );
+          return const Scaffold(body: Center(child: MonetizerLoader()));
         }
         if (widget.workspace.error != null &&
             widget.workspace.context == null) {
@@ -155,8 +167,40 @@ class _WorkspaceShellState extends State<WorkspaceShell>
                 currentUserId: widget.auth.user!.id,
                 scm: widget.workspace.scm,
                 onCountChanged: widget.workspace.setWorkflowApprovals,
+                onOpenPage: (label) {
+                  if (!pages.any((page) => page.label == label)) return false;
+                  _selectPage(pages, label);
+                  return true;
+                },
               ),
               count: widget.workspace.workflowApprovals.count,
+            ),
+          );
+        }
+        // Everyone has «المهام»: what is set for them is theirs to see; the same in every company.
+        if (widget.workspace.tasks != null) {
+          pages.add(
+            _ShellPage(
+              'المهام',
+              LucideIcons.listTodo,
+              () => TasksScreen(
+                repository: widget.workspace.tasks!,
+                canCreate: workspace.permissions.contains('TASKS_MANAGE'),
+              ),
+            ),
+          );
+        }
+        final planAccess = PlanAccess(
+          workspace.permissions,
+          widget.auth.user!.id,
+        );
+        final planRepository = widget.workspace.plans;
+        if (planRepository != null && planAccess.canView) {
+          pages.add(
+            _ShellPage(
+              plansLabel,
+              LucideIcons.clipboardList,
+              () => PlansScreen(repository: planRepository, access: planAccess),
             ),
           );
         }
@@ -190,6 +234,7 @@ class _WorkspaceShellState extends State<WorkspaceShell>
                 repository: widget.workspace.custody,
                 permissions: workspace.permissions,
                 treasury: widget.workspace.treasury,
+                workflow: widget.workspace.workflow,
               ),
             ),
           );
@@ -223,6 +268,14 @@ class _WorkspaceShellState extends State<WorkspaceShell>
                 canViewContract: workspace.permissions.contains(
                   'CLIENT_CONTRACT_VIEW',
                 ),
+                extracts:
+                    workspace.permissions.contains('CONTRACTOR_EXTRACT_VIEW')
+                    ? widget.workspace.extracts
+                    : null,
+                workflow: widget.workspace.workflow,
+                canCreateClientPayment: workspace.permissions.contains(
+                  'CONTRACTOR_EXTRACT_CREATE',
+                ),
               ),
             ),
           );
@@ -237,6 +290,18 @@ class _WorkspaceShellState extends State<WorkspaceShell>
                 repository: widget.workspace.treasury!,
                 custody: widget.workspace.custody,
                 permissions: workspace.permissions,
+                workflow: widget.workspace.workflow,
+              ),
+            ),
+          );
+          pages.add(
+            _ShellPage(
+              'دفعات المقاولين',
+              LucideIcons.handCoins,
+              () => ContractorPaymentsScreen(
+                repository: widget.workspace.treasury!,
+                permissions: workspace.permissions,
+                workflow: widget.workspace.workflow,
               ),
             ),
           );
@@ -250,6 +315,7 @@ class _WorkspaceShellState extends State<WorkspaceShell>
               () => ContractorExtractScreen(
                 repository: widget.workspace.extracts!,
                 permissions: workspace.permissions,
+                workflow: widget.workspace.workflow,
               ),
             ),
           );
@@ -504,11 +570,11 @@ class _WorkspaceShellState extends State<WorkspaceShell>
           _index = 0;
           _pageHistory.clear();
         }
-        final pendingPushKind = _pendingPushKind;
-        if (pendingPushKind != null) {
-          _pendingPushKind = null;
+        final pendingTarget = _pendingTarget;
+        if (pendingTarget != null) {
+          _pendingTarget = null;
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) _openPushKind(pendingPushKind, pages);
+            if (mounted) _openTarget(pendingTarget, pages);
           });
         }
         return PopScope<Object?>(
@@ -532,18 +598,19 @@ class _WorkspaceShellState extends State<WorkspaceShell>
             drawerEnableOpenDragGesture: _pageHistory.isEmpty,
             drawer: _WorkspaceDrawer(
               workspace: workspace,
-              tenantLogo: widget.workspace.tenantLogo,
               userName: widget.auth.user!.name,
               pages: pages,
               selectedIndex: _index,
               onSelectPage: (index) {
-                Navigator.of(context).pop();
+                // Close through the scaffold, never Navigator.pop: a second
+                // tap while the drawer is closing would pop the whole shell.
+                _scaffoldKey.currentState?.closeDrawer();
                 _selectPageAt(pages, index);
               },
               onLogout: widget.auth.submitting
                   ? null
                   : () async {
-                      Navigator.of(context).pop();
+                      _scaffoldKey.currentState?.closeDrawer();
                       final push = widget.pushNotifications;
                       final auth = widget.auth;
                       final workspace = widget.workspace;
@@ -560,43 +627,66 @@ class _WorkspaceShellState extends State<WorkspaceShell>
                 top: true,
                 child: Column(
                   children: [
-                    Builder(
-                      builder: (headerContext) => _CompanyHeader(
-                        workspace: workspace,
-                        switching: widget.workspace.switchingCompany,
-                        notificationCount: _notificationCount,
-                        onOpenMenu: () =>
-                            Scaffold.of(headerContext).openDrawer(),
-                        onBack: _pageHistory.isEmpty
-                            ? null
-                            : () => _navigateBack(pages),
-                        notificationRepository: widget.workspace.notifications,
-                        pushNotifications: widget.pushNotifications,
-                        onNotificationSelected: (notification) =>
-                            _handleNotification(notification, pages),
-                        onNotificationCountChanged: (count) {
-                          if (mounted) {
-                            setState(() => _notificationCount = count);
-                          }
-                        },
-                        onSelectCompany: workspace.memberships.length > 1
-                            ? _selectCompany
-                            : null,
+                    // The bar slides away while reading down a page and comes
+                    // back on the first scroll up, so tables get the height.
+                    TweenAnimationBuilder<double>(
+                      tween: Tween(end: _headerHidden ? 0 : 1),
+                      duration: AppMotion.duration(context, AppMotion.expand),
+                      curve: AppMotion.curve,
+                      builder: (context, shown, child) => ClipRect(
+                        child: Align(
+                          alignment: Alignment.bottomCenter,
+                          heightFactor: shown,
+                          child: child,
+                        ),
+                      ),
+                      child: Builder(
+                        builder: (headerContext) => _CompanyHeader(
+                          workspace: workspace,
+                          switching: widget.workspace.switchingCompany,
+                          notificationCount: _notificationCount,
+                          onOpenMenu: () =>
+                              Scaffold.of(headerContext).openDrawer(),
+                          onBack: _pageHistory.isEmpty
+                              ? null
+                              : () => _navigateBack(pages),
+                          notificationRepository:
+                              widget.workspace.notifications,
+                          pushNotifications: widget.pushNotifications,
+                          onNotificationSelected: (notification) =>
+                              _handleNotification(notification, pages),
+                          onNotificationCountChanged: (count) {
+                            if (mounted) {
+                              setState(() => _notificationCount = count);
+                            }
+                          },
+                          onSelectCompany: workspace.memberships.length > 1
+                              ? _selectCompany
+                              : null,
+                        ),
                       ),
                     ),
                     Expanded(
-                      child: IndexedStack(
-                        index: _index,
-                        children: [
-                          for (var i = 0; i < pages.length; i++)
-                            if (i == _index ||
-                                _pageCache.containsKey(
-                                  _pageCacheKey(workspace, pages[i]),
-                                ))
-                              _cachedPage(workspace, pages[i])
-                            else
-                              const SizedBox.shrink(),
-                        ],
+                      child: NotificationListener<ScrollNotification>(
+                        onNotification: _onPageScroll,
+                        child: IndexedStack(
+                          index: _index,
+                          children: [
+                            for (var i = 0; i < pages.length; i++)
+                              if (i == _index ||
+                                  _pageCache.containsKey(
+                                    _pageCacheKey(workspace, pages[i]),
+                                  ))
+                                // Hidden pages keep their state but stop
+                                // their loaders and animations.
+                                TickerMode(
+                                  enabled: i == _index,
+                                  child: _cachedPage(workspace, pages[i]),
+                                )
+                              else
+                                const SizedBox.shrink(),
+                          ],
+                        ),
                       ),
                     ),
                   ],
@@ -613,7 +703,14 @@ class _WorkspaceShellState extends State<WorkspaceShell>
     final custodyContext = page.label == 'العهدة'
         ? '::${_selectedOwner ?? widget.auth.user!.id}::${_custodyTab.name}'
         : '';
-    return '${workspace.activeCompanyId}::${page.label}$custodyContext';
+    final planPermissions = page.label == plansLabel
+        ? (workspace.permissions
+                  .where((code) => code.startsWith('PROJECT_PLAN_'))
+                  .toList()
+                ..sort())
+              .join(',')
+        : '';
+    return '${workspace.activeCompanyId}::${page.label}$custodyContext$planPermissions';
   }
 
   Widget _cachedPage(WorkspaceContext workspace, _ShellPage page) {
@@ -622,6 +719,41 @@ class _WorkspaceShellState extends State<WorkspaceShell>
       key,
       () => KeyedSubtree(key: ValueKey(key), child: page.builder()),
     );
+  }
+
+  /// Distance dragged in one direction since the last turn, so the bar
+  /// only moves after a deliberate swipe.
+  double _headerDrag = 0;
+
+  bool _onPageScroll(ScrollNotification notification) {
+    if (notification.depth != 0 || notification.metrics.axis != Axis.vertical) {
+      return false;
+    }
+    final metrics = notification.metrics;
+    bool? hide;
+    if (metrics.extentBefore <= 8) {
+      // At the top the bar always shows.
+      hide = false;
+      _headerDrag = 0;
+    } else if (notification is ScrollUpdateNotification &&
+        notification.dragDetails != null &&
+        !metrics.outOfRange) {
+      // Only the finger moves the bar. Hiding the bar resizes the page, and
+      // the list corrects its position with scroll updates of its own; if
+      // those moved the bar too, long tables would bounce up and down
+      // forever. Bounces past either end are ignored for the same reason.
+      final delta = notification.scrollDelta ?? 0;
+      if (delta == 0) return false;
+      if (_headerDrag.sign != delta.sign) _headerDrag = 0;
+      _headerDrag += delta;
+      if (_headerDrag > 24 && metrics.maxScrollExtent > 160) hide = true;
+      if (_headerDrag < -24) hide = false;
+    }
+    if (hide != null && hide != _headerHidden) {
+      _headerDrag = 0;
+      setState(() => _headerHidden = hide!);
+    }
+    return false;
   }
 
   void _selectPage(List<_ShellPage> pages, String label) {
@@ -637,6 +769,7 @@ class _WorkspaceShellState extends State<WorkspaceShell>
         _pageHistory.add(currentLabel);
       }
       _index = index;
+      _headerHidden = false;
       if (pages[index].label != 'العهدة') _selectedOwner = null;
       _custodyTab = CustodyTab.moves;
     });
@@ -649,6 +782,7 @@ class _WorkspaceShellState extends State<WorkspaceShell>
       if (index < 0 || index == _index) continue;
       setState(() {
         _index = index;
+        _headerHidden = false;
         if (pages[index].label != 'العهدة') _selectedOwner = null;
         _custodyTab = CustodyTab.moves;
       });
@@ -670,12 +804,10 @@ class _WorkspaceShellState extends State<WorkspaceShell>
       _loadNotifications();
       return;
     }
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          widget.workspace.error ?? 'تعذر تغيير الشركة. حاول مرة أخرى.',
-        ),
-      ),
+    showAppToast(
+      context,
+      widget.workspace.error ?? 'تعذر تغيير الشركة. حاول مرة أخرى.',
+      tone: AppTone.danger,
     );
   }
 
@@ -827,8 +959,9 @@ class _WorkspaceShellState extends State<WorkspaceShell>
       ),
     );
     overlay.insert(_foregroundNotification!);
+    // Long enough to read a line, short enough not to be in the way.
     _foregroundNotificationTimer = Timer(
-      const Duration(seconds: 6),
+      const Duration(seconds: 3),
       _dismissForegroundNotification,
     );
   }
@@ -846,7 +979,7 @@ class _WorkspaceShellState extends State<WorkspaceShell>
       return;
     }
     if (!await _switchToNotificationCompany(event.companyId)) return;
-    if (mounted) setState(() => _pendingPushKind = event.kind);
+    if (mounted) setState(() => _pendingTarget = event.target);
   }
 
   Future<bool> _switchToNotificationCompany(String? companyId) async {
@@ -858,27 +991,215 @@ class _WorkspaceShellState extends State<WorkspaceShell>
     );
     if (membership != true) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('لم تعد لديك صلاحية الوصول إلى شركة هذا الإشعار.'),
-          ),
+        showAppToast(
+          context,
+          'لم تعد لديك صلاحية الوصول إلى شركة هذا الإشعار.',
+          tone: AppTone.danger,
         );
       }
       return false;
     }
     final switched = await widget.workspace.selectCompany(companyId);
     if (!switched && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(widget.workspace.error ?? 'تعذر فتح شركة هذا الإشعار.'),
-        ),
+      showAppToast(
+        context,
+        widget.workspace.error ?? 'تعذر فتح شركة هذا الإشعار.',
+        tone: AppTone.danger,
       );
     }
     return switched;
   }
 
-  void _openPushKind(String kind, List<_ShellPage> pages) {
-    if (kind == 'CUSTODY_REQUESTED' || kind.startsWith('CUSTODY_REQUEST_')) {
+  /// Opens what the notification is about: the record itself where the app
+  /// can fetch it, else its page.
+  void _openTarget(NotificationTarget target, List<_ShellPage> pages) {
+    if (!_openRecord(target, pages)) {
+      _openPushKind(target.kind, pages, planId: target.planId);
+    }
+  }
+
+  bool _hasPage(List<_ShellPage> pages, String label) =>
+      pages.any((page) => page.label == label);
+
+  bool _openRecord(NotificationTarget target, List<_ShellPage> pages) {
+    final workspace = widget.workspace;
+    final context = workspace.context;
+    final user = widget.auth.user;
+    if (context == null || user == null) return false;
+    final type = target.targetType;
+    final id = target.targetId;
+
+    // A decision waiting on this user: its approval sheet.
+    if (target.kind == 'WORKFLOW_PENDING' &&
+        type != null &&
+        id != null &&
+        _hasPage(pages, 'طلبات الموافقة')) {
+      _selectPage(pages, 'طلبات الموافقة');
+      openApproval(type, id, title: target.message);
+      return true;
+    }
+
+    // A purchasing document: its page, with the document open.
+    final scmKind = switch (type) {
+      'PURCHASE_REQUEST' => ScmDocumentKind.requests,
+      'PURCHASE_ORDER' => ScmDocumentKind.orders,
+      'RECEIPT' => ScmDocumentKind.receipts,
+      'CASH_PURCHASE' => ScmDocumentKind.cashPurchases,
+      _ => null,
+    };
+    if (scmKind != null && id != null && workspace.scm != null) {
+      final label = switch (scmKind) {
+        ScmDocumentKind.requests => 'طلبات الشراء',
+        ScmDocumentKind.orders => 'أوامر الشراء',
+        ScmDocumentKind.receipts => 'أوامر الاستلام',
+        ScmDocumentKind.cashPurchases => 'الفواتير النقدية',
+      };
+      if (!_hasPage(pages, label)) return false;
+      _selectPage(pages, label);
+      showScmDocumentDetail(
+        this.context,
+        repository: workspace.scm!,
+        kind: scmKind,
+        id: id,
+        documentNo: '',
+        permissions: context.permissions,
+        currentUserId: user.id,
+        workflow: workspace.workflow,
+      );
+      return true;
+    }
+
+    // An inspection or a lead: its own page.
+    final crm = workspace.crm;
+    if (crm != null && id != null && type == 'CRM_INSPECTION') {
+      Navigator.of(this.context).push(
+        AppPageRoute(
+          builder: (_) => InspectionDetailScreen(
+            repository: crm,
+            id: id,
+            permissions: context.permissions,
+          ),
+        ),
+      );
+      return true;
+    }
+    if (crm != null && id != null && type == 'CRM_LEAD') {
+      Navigator.of(this.context).push(
+        AppPageRoute(
+          builder: (_) => LeadFileScreen(
+            repository: crm,
+            id: id,
+            permissions: context.permissions,
+            meetings: workspace.meetings,
+          ),
+        ),
+      );
+      return true;
+    }
+
+    // A contractor extract (or its measurements): opened in place.
+    final extractId =
+        target.contractorExtractId ??
+        (type == 'CONTRACTOR_EXTRACT' ? id : null);
+    if (extractId != null && _hasPage(pages, 'المستخلصات')) {
+      _selectPage(pages, 'المستخلصات');
+      focusExtract(extractId);
+      return true;
+    }
+
+    // A custody expense: its page, then the expense's details.
+    final expenseId = target.expenseId;
+    if (expenseId != null) {
+      _openPushKind(target.kind, pages);
+      unawaited(_showExpense(expenseId, user.id));
+      return true;
+    }
+
+    // A custody request: its page, then the request's sheet.
+    final requestId = target.custodyRequestId;
+    if (requestId != null) {
+      _openPushKind(target.kind, pages);
+      unawaited(
+        _showRecord(
+          () => workspace.custody.request(requestId),
+          (item) => showRequestDetail(this.context, item),
+        ),
+      );
+      return true;
+    }
+
+    // A treasury movement: the treasury page, then the movement's sheet.
+    final operationId = target.operationId;
+    if (operationId != null && _hasPage(pages, 'الخزن')) {
+      _selectPage(pages, 'الخزن');
+      focusMovement(operationId);
+      return true;
+    }
+
+    // A task: the tasks page, then the task in a sheet with its actions.
+    if (type == 'TASK' && id != null && _hasPage(pages, 'المهام')) {
+      _selectPage(pages, 'المهام');
+      focusTask(id);
+      return true;
+    }
+
+    // A meeting: its sheet, over the meetings page when the user has it.
+    final meetings = workspace.meetings;
+    if (type == 'MEETING' && id != null && meetings != null) {
+      if (_hasPage(pages, 'الاجتماعات')) _selectPage(pages, 'الاجتماعات');
+      unawaited(
+        _showRecord(
+          () => meetings.meeting(id),
+          (meeting) => showMeetingDetail(this.context, meeting),
+        ),
+      );
+      return true;
+    }
+    return false;
+  }
+
+  /// Fetches one record and opens its sheet; a failure says why.
+  Future<void> _showRecord<T>(
+    Future<T> Function() fetch,
+    Future<void> Function(T record) show,
+  ) async {
+    try {
+      final record = await fetch();
+      if (mounted) await show(record);
+    } catch (error) {
+      if (mounted) showAppErrorToast(context, error);
+    }
+  }
+
+  Future<void> _showExpense(String id, String viewerId) async {
+    try {
+      final item = await widget.workspace.custody.expense(id);
+      if (!mounted) return;
+      await showLedgerDetail(
+        context,
+        item: item,
+        repository: widget.workspace.custody,
+        viewerId: viewerId,
+      );
+    } catch (error) {
+      if (mounted) showAppErrorToast(context, error);
+    }
+  }
+
+  void _openPushKind(String kind, List<_ShellPage> pages, {String? planId}) {
+    if (kind.startsWith('PLAN_')) {
+      final workspace = widget.workspace.context;
+      final repository = widget.workspace.plans;
+      final user = widget.auth.user;
+      if (workspace == null || repository == null || user == null) return;
+      final access = PlanAccess(workspace.permissions, user.id);
+      if (!access.canView) return;
+      _selectPage(pages, plansLabel);
+      if (planId != null) {
+        openPlan(context, repository: repository, access: access, id: planId);
+      }
+    } else if (kind == 'CUSTODY_REQUESTED' ||
+        kind.startsWith('CUSTODY_REQUEST_')) {
       if (kind == 'CUSTODY_REQUESTED' &&
           pages.any((page) => page.label == 'طلبات العهدة')) {
         _selectPage(pages, 'طلبات العهدة');
@@ -893,6 +1214,16 @@ class _WorkspaceShellState extends State<WorkspaceShell>
       _selectPage(pages, 'الخزن');
     } else if (kind.startsWith('CONTRACTOR_EXTRACT_')) {
       _selectPage(pages, 'المستخلصات');
+    } else if (kind.startsWith('TASK_')) {
+      _selectPage(pages, 'المهام');
+    } else if (kind.startsWith('WORKFLOW_')) {
+      _selectPage(pages, 'طلبات الموافقة');
+    } else if (kind.startsWith('MEETING_')) {
+      _selectPage(pages, 'الاجتماعات');
+    } else if (kind.startsWith('CRM_INSPECTION_')) {
+      _selectPage(pages, 'المعاينات');
+    } else if (kind == 'CRM_FOLLOW_UP_DUE') {
+      _selectPage(pages, 'متابعات اليوم');
     } else if (kind.startsWith('EXPENSE_') ||
         kind == 'SETTLED_EXPENSE_REJECTED' ||
         kind == 'SETTLED_EXPENSE_EDITED') {
@@ -912,7 +1243,15 @@ class _WorkspaceShellState extends State<WorkspaceShell>
     if (widget.workspace.context?.activeCompanyId != notification.companyId) {
       return false;
     }
-    setState(() => _pendingPushKind = notification.kind);
+    if (notification.kind.startsWith('PLAN_') &&
+        (widget.workspace.plans == null ||
+            !PlanAccess(
+              widget.workspace.context!.permissions,
+              widget.auth.user!.id,
+            ).canView)) {
+      return false;
+    }
+    setState(() => _pendingTarget = notification.target);
     return true;
   }
 }
@@ -1203,14 +1542,7 @@ class _CompanyHeaderState extends State<_CompanyHeader> {
                 end: 64,
               ),
               child: widget.switching
-                  ? SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: tokens.brand,
-                      ),
-                    )
+                  ? SizedBox(width: 20, height: 20, child: MonetizerLoader())
                   : CompositedTransformTarget(
                       link: _companyLink,
                       child: Material(
@@ -1309,7 +1641,6 @@ class _CompanyHeaderState extends State<_CompanyHeader> {
 class _WorkspaceDrawer extends StatefulWidget {
   const _WorkspaceDrawer({
     required this.workspace,
-    required this.tenantLogo,
     required this.userName,
     required this.pages,
     required this.selectedIndex,
@@ -1318,7 +1649,6 @@ class _WorkspaceDrawer extends StatefulWidget {
   });
 
   final WorkspaceContext workspace;
-  final Uint8List? tenantLogo;
   final String userName;
   final List<_ShellPage> pages;
   final int selectedIndex;
@@ -1330,15 +1660,17 @@ class _WorkspaceDrawer extends StatefulWidget {
 }
 
 class _WorkspaceDrawerState extends State<_WorkspaceDrawer> {
+  double _swipe = 0;
+  bool _swipeClosed = false;
   static const _settingsLabels = {
     'المستخدمون',
     'بنود الصرف',
     'وحدات القياس',
     'المقاولون',
   };
-  static const _projectLabels = {'مراكز التكلفة'};
+  static const _projectLabels = {'مراكز التكلفة', plansLabel};
   static const _custodyLabels = {'العهدة', 'طلبات العهدة', 'مجمع العهد'};
-  static const _financeLabels = {'الخزن', 'المستخلصات'};
+  static const _financeLabels = {'الخزن', 'دفعات المقاولين', 'المستخلصات'};
   static const _scmLabels = {
     'الخامات',
     'طلبات الشراء',
@@ -1531,131 +1863,136 @@ class _WorkspaceDrawerState extends State<_WorkspaceDrawer> {
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     final workspace = widget.workspace;
-    final tenantLogo = widget.tenantLogo;
     final userName = widget.userName;
     final onLogout = widget.onLogout;
     final membership = workspace.activeMembership;
-    return Drawer(
-      width: (MediaQuery.sizeOf(context).width * .82)
-          .clamp(270, 320)
-          .toDouble(),
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.horizontal(left: Radius.circular(28)),
-      ),
-      child: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 10),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  SizedBox(
-                    width: tenantLogo == null ? 220 : 110,
-                    height: tenantLogo == null ? 42 : 32,
-                    child: Image.asset(
-                      'assets/images/monetizer-logo.png',
-                      key: const ValueKey('sidebar-app-logo'),
-                      fit: BoxFit.contain,
-                    ),
-                  ),
-                  if (tenantLogo != null) ...[
-                    const SizedBox(width: 10),
-                    Container(width: 1, height: 34, color: tokens.line),
-                    const SizedBox(width: 10),
-                    SizedBox(
-                      width: 44,
-                      height: 44,
-                      child: Image.memory(tenantLogo, fit: BoxFit.contain),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-              child: TextField(
-                onChanged: (value) => setState(() => _query = value),
-                textAlign: TextAlign.right,
-                decoration: InputDecoration(
-                  hintText: 'ابحث عن قسم…',
-                  isDense: true,
-                  fillColor: tokens.sunken,
-                  prefixIcon: const Icon(LucideIcons.search, size: 18),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: BorderSide(color: tokens.line),
+    // One short swipe toward the edge closes the menu; it never stops half
+    // way. This detector wins the drag before the scaffold's own one, which
+    // would follow the finger and settle back open on a short swipe.
+    final closeSign = Directionality.of(context) == TextDirection.rtl ? 1 : -1;
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      // Count the swipe from where the finger landed, slop included.
+      dragStartBehavior: DragStartBehavior.down,
+      onHorizontalDragStart: (_) {
+        _swipe = 0;
+        _swipeClosed = false;
+      },
+      onHorizontalDragUpdate: (details) {
+        if (_swipeClosed) return;
+        _swipe += details.delta.dx * closeSign;
+        if (_swipe > 16) {
+          _swipeClosed = true;
+          Scaffold.maybeOf(context)?.closeDrawer();
+        }
+      },
+      onHorizontalDragEnd: (details) {
+        if (_swipeClosed) return;
+        if ((details.primaryVelocity ?? 0) * closeSign > 200) {
+          _swipeClosed = true;
+          Scaffold.maybeOf(context)?.closeDrawer();
+        }
+      },
+      child: Drawer(
+        width: (MediaQuery.sizeOf(context).width * .82)
+            .clamp(270, 320)
+            .toDouble(),
+        backgroundColor: Colors.white,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.horizontal(left: Radius.circular(28)),
+        ),
+        child: SafeArea(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 10),
+                child: SizedBox(
+                  width: 220,
+                  height: 42,
+                  child: Image.asset(
+                    'assets/images/monetizer-logo.png',
+                    key: const ValueKey('sidebar-app-logo'),
+                    fit: BoxFit.contain,
                   ),
                 ),
               ),
-            ),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                children: _buildMenu(context),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                child: AppTextField(
+                  label: '',
+                  hint: 'ابحث عن قسم…',
+                  prefixIcon: LucideIcons.search,
+                  textInputAction: TextInputAction.search,
+                  onChanged: (value) => setState(() => _query = value),
+                ),
               ),
-            ),
-            Container(
-              margin: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-              padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
-              decoration: BoxDecoration(
-                color: tokens.sunken,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: tokens.line),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  children: _buildMenu(context),
+                ),
               ),
-              child: Row(
-                children: [
-                  CircleAvatar(
-                    backgroundColor: tokens.washStrong,
-                    foregroundColor: tokens.brandStrong,
-                    child: Text(
-                      userName.trim().isEmpty ? '؟' : userName[0],
-                      style: const TextStyle(fontWeight: FontWeight.w800),
+              Container(
+                margin: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+                decoration: BoxDecoration(
+                  color: tokens.sunken,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: tokens.line),
+                ),
+                child: Row(
+                  children: [
+                    CircleAvatar(
+                      backgroundColor: tokens.washStrong,
+                      foregroundColor: tokens.brandStrong,
+                      child: Text(
+                        userName.trim().isEmpty ? '؟' : userName[0],
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          userName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: tokens.ink,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        if (membership?.roleName != null)
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                           Text(
-                            membership!.roleName!,
+                            userName,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              color: tokens.muted,
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
+                              color: tokens.ink,
+                              fontWeight: FontWeight.w800,
                             ),
                           ),
-                      ],
+                          if (membership?.roleName != null)
+                            Text(
+                              membership!.roleName!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: tokens.muted,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
-                  IconButton(
-                    tooltip: 'تسجيل الخروج',
-                    onPressed: onLogout,
-                    color: AppTokens.danger,
-                    icon: const Icon(LucideIcons.logOut, size: 19),
-                  ),
-                ],
+                    IconButton(
+                      tooltip: 'تسجيل الخروج',
+                      onPressed: onLogout,
+                      color: AppTokens.danger,
+                      icon: const Icon(LucideIcons.logOut, size: 19),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: PublicLinks(color: tokens.muted),
-            ),
-          ],
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: PublicLinks(color: tokens.muted),
+              ),
+            ],
+          ),
         ),
       ),
     );

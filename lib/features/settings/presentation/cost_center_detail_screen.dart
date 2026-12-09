@@ -4,13 +4,22 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../core/format/arabic_search.dart';
 import '../../../core/format/exact_decimal.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/format/app_value.dart';
+import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_filter.dart';
+import '../../../core/widgets/app_screen.dart';
+import '../../../core/widgets/app_skeleton.dart';
+import '../../../core/widgets/app_stat_card.dart';
 import '../../../core/widgets/app_pagination.dart';
 import '../../../core/widgets/app_select.dart';
 import '../../../core/widgets/app_table.dart';
+import '../../../core/widgets/app_text_field.dart';
 import '../../custody/presentation/custody_widgets.dart';
 import '../../extracts/domain/extract_models.dart';
+import '../../extracts/data/extract_repository.dart';
+import '../../extracts/presentation/client_payments_tab.dart';
 import '../../extracts/presentation/contractor_extract_screen.dart';
+import '../../workflow/data/workflow_repository.dart';
 import '../data/settings_repository.dart';
 import '../domain/cost_center_financial_detail.dart';
 import 'settings_widgets.dart';
@@ -27,6 +36,9 @@ class CostCenterDetailScreen extends StatefulWidget {
     required this.onBack,
     this.canViewContract = false,
     this.onEdit,
+    this.extracts,
+    this.workflow,
+    this.canCreateClientPayment = false,
   });
 
   final SettingsRepository repository;
@@ -39,16 +51,32 @@ class CostCenterDetailScreen extends StatefulWidget {
   /// Opens the centre's edit sheet; true when it saved.
   final Future<bool> Function()? onEdit;
 
+  /// «دفعات العميل» tab on a project: the client paying its contractors
+  /// directly. Hidden without it.
+  final ExtractRepository? extracts;
+  final WorkflowRepository? workflow;
+
+  /// CONTRACTOR_EXTRACT_CREATE: adds a client payment from the tab.
+  final bool canCreateClientPayment;
+
   @override
   State<CostCenterDetailScreen> createState() => _CostCenterDetailScreenState();
 }
 
-enum _Tab { client, contract, contractors, extracts, snag, administrative }
+enum _Tab {
+  client,
+  contract,
+  contractors,
+  extracts,
+  clientPayments,
+  snag,
+  administrative,
+}
 
 class _CostCenterDetailScreenState extends State<CostCenterDetailScreen> {
   CostCenterFinancialDetail? _detail;
   _Tab? _tab;
-  String? _error;
+  Object? _error;
   bool _loading = true;
 
   @override
@@ -69,7 +97,7 @@ class _CostCenterDetailScreenState extends State<CostCenterDetailScreen> {
       if (!mounted) return;
       setState(() => _detail = detail);
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) setState(() => _error = error);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -79,110 +107,114 @@ class _CostCenterDetailScreenState extends State<CostCenterDetailScreen> {
     if (await widget.onEdit?.call() == true) await _load();
   }
 
+  bool _showClientPayments(CostCenterFinancialDetail detail) =>
+      widget.extracts != null && detail.center.type != 'OFFICE';
+
   bool _showContract(CostCenterFinancialDetail detail) =>
       widget.canViewContract && detail.center.type != 'OFFICE';
 
-  List<(_Tab, String, int)> _tabs(CostCenterFinancialDetail detail) => [
+  List<AppTab<_Tab>> _tabs(CostCenterFinancialDetail detail) => [
     if (detail.client != null)
-      (_Tab.client, 'كشف حساب العميل', detail.client!.movements.length),
-    if (_showContract(detail)) (_Tab.contract, 'العقد', 0),
-    (_Tab.contractors, 'المقاولون', detail.contractors.items.length),
-    (_Tab.extracts, 'مستخلصات المقاولين', detail.extracts.length),
-    (_Tab.snag, 'الـ Snag', detail.snag.items.length),
-    (
+      AppTab(
+        _Tab.client,
+        'كشف حساب العميل',
+        count: detail.client!.movements.length,
+      ),
+    if (_showContract(detail)) const AppTab(_Tab.contract, 'العقد'),
+    AppTab(
+      _Tab.contractors,
+      'المقاولون',
+      count: detail.contractors.items.length,
+    ),
+    AppTab(_Tab.extracts, 'مستخلصات المقاولين', count: detail.extracts.length),
+    if (_showClientPayments(detail))
+      const AppTab(_Tab.clientPayments, 'دفعات العميل'),
+    AppTab(_Tab.snag, 'الـ Snag', count: detail.snag.items.length),
+    AppTab(
       _Tab.administrative,
       'المصروفات الإدارية',
-      detail.administrative.items.length,
+      count: detail.administrative.items.length,
     ),
   ];
 
   @override
   Widget build(BuildContext context) {
     final detail = _detail;
-    if (_error != null && detail == null) {
-      return ListView(
-        padding: const EdgeInsets.all(AppSpace.md),
-        children: [
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
-              onPressed: widget.onBack,
-              icon: const Icon(LucideIcons.arrowRight, size: 17),
-              label: const Text('مراكز التكلفة'),
-            ),
-          ),
-          MessagePanel(message: _error!, onRetry: _load),
-        ],
+    final center = detail?.center;
+    if (detail == null || center == null) {
+      return AppScreen(
+        title: 'مركز التكلفة',
+        onBack: widget.onBack,
+        backTooltip: 'العودة لمراكز التكلفة',
+        onRefresh: _load,
+        error: _error,
+        onRetry: _load,
+        body: [if (_error == null) const AppSkeletonList(rows: 3)],
       );
     }
-    if (detail == null) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    final center = detail.center;
     final tab =
         _tab ?? (detail.client != null ? _Tab.client : _Tab.contractors);
-    return RefreshIndicator(
-      onRefresh: _load,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(
-          AppSpace.md,
-          AppSpace.md,
-          AppSpace.md,
-          40,
+    return AppScreen(
+      title: center.name,
+      subtitle:
+          '${center.code} · ${center.type == 'OFFICE' ? 'مكتب' : 'مشروع'}',
+      onBack: widget.onBack,
+      backTooltip: 'العودة لمراكز التكلفة',
+      actions: [
+        AppTag(
+          center.active ? 'نشط' : 'غير نشط',
+          tone: center.active ? AppTone.success : AppTone.neutral,
         ),
-        children: [
-          AccountHero(
-            title: center.name,
-            subtitle:
-                '${center.code} · ${center.type == 'OFFICE' ? 'مكتب' : 'مشروع'}',
-            backTooltip: 'العودة لمراكز التكلفة',
-            onBack: widget.onBack,
-            active: center.active,
-            metrics: const [],
-            onEdit: widget.onEdit == null ? null : _edit,
-            editTooltip: 'تعديل مركز التكلفة',
+        if (widget.onEdit != null)
+          AppEditButton(tooltip: 'تعديل مركز التكلفة', onPressed: _edit),
+      ],
+      onRefresh: _load,
+      error: _error,
+      onRetry: _load,
+      tabs: AppTabs<_Tab>(
+        value: tab,
+        tabs: _tabs(detail),
+        onChanged: (value) => setState(() => _tab = value),
+      ),
+      body: [
+        if (_loading)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 8),
+            child: LinearProgressIndicator(minHeight: 2),
           ),
-          if (_loading)
-            const Padding(
-              padding: EdgeInsets.only(top: 8),
-              child: LinearProgressIndicator(minHeight: 2),
-            ),
-          const SizedBox(height: 12),
-          _SummaryCards(
-            detail: detail,
-            showContract: _showContract(detail),
-            onOpen: (target) => setState(() => _tab = target),
+        switch (tab) {
+          _Tab.client => _ClientStatement(client: detail.client!),
+          _Tab.contract => _ContractTab(
+            repository: widget.repository,
+            centerId: center.id,
           ),
-          const SizedBox(height: 16),
-          LedgerTabs<_Tab>(
-            value: tab,
-            tabs: _tabs(detail),
-            onChanged: (value) => setState(() => _tab = value),
+          _Tab.contractors => _ContractorsTable(detail: detail),
+          _Tab.extracts => _CenterExtracts(extracts: detail.extracts),
+          _Tab.clientPayments => ClientPaymentsTab(
+            repository: widget.extracts!,
+            workflow: widget.workflow,
+            centerId: center.id,
+            canCreate: widget.canCreateClientPayment,
+            onChanged: _load,
           ),
-          const SizedBox(height: 12),
-          switch (tab) {
-            _Tab.client => _ClientStatement(client: detail.client!),
-            _Tab.contract => _ContractTab(
-              repository: widget.repository,
-              centerId: center.id,
-            ),
-            _Tab.contractors => _ContractorsTable(detail: detail),
-            _Tab.extracts => _CenterExtracts(extracts: detail.extracts),
-            _Tab.snag => _SnagTab(detail: detail),
-            _Tab.administrative => _SpendingTable(
-              lines: detail.administrative.items,
-              empty: 'لا توجد مصروفات إدارية على هذا المركز',
-            ),
-          },
-        ],
+          _Tab.snag => _SnagTab(detail: detail),
+          _Tab.administrative => _SpendingTable(
+            lines: detail.administrative.items,
+            empty: 'لا توجد مصروفات إدارية على هذا المركز',
+          ),
+        },
+        const SizedBox(height: 24),
+      ],
+      hero: _SummaryCards(
+        detail: detail,
+        showContract: _showContract(detail),
+        onOpen: (target) => setState(() => _tab = target),
       ),
     );
   }
 }
 
 String _money(String value) => accountMoney(value);
-String _abs(String value) => accountMoney(value.replaceFirst('-', ''));
 bool _negative(String value) =>
     (ExactDecimal.tryParse(value) ?? ExactDecimal.zero).compareTo(
       ExactDecimal.zero,
@@ -231,69 +263,68 @@ class _SummaryCards extends StatelessWidget {
     final contract = detail.contract;
     final overContract = contract != null && _negative(contract.remaining);
     final profits = detail.profits;
+    AppValue amount(String value) =>
+        AppValue.money(value.replaceFirst('-', ''), currency: '');
+    AppValue signed(String value) => AppValue.money(value, currency: '');
     final cards = <Widget>[
       if (client != null && owed != null)
-        _SummaryCard(
-          title: 'العميل',
+        AppStatCard(
+          label: 'العميل',
           icon: LucideIcons.userRound,
-          value: _abs(owed),
+          value: amount(owed),
           caption: _negative(owed) ? 'رصيد دائن للعميل' : 'مستحق على العميل',
-          color: const Color(0xff287f8d),
-          rows: [('المحمَّل', client.charged), ('المحصَّل', client.credited)],
+          accent: const Color(0xff287f8d),
+          tintValue: true,
+          breakdown: [
+            ('المحمَّل', signed(client.charged)),
+            ('المحصَّل', signed(client.credited)),
+          ],
           onTap: () => onOpen(_Tab.client),
         ),
-      _SummaryCard(
-        title: 'المقاولون',
+      AppStatCard(
+        label: 'المقاولون',
         icon: LucideIcons.hardHat,
-        value: _money(detail.contractors.debt),
+        value: signed(detail.contractors.debt),
         caption: 'مستحق للمقاولين',
-        color: AppTokens.warning,
-        rows: [
-          ('المستحق', detail.contractors.due),
-          ('المدفوع', detail.contractors.paid),
+        tone: AppTone.warning,
+        tintValue: true,
+        breakdown: [
+          ('المستحق', signed(detail.contractors.due)),
+          ('المدفوع', signed(detail.contractors.paid)),
         ],
         onTap: () => onOpen(_Tab.contractors),
       ),
-      _SummaryCard(
-        title: 'النقدية',
+      AppStatCard(
+        label: 'النقدية',
         icon: LucideIcons.banknote,
-        value: _abs(detail.actual.difference),
+        value: amount(detail.actual.difference),
         caption: cashShort ? 'تمويل الشركة للمشروع' : 'صافي النقدية في المشروع',
-        color: cashShort ? AppTokens.danger : AppTokens.success,
-        rows: [
-          ('الداخل', detail.actual.deposits),
-          ('الخارج', detail.actual.spent),
+        tone: cashShort ? AppTone.danger : AppTone.success,
+        tintValue: true,
+        breakdown: [
+          ('الداخل', signed(detail.actual.deposits)),
+          ('الخارج', signed(detail.actual.spent)),
         ],
       ),
       if (profits != null)
-        _SummaryCard(
-          title: 'الأرباح',
+        AppStatCard(
+          label: 'الأرباح',
           icon: LucideIcons.trendingUp,
-          value: _money(profits.total),
+          value: signed(profits.total),
           caption: 'إجمالي الربح',
-          color: const Color(0xff5b4bb7),
-          rows: [
-            ('الأتعاب', profits.fees),
-            ('فرق الأسعار', profits.priceDifference),
-            ('التوفير من المقاولين', profits.savings),
+          accent: const Color(0xff5b4bb7),
+          tintValue: true,
+          breakdown: [
+            ('الأتعاب', signed(profits.fees)),
+            ('فرق الأسعار', signed(profits.priceDifference)),
+            ('التوفير من المقاولين', signed(profits.savings)),
           ],
         ),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final width = (constraints.maxWidth - 10) / 2;
-            return Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                for (final card in cards) SizedBox(width: width, child: card),
-              ],
-            );
-          },
-        ),
+        AppStatGrid(children: cards),
         const SizedBox(height: 10),
         Wrap(
           spacing: 8,
@@ -329,139 +360,6 @@ class _SummaryCards extends StatelessWidget {
           ],
         ),
       ],
-    );
-  }
-}
-
-class _SummaryCard extends StatelessWidget {
-  const _SummaryCard({
-    required this.title,
-    required this.icon,
-    required this.value,
-    required this.caption,
-    required this.color,
-    required this.rows,
-    this.onTap,
-  });
-
-  final String title, value, caption;
-  final IconData icon;
-  final Color color;
-  final List<(String, String)> rows;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    final radius = BorderRadius.circular(20);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        boxShadow: [
-          BoxShadow(
-            color: color.withValues(alpha: .09),
-            blurRadius: 14,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: Material(
-        color: Color.alphaBlend(color.withValues(alpha: .035), Colors.white),
-        clipBehavior: Clip.antiAlias,
-        shape: RoundedRectangleBorder(
-          borderRadius: radius,
-          side: BorderSide(color: color.withValues(alpha: .22)),
-        ),
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(13, 13, 13, 14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 30,
-                      height: 30,
-                      decoration: BoxDecoration(
-                        color: color.withValues(alpha: .1),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      alignment: Alignment.center,
-                      child: Icon(icon, size: 16, color: color),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        title,
-                        style: TextStyle(
-                          color: tokens.muted,
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                    if (onTap != null)
-                      Icon(
-                        LucideIcons.chevronLeft,
-                        size: 15,
-                        color: tokens.muted,
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  value,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textDirection: TextDirection.ltr,
-                  textAlign: TextAlign.right,
-                  style: TextStyle(
-                    color: color,
-                    fontSize: 20.5,
-                    fontWeight: FontWeight.w900,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-                Text(
-                  caption,
-                  style: TextStyle(
-                    color: tokens.muted,
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                for (final (label, amount) in rows)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: tokens.muted, fontSize: 12),
-                          ),
-                        ),
-                        Text(
-                          _money(amount),
-                          textDirection: TextDirection.ltr,
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
@@ -788,10 +686,7 @@ class _ContractTabState extends State<_ContractTab> {
     future: _contract,
     builder: (context, snapshot) {
       if (snapshot.connectionState != ConnectionState.done) {
-        return const Padding(
-          padding: EdgeInsets.all(32),
-          child: Center(child: CircularProgressIndicator()),
-        );
+        return const AppSkeletonList(rows: 2);
       }
       if (snapshot.hasError) {
         return MessagePanel(
@@ -1049,19 +944,13 @@ class _CenterExtractsState extends State<_CenterExtracts> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TextField(
+        AppTextField(
+          label: '',
+          hint: 'ابحث بالمقاول أو رقم المستخلص…',
           controller: _search,
-          textAlign: TextAlign.right,
+          prefixIcon: LucideIcons.search,
+          textInputAction: TextInputAction.search,
           onChanged: (_) => setState(() => _page = 0),
-          decoration: InputDecoration(
-            hintText: 'ابحث بالمقاول أو رقم المستخلص…',
-            fillColor: Colors.white,
-            prefixIcon: const Icon(LucideIcons.search, size: 19),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(16),
-              borderSide: BorderSide(color: tokens.line),
-            ),
-          ),
         ),
         const SizedBox(height: 10),
         AppFilterBar(

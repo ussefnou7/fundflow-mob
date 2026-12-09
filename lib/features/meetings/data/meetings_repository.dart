@@ -1,10 +1,16 @@
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_error.dart';
+import '../../crm/domain/crm_models.dart';
 import '../domain/meeting_models.dart';
 
 class MeetingsRepository {
   const MeetingsRepository(this._client);
   final ApiClient _client;
+
+  /// One meeting on its own (GET /api/meetings/{id}).
+  Future<Meeting> meeting(String id) async =>
+      Meeting.fromJson(requireMap(await _client.get('/meetings/$id')));
+
   Future<List<Meeting>> mine({String? from, String? to}) async {
     final query = Uri(queryParameters: {'from': ?from, 'to': ?to}).query;
     return _list('/meetings/mine${query.isEmpty ? '' : '?$query'}');
@@ -19,6 +25,12 @@ class MeetingsRepository {
           .map((e) => Meeting.fromJson(Map<String, dynamic>.from(e)))
           .toList(growable: false);
 
+  Future<List<CrmRef>> leadInvitees(String leadId) async => requireList(
+    await _client.get(
+      '/meetings/invitees?ownerType=CRM_LEAD&ownerId=${Uri.encodeQueryComponent(leadId)}',
+    ),
+  ).whereType<Map>().map(CrmRef.fromJson).toList(growable: false);
+
   Future<Meeting> createForLead({
     required String leadId,
     required String leadName,
@@ -26,6 +38,7 @@ class MeetingsRepository {
     required String title,
     required String meetingType,
     required String startAt,
+    required List<String> attendeeUserIds,
     String? location,
     String? link,
   }) async => Meeting.fromJson(
@@ -40,9 +53,9 @@ class MeetingsRepository {
         'location': location?.trim().isEmpty == true ? null : location?.trim(),
         'link': link?.trim().isEmpty == true ? null : link?.trim(),
         'notes': null,
-        'remindBeforeMinutes': 60,
         'attendees': [
           {'name': leadName, 'phone': leadMobile},
+          for (final id in attendeeUserIds) {'userId': id},
         ],
       }),
     ),

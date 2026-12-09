@@ -54,6 +54,7 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["appLabel"] = "Monetizer"
     }
 
     signingConfigs {
@@ -70,8 +71,29 @@ android {
         release {
             signingConfig = signingConfigs.getByName("release")
         }
+        // Debug and profile install as a separate app (com.monetizer.app.dev,
+        // "Monetizer Dev"), so a test build sits next to the Google Play copy
+        // on the same phone instead of clashing with it.
+        debug {
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev"
+            manifestPlaceholders["appLabel"] = "Monetizer Dev"
+        }
+        getByName("profile") {
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev"
+            manifestPlaceholders["appLabel"] = "Monetizer Dev"
+        }
     }
 }
+
+// google-services.json only registers com.monetizer.app, so the plugin would
+// fail the .dev variants. Firebase is initialised from DefaultFirebaseOptions in
+// Dart, so those variants do not need the generated resources. If a
+// com.monetizer.app.dev app is ever registered in Firebase, drop its json into
+// android/app/src/debug/ and remove this block.
+tasks.matching { it.name == "processDebugGoogleServices" || it.name == "processProfileGoogleServices" }
+    .configureEach { enabled = false }
 
 flutter {
     source = "../.."

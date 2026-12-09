@@ -159,6 +159,47 @@ void main() {
     );
   });
 
+  testWidgets('balances tab lists employees and opens one custody', (
+    tester,
+  ) async {
+    _setPhone(tester);
+    await tester.pumpWidget(
+      _app(
+        AggregateCustodyScreen(
+          repository: _FakeCustodyRepository(),
+          currentUserId: 'manager-1',
+          permissions: const {'CUSTODY_COMPANY_VIEW'},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('أرصدة العهد'));
+    await tester.pumpAndSettle();
+    expect(find.text('أحمد محمد'), findsOneWidget);
+    expect(find.text('كريم يوسف'), findsOneWidget);
+    // A member with no custody opened is not listed, as on the web.
+    expect(find.text('بدون عهدة'), findsNothing);
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/custody_balances_390x844.png'),
+    );
+
+    await tester.enterText(find.byType(TextField), 'EMP-002');
+    await tester.pumpAndSettle();
+    expect(find.text('أحمد محمد'), findsNothing);
+    expect(find.text('كريم يوسف'), findsOneWidget);
+
+    await tester.tap(find.text('كريم يوسف'));
+    await tester.pumpAndSettle();
+    expect(find.text('عرض عهدة موظف'), findsOneWidget);
+    expect(find.byTooltip('العودة لأرصدة العهد'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('العودة لأرصدة العهد'));
+    await tester.pumpAndSettle();
+    expect(find.text('مجمع العهد'), findsOneWidget);
+    expect(find.text('كريم يوسف'), findsOneWidget);
+  });
+
   testWidgets('aggregate marks Snag and rejected rows and opens actions', (
     tester,
   ) async {
@@ -388,6 +429,34 @@ class _FakeCustodyRepository extends CustodyRepository {
       ],
     );
   }
+
+  @override
+  Future<List<CompanyCustodyBalance>> balances() async => const [
+    CompanyCustodyBalance(
+      ownerId: 'user-1',
+      custodyId: 'c-1',
+      name: 'أحمد محمد',
+      code: 'EMP-001',
+      currencyCode: 'EGP',
+      remaining: '17500.00',
+    ),
+    CompanyCustodyBalance(
+      ownerId: 'user-2',
+      custodyId: 'c-2',
+      name: 'كريم يوسف',
+      code: 'EMP-002',
+      currencyCode: 'EGP',
+      remaining: '-850.00',
+    ),
+    CompanyCustodyBalance(
+      ownerId: 'user-3',
+      custodyId: null,
+      name: 'بدون عهدة',
+      code: 'EMP-003',
+      currencyCode: null,
+      remaining: '0',
+    ),
+  ];
 
   @override
   Future<CustodyBalance> balance([String? ownerId]) async =>

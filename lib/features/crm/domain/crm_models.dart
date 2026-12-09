@@ -199,7 +199,8 @@ class CrmLeadSummary {
     required this.status,
     required this.version,
     this.altMobile,
-    this.area,
+    this.address,
+    this.projectType,
     this.owner,
     this.source,
     this.nextFollowUpAt,
@@ -211,7 +212,10 @@ class CrmLeadSummary {
     name: json['name']?.toString() ?? '—',
     mobile: json['mobile']?.toString() ?? '',
     altMobile: json['altMobile']?.toString(),
-    area: json['area']?.toString(),
+    address: json['address']?.toString(),
+    projectType: json['projectType'] == null
+        ? null
+        : CrmRef.fromJson(json['projectType']),
     status: json['status']?.toString() ?? 'NEW',
     owner: json['owner'] == null ? null : CrmRef.fromJson(json['owner']),
     source: json['source'] == null ? null : CrmRef.fromJson(json['source']),
@@ -221,8 +225,8 @@ class CrmLeadSummary {
     version: (json['version'] as num?)?.toInt() ?? 0,
   );
   final String id, name, mobile, status;
-  final String? altMobile, area, nextFollowUpAt, lastContactAt, createdAt;
-  final CrmRef? owner, source;
+  final String? altMobile, address, nextFollowUpAt, lastContactAt, createdAt;
+  final CrmRef? owner, source, projectType;
   final int version;
 }
 
@@ -264,13 +268,13 @@ class CrmLeadDetail extends CrmLeadSummary {
     required super.version,
     required this.behaviour,
     super.altMobile,
-    super.area,
+    super.address,
+    super.projectType,
     super.owner,
     super.source,
     super.nextFollowUpAt,
     super.lastContactAt,
     super.createdAt,
-    this.address,
     this.notes,
     this.lostReason,
   });
@@ -284,19 +288,19 @@ class CrmLeadDetail extends CrmLeadSummary {
       version: base.version,
       behaviour: CrmBehaviour.fromJson(json['behaviour']),
       altMobile: base.altMobile,
-      area: base.area,
+      address: base.address,
+      projectType: base.projectType,
       owner: base.owner,
       source: base.source,
       nextFollowUpAt: base.nextFollowUpAt,
       lastContactAt: base.lastContactAt,
       createdAt: base.createdAt,
-      address: json['address']?.toString(),
       notes: json['notes']?.toString(),
       lostReason: json['lostReason']?.toString(),
     );
   }
   final CrmBehaviour behaviour;
-  final String? address, notes, lostReason;
+  final String? notes, lostReason;
 }
 
 class CrmInspection {
@@ -310,8 +314,21 @@ class CrmInspection {
     required this.expensesTotal,
     required this.version,
     this.address,
-    this.latitude,
-    this.longitude,
+    this.inspectionType,
+    this.assignedEngineers,
+    this.locationUrl,
+    this.mapsUrl,
+    this.area,
+    this.expectedHours,
+    this.notes,
+    this.replacesId,
+    this.replacedById,
+    this.cancelledBySide,
+    this.cancelReason,
+    this.canCollect = false,
+    this.canAddExpense = false,
+    this.canEditReport = false,
+    this.reportPhotos = const [],
     this.collectedAmount,
     this.net,
     this.engineerReport,
@@ -325,8 +342,34 @@ class CrmInspection {
     ),
     scheduledAt: json['scheduledAt']?.toString() ?? '',
     address: json['address']?.toString(),
-    latitude: (json['latitude'] as num?)?.toDouble(),
-    longitude: (json['longitude'] as num?)?.toDouble(),
+    inspectionType: json['inspectionType'] == null
+        ? null
+        : CrmRef.fromJson(json['inspectionType']),
+    assignedEngineers: (json['engineers'] as List?)
+        ?.whereType<Map>()
+        .map(CrmRef.fromJson)
+        .toList(growable: false),
+    locationUrl: json['locationUrl']?.toString(),
+    mapsUrl: json['mapsUrl']?.toString(),
+    area: json['area']?.toString(),
+    expectedHours: json['expectedHours']?.toString(),
+    notes: json['notes']?.toString(),
+    replacesId: json['replacesId']?.toString(),
+    replacedById: json['replacedById']?.toString(),
+    cancelledBySide: json['cancelledBySide']?.toString(),
+    cancelReason: json['cancelReason']?.toString(),
+    canCollect: json['canCollect'] == true,
+    canAddExpense: json['canAddExpense'] == true,
+    canEditReport: json['canEditReport'] == true,
+    reportPhotos: (json['reportPhotos'] as List? ?? const [])
+        .whereType<Map>()
+        .map(
+          (photo) => CrmInspectionReportPhoto(
+            id: photo['id'].toString(),
+            fileName: photo['fileName']?.toString() ?? 'صورة التقرير',
+          ),
+        )
+        .toList(growable: false),
     engineer: CrmRef.fromJson(json['engineer']),
     agreedPrice: json['agreedPrice']?.toString() ?? '0',
     status: json['status']?.toString() ?? '',
@@ -345,9 +388,21 @@ class CrmInspection {
   final CrmLeadSummary lead;
   final CrmRef engineer;
   final String? address, collectedAmount, net, engineerReport, closedAt;
-  final double? latitude, longitude;
+  final CrmRef? inspectionType;
+  final List<CrmRef>? assignedEngineers;
+  List<CrmRef> get engineers => assignedEngineers ?? [engineer];
+  String get engineerNames => engineers.map((user) => user.name).join('، ');
+  final String? locationUrl, mapsUrl, area, expectedHours, notes;
+  final String? replacesId, replacedById, cancelledBySide, cancelReason;
+  final bool canCollect, canAddExpense, canEditReport;
+  final List<CrmInspectionReportPhoto> reportPhotos;
   final List<CrmExpense> expenses;
   final int version;
+}
+
+class CrmInspectionReportPhoto {
+  const CrmInspectionReportPhoto({required this.id, required this.fileName});
+  final String id, fileName;
 }
 
 class CrmExpense {
@@ -381,6 +436,8 @@ class CrmFollowUp {
     this.outcome,
     this.note,
     this.nextFollowUpAt,
+    this.inspectionId,
+    this.inspectionAt,
   });
   factory CrmFollowUp.fromJson(Map<String, dynamic> json) => CrmFollowUp(
     id: json['id']?.toString() ?? '',
@@ -390,10 +447,12 @@ class CrmFollowUp {
     outcome: json['outcome']?.toString(),
     note: json['note']?.toString(),
     nextFollowUpAt: json['nextFollowUpAt']?.toString(),
+    inspectionId: (json['inspection'] as Map?)?['id']?.toString(),
+    inspectionAt: (json['inspection'] as Map?)?['scheduledAt']?.toString(),
   );
   final String id, channel, occurredAt;
   final CrmRef actor;
-  final String? outcome, note, nextFollowUpAt;
+  final String? outcome, note, nextFollowUpAt, inspectionId, inspectionAt;
 }
 
 const crmLeadStatusLabels = <String, String>{
@@ -426,6 +485,10 @@ const crmFollowUpOutcomeLabels = <String, String>{
   'NO_ANSWER': 'لم يرد',
   'CALL_LATER': 'اتصال لاحقًا',
   'NOT_INTERESTED': 'غير مهتم',
+  'QUOTE_SENT': 'تم إرسال عرض السعر',
+  'AWAITING_DECISION': 'في انتظار قرار العميل',
+  'QUOTE_CHANGE_REQUESTED': 'طلب تعديل على العرض',
+  'MEETING_REQUESTED': 'طلب اجتماع',
 };
 
 const meetingTypeLabels = <String, String>{

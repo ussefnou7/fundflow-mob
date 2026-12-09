@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import 'monetizer_loader.dart';
 import '../theme/app_theme.dart';
 import 'app_press_scale.dart';
 
@@ -183,6 +184,7 @@ class AppSheetActions extends StatelessWidget {
     this.secondaryLabel,
     this.onSecondary,
     this.destructive = false,
+    this.secondaryDestructive = false,
   });
 
   final String primaryLabel;
@@ -195,6 +197,10 @@ class AppSheetActions extends StatelessWidget {
   final String? secondaryLabel;
   final VoidCallback? onSecondary;
   final bool destructive;
+
+  /// The secondary answer is a rejection: outlined in red, like the reject
+  /// of [AppDecisionPanel].
+  final bool secondaryDestructive;
 
   @override
   Widget build(BuildContext context) {
@@ -213,9 +219,17 @@ class AppSheetActions extends StatelessWidget {
                     },
               style: OutlinedButton.styleFrom(
                 minimumSize: const Size(110, 50),
-                foregroundColor: tokens.ink,
-                backgroundColor: tokens.sunken,
-                side: BorderSide(color: tokens.line),
+                foregroundColor: secondaryDestructive
+                    ? AppTokens.danger
+                    : tokens.ink,
+                backgroundColor: secondaryDestructive
+                    ? Colors.white
+                    : tokens.sunken,
+                side: BorderSide(
+                  color: secondaryDestructive
+                      ? AppTokens.danger.withValues(alpha: .45)
+                      : tokens.line,
+                ),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(15),
                 ),
@@ -272,10 +286,7 @@ class AppSheetActions extends StatelessWidget {
                     ? const SizedBox.square(
                         key: ValueKey('busy'),
                         dimension: 17,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
+                        child: MonetizerLoader(),
                       )
                     : Icon(
                         primaryIcon ?? LucideIcons.check,

@@ -6,6 +6,10 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_sheet.dart';
 import '../../../core/widgets/app_table.dart';
+import '../../../core/widgets/app_toast.dart';
+import '../../../core/widgets/app_skeleton.dart';
+import '../../../core/widgets/app_refresh_page.dart';
+import '../../../core/widgets/app_dialogs.dart';
 import '../../custody/presentation/custody_widgets.dart';
 import '../data/users_repository.dart';
 import '../domain/user_models.dart';
@@ -87,9 +91,7 @@ class _UserFileScreenState extends State<UserFileScreen> {
       widget.canManage &&
       !(user.tenantAdmin && widget.currentRoleCode != 'TENANT_ADMIN');
 
-  void _notify(String message) => ScaffoldMessenger.of(
-    context,
-  ).showSnackBar(SnackBar(content: Text(message)));
+  void _notify(String message) => showAppToast(context, message);
 
   Future<T?> _sheet<T>(WidgetBuilder builder) => showAppSheet<T>(
     context,
@@ -113,27 +115,16 @@ class _UserFileScreenState extends State<UserFileScreen> {
           '${custody.companyName}: ${custody.balance} ${custody.currencyCode}',
     ];
     if (owed.isEmpty) return true;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('عهدته بالسالب'),
-        content: Text(
+    final confirmed = await showAppConfirm(
+      context,
+      title: 'عهدته بالسالب',
+      message:
           'الشركة مدينة له:\n${owed.join('\n')}\n\n'
           'التعطيل لا يسوّي هذا المبلغ. هل تريد التعطيل؟',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('إلغاء'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('تعطيل'),
-          ),
-        ],
-      ),
+      confirmLabel: 'تعطيل',
+      danger: true,
     );
-    return confirmed == true;
+    return confirmed;
   }
 
   Future<void> _edit(UserProfile profile) async {
@@ -162,26 +153,14 @@ class _UserFileScreenState extends State<UserFileScreen> {
   }
 
   Future<void> _logoutEverywhere(AppUserRecord user) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('تسجيل الخروج من كل الأجهزة؟'),
-        content: Text(
-          'سيحتاج ${user.name} إلى تسجيل الدخول مرة أخرى على كل أجهزته.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('إلغاء'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('تسجيل الخروج'),
-          ),
-        ],
-      ),
+    final confirmed = await showAppConfirm(
+      context,
+      title: 'تسجيل الخروج من كل الأجهزة؟',
+      message: 'سيحتاج ${user.name} إلى تسجيل الدخول مرة أخرى على كل أجهزته.',
+      confirmLabel: 'تسجيل الخروج',
+      danger: true,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     setState(() => _loggingOut = true);
     try {
       await widget.repository.logoutEverywhere(user.id);
@@ -248,176 +227,164 @@ class _UserFileScreenState extends State<UserFileScreen> {
           if (_error != null)
             MessagePanel(message: _error!, onRetry: _load)
           else
-            const Padding(
-              padding: EdgeInsets.all(48),
-              child: Center(child: CircularProgressIndicator()),
-            ),
+            const AppSkeletonList(rows: 3, showHero: true),
         ],
       );
     }
     final user = profile.user;
     final canEdit = _canEdit(user);
     final options = _options;
-    return RefreshIndicator(
+    return AppRefreshPage(
       onRefresh: _load,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
-        children: [
-          back,
-          const SizedBox(height: 6),
-          PageHeader(
-            title: user.name,
-            subtitle: '\u2066@${user.username}\u2069',
-            action: canEdit
-                ? AppEditButton(
-                    tooltip: 'تعديل البيانات',
-                    onPressed: () => _edit(profile),
-                  )
-                : null,
-          ),
-          const SizedBox(height: 12),
-          _AccountCard(user: user),
-          if (canEdit) ...[
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
+      children: [
+        back,
+        const SizedBox(height: 6),
+        PageHeader(
+          title: user.name,
+          subtitle: '\u2066@${user.username}\u2069',
+          action: canEdit
+              ? AppEditButton(
+                  tooltip: 'تعديل البيانات',
+                  onPressed: () => _edit(profile),
+                )
+              : null,
+        ),
+        const SizedBox(height: 12),
+        _AccountCard(user: user),
+        if (canEdit) ...[
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                key: const ValueKey('reset-password-button'),
+                onPressed: () => _resetPassword(user),
+                icon: const Icon(LucideIcons.keyRound, size: 17),
+                label: const Text('كلمة المرور'),
+              ),
+              if (!_self)
                 OutlinedButton.icon(
-                  key: const ValueKey('reset-password-button'),
-                  onPressed: () => _resetPassword(user),
-                  icon: const Icon(LucideIcons.keyRound, size: 17),
-                  label: const Text('كلمة المرور'),
+                  onPressed: _loggingOut ? null : () => _logoutEverywhere(user),
+                  icon: const Icon(LucideIcons.logOut, size: 17),
+                  label: const Text('خروج من كل الأجهزة'),
                 ),
-                if (!_self)
-                  OutlinedButton.icon(
-                    onPressed: _loggingOut
-                        ? null
-                        : () => _logoutEverywhere(user),
-                    icon: const Icon(LucideIcons.logOut, size: 17),
-                    label: const Text('خروج من كل الأجهزة'),
-                  ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 18),
+        LedgerTabs<_Tab>(
+          value: _tab,
+          tabs: [
+            (_Tab.memberships, 'العضويات', profile.memberships.length),
+            (_Tab.custodies, 'العهد', profile.custodies.length),
+            (_Tab.costCenters, 'مراكز التكلفة', profile.costCenters.length),
+          ],
+          onChanged: (value) => setState(() => _tab = value),
+        ),
+        const SizedBox(height: 10),
+        ...switch (_tab) {
+          _Tab.memberships => [
+            AppTableHeader(
+              title: 'العضويات',
+              count: profile.memberships.length,
+              addLabel: 'إضافة عضوية',
+              onAdd:
+                  widget.canManage &&
+                      options != null &&
+                      options.membershipCompanyIds.isNotEmpty
+                  ? () => _membership(profile)
+                  : null,
+            ),
+            AppDataTable<UserMembership>(
+              rows: profile.memberships,
+              empty: const AppEmptyState(
+                icon: LucideIcons.building2,
+                title: 'لا توجد عضويات متاحة للعرض',
+              ),
+              columns: [
+                const AppTableColumn('الشركة', 130),
+                const AppTableColumn('الدور', 92),
+                const AppTableColumn('الحالة', 88),
+                if (widget.canManage && options != null)
+                  const AppTableColumn('', 48),
+              ],
+              cells: (row) => [
+                AppTableTitle(
+                  title: row.companyName,
+                  subtitle: row.departmentName,
+                ),
+                Text(row.roleName, maxLines: 2),
+                _ActiveTag(row.active),
+                if (widget.canManage && options != null)
+                  options.membershipCompanyIds.contains(row.companyId)
+                      ? AppEditButton(
+                          tooltip: 'تعديل عضوية ${row.companyName}',
+                          onPressed: () => _membership(profile, row),
+                        )
+                      : const SizedBox.shrink(),
               ],
             ),
           ],
-          const SizedBox(height: 18),
-          LedgerTabs<_Tab>(
-            value: _tab,
-            tabs: [
-              (_Tab.memberships, 'العضويات', profile.memberships.length),
-              (_Tab.custodies, 'العهد', profile.custodies.length),
-              (_Tab.costCenters, 'مراكز التكلفة', profile.costCenters.length),
-            ],
-            onChanged: (value) => setState(() => _tab = value),
-          ),
-          const SizedBox(height: 10),
-          ...switch (_tab) {
-            _Tab.memberships => [
-              if (widget.canManage &&
-                  options != null &&
-                  options.membershipCompanyIds.isNotEmpty) ...[
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: AppAddButton(
-                    label: 'إضافة عضوية',
-                    onPressed: () => _membership(profile),
-                  ),
-                ),
-                const SizedBox(height: 10),
+          _Tab.custodies => [
+            AppTableHeader(title: 'العهد', count: profile.custodies.length),
+            AppDataTable<UserCustody>(
+              rows: profile.custodies,
+              empty: const AppEmptyState(
+                icon: LucideIcons.wallet,
+                title: 'لا توجد عهد لهذا المستخدم',
+              ),
+              columns: const [
+                AppTableColumn('الشركة', 110),
+                AppTableColumn('الرصيد', 100, numeric: true),
+                AppTableColumn('آخر تصفية', 86),
+                AppTableColumn('الحالة', 88),
               ],
-              AppDataTable<UserMembership>(
-                rows: profile.memberships,
-                empty: const AppEmptyState(
-                  icon: LucideIcons.building2,
-                  title: 'لا توجد عضويات متاحة للعرض',
+              cells: (row) => [
+                Text(row.companyName, maxLines: 2),
+                Text(
+                  '${(ExactDecimal.tryParse(row.balance) ?? ExactDecimal.zero).money()} ${row.currencyCode}',
+                  textDirection: TextDirection.ltr,
+                  style: const TextStyle(fontWeight: FontWeight.w800),
                 ),
-                columns: [
-                  const AppTableColumn('الشركة', 130),
-                  const AppTableColumn('الدور', 92),
-                  const AppTableColumn('الحالة', 88),
-                  if (widget.canManage && options != null)
-                    const AppTableColumn('', 48),
-                ],
-                cells: (row) => [
-                  AppTableTitle(
-                    title: row.companyName,
-                    subtitle: row.departmentName,
-                  ),
-                  Text(row.roleName, maxLines: 2),
-                  _ActiveTag(row.active),
-                  if (widget.canManage && options != null)
-                    options.membershipCompanyIds.contains(row.companyId)
-                        ? AppEditButton(
-                            tooltip: 'تعديل عضوية ${row.companyName}',
-                            onPressed: () => _membership(profile, row),
-                          )
-                        : const SizedBox.shrink(),
-                ],
-              ),
-            ],
-            _Tab.custodies => [
-              AppDataTable<UserCustody>(
-                rows: profile.custodies,
-                empty: const AppEmptyState(
-                  icon: LucideIcons.wallet,
-                  title: 'لا توجد عهد لهذا المستخدم',
+                Text(
+                  row.lastSettledAt == null
+                      ? 'لم تُصفَّ بعد'
+                      : _date(row.lastSettledAt!),
                 ),
-                columns: const [
-                  AppTableColumn('الشركة', 110),
-                  AppTableColumn('الرصيد', 100, numeric: true),
-                  AppTableColumn('آخر تصفية', 86),
-                  AppTableColumn('الحالة', 88),
-                ],
-                cells: (row) => [
-                  Text(row.companyName, maxLines: 2),
-                  Text(
-                    '${(ExactDecimal.tryParse(row.balance) ?? ExactDecimal.zero).money()} ${row.currencyCode}',
-                    textDirection: TextDirection.ltr,
-                    style: const TextStyle(fontWeight: FontWeight.w800),
-                  ),
-                  Text(
-                    row.lastSettledAt == null
-                        ? 'لم تُصفَّ بعد'
-                        : _date(row.lastSettledAt!),
-                  ),
-                  _ActiveTag(row.active),
-                ],
-              ),
-            ],
-            _Tab.costCenters => [
-              if (canEdit) ...[
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: AppAddButton(
-                    label: 'إدارة مراكز التكلفة',
-                    icon: LucideIcons.listChecks,
-                    onPressed: () => _costCenters(user),
-                  ),
-                ),
-                const SizedBox(height: 10),
+                _ActiveTag(row.active),
               ],
-              AppDataTable<UserCostCenter>(
-                rows: profile.costCenters,
-                empty: const AppEmptyState(
-                  icon: LucideIcons.folderKanban,
-                  title: 'لا توجد مراكز تكلفة معيّنة',
-                ),
-                columns: const [
-                  AppTableColumn('المركز', 180),
-                  AppTableColumn('النوع', 80),
-                  AppTableColumn('الحالة', 88),
-                ],
-                cells: (center) => [
-                  AppTableTitle(title: center.name, subtitle: center.code),
-                  Text(center.type == 'OFFICE' ? 'مكتب' : 'مشروع'),
-                  _ActiveTag(center.active),
-                ],
+            ),
+          ],
+          _Tab.costCenters => [
+            AppTableHeader(
+              title: 'مراكز التكلفة',
+              count: profile.costCenters.length,
+              addLabel: 'إدارة المراكز',
+              addIcon: LucideIcons.listChecks,
+              onAdd: canEdit ? () => _costCenters(user) : null,
+            ),
+            AppDataTable<UserCostCenter>(
+              rows: profile.costCenters,
+              empty: const AppEmptyState(
+                icon: LucideIcons.folderKanban,
+                title: 'لا توجد مراكز تكلفة معيّنة',
               ),
-            ],
-          },
-        ],
-      ),
+              columns: const [
+                AppTableColumn('المركز', 180),
+                AppTableColumn('النوع', 80),
+                AppTableColumn('الحالة', 88),
+              ],
+              cells: (center) => [
+                AppTableTitle(title: center.name, subtitle: center.code),
+                Text(center.type == 'OFFICE' ? 'مكتب' : 'مشروع'),
+                _ActiveTag(center.active),
+              ],
+            ),
+          ],
+        },
+      ],
     );
   }
 }

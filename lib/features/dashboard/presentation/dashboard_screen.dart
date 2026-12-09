@@ -4,12 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/format/app_value.dart';
 import '../../../core/widgets/app_freshness.dart';
-import '../../../core/widgets/app_refresh_page.dart';
+import '../../../core/widgets/app_hero.dart';
+import '../../../core/widgets/app_screen.dart';
+import '../../../core/widgets/app_stat_card.dart';
 import '../../../core/widgets/app_skeleton.dart';
 import '../../../core/widgets/app_table.dart';
 import '../../custody/domain/custody_models.dart' show money;
-import '../../custody/presentation/custody_widgets.dart';
 import '../data/dashboard_repository.dart';
 import '../domain/dashboard_models.dart';
 
@@ -73,7 +75,7 @@ class DashboardScreen extends StatefulWidget {
 class _DashboardScreenState extends State<DashboardScreen> {
   FollowUpBoard? _board;
   DateTime? _cachedAt;
-  String? _error;
+  Object? _error;
 
   @override
   void initState() {
@@ -102,7 +104,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         });
       }
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) setState(() => _error = error);
     }
   }
 
@@ -110,26 +112,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Widget build(BuildContext context) {
     final board = _board;
     final open = widget.onOpen;
-    return AppRefreshPage(
+    return AppScreen(
+      title: 'لوحة المتابعة',
       onRefresh: _load,
-      children: [
-        const PageHeader(title: 'لوحة المتابعة'),
-        if (_cachedAt != null) ...[
-          const SizedBox(height: AppSpace.sm),
-          AppFreshnessNotice(savedAt: _cachedAt!),
-        ],
-        const SizedBox(height: AppSpace.md),
-        if (_error != null)
-          MessagePanel(message: _error!, onRetry: _load)
-        else if (board == null)
-          const AppSkeletonList(rows: 2, showHero: true)
+      error: _error,
+      onRetry: _load,
+      notice: _cachedAt == null
+          ? null
+          : AppFreshnessNotice(savedAt: _cachedAt!),
+      hero: board == null
+          ? (_error == null ? const AppHeroPlaceholder() : null)
+          : board.liquidity == null
+          ? null
+          : _liquidityHero(board.liquidity!, board.today, open),
+      body: [
+        if (board == null)
+          const AppSkeletonList(rows: 2)
         else ...[
-          if (board.liquidity != null)
-            _LiquidityHero(
-              liquidity: board.liquidity!,
-              today: board.today,
-              onOpen: open,
-            ),
           _Inbox(items: board.inbox, onOpen: open),
           if (board.alerts.isNotEmpty)
             _Alerts(alerts: board.alerts, onOpen: open),
@@ -152,6 +151,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 }
 
+/// Board money is rounded for reading: no ".00".
+AppValue _boardMoney(String amount, {String currency = ''}) =>
+    AppValue.money(amount, currency: currency, dropZeroDecimals: true);
+
 // ---------------------------------------------------------------- shared pieces
 
 class _SectionHead extends StatelessWidget {
@@ -162,36 +165,8 @@ class _SectionHead extends StatelessWidget {
   final VoidCallback? onLink;
 
   @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 22, 4, 10),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              title,
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w800,
-                color: tokens.ink,
-              ),
-            ),
-          ),
-          if (meta != null)
-            Text(
-              meta!,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: tokens.muted,
-              ),
-            ),
-          if (link != null) _LinkButton(label: link!, onTap: onLink),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      AppSectionHeader(title, meta: meta, actionLabel: link, onAction: onLink);
 }
 
 /// «label ‹»: a small pill link in the page's own font, with the arrow pointing on.
@@ -248,7 +223,15 @@ BoxDecoration _cardDecoration(BuildContext context, {Color? color}) =>
       ],
     );
 
-enum _Tone { danger, warning, info, brand }
+enum _Tone {
+  danger(AppTone.danger),
+  warning(AppTone.warning),
+  info(AppTone.info),
+  brand(AppTone.brand);
+
+  const _Tone(this.app);
+  final AppTone app;
+}
 
 (Color, Color) _toneColors(BuildContext context, _Tone tone) => switch (tone) {
   _Tone.danger => (AppTokens.danger, AppTokens.dangerTint),
@@ -278,11 +261,10 @@ class _Tile extends StatelessWidget {
 }
 
 class _Number extends StatelessWidget {
-  const _Number(this.text, {this.size = 14, this.color, this.weight});
+  const _Number(this.text, {this.size = 14, this.color});
   final String text;
   final double size;
   final Color? color;
-  final FontWeight? weight;
 
   @override
   Widget build(BuildContext context) => Text(
@@ -290,7 +272,7 @@ class _Number extends StatelessWidget {
     textDirection: TextDirection.ltr,
     style: TextStyle(
       fontSize: size,
-      fontWeight: weight ?? FontWeight.w800,
+      fontWeight: FontWeight.w800,
       color: color ?? context.tokens.brandStrong,
       height: 1.2,
       fontFeatures: const [FontFeature.tabularFigures()],
@@ -298,262 +280,55 @@ class _Number extends StatelessWidget {
   );
 }
 
-/// Lays children two per row; a lone last child takes the whole row.
-class _TwoColumns extends StatelessWidget {
-  const _TwoColumns({required this.children});
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    final rows = <Widget>[];
-    for (var i = 0; i < children.length; i += 2) {
-      final pair = children.skip(i).take(2).toList();
-      rows.add(
-        Padding(
-          padding: EdgeInsets.only(top: i == 0 ? 0 : AppSpace.xs),
-          child: IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(child: pair[0]),
-                if (pair.length > 1) ...[
-                  const SizedBox(width: AppSpace.xs),
-                  Expanded(child: pair[1]),
-                ],
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-    return Column(children: rows);
-  }
-}
-
 // ---------------------------------------------------------------- liquidity
 
-class _LiquidityHero extends StatefulWidget {
-  const _LiquidityHero({
-    required this.liquidity,
-    required this.today,
-    required this.onOpen,
-  });
-  final Liquidity liquidity;
-  final String today;
-  final ValueChanged<String> onOpen;
-
-  @override
-  State<_LiquidityHero> createState() => _LiquidityHeroState();
-}
-
-class _LiquidityHeroState extends State<_LiquidityHero> {
-  bool _hidden = false;
-
-  String _mask(String value) => _hidden ? '••••••' : value;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    final l = widget.liquidity;
-    const soft = Color(0xB8FFFFFF);
-    final totals = l.treasuryTotals;
-    final day = int.tryParse(
-      widget.today.length >= 10 ? widget.today.substring(8, 10) : '',
-    );
-    final month = int.tryParse(
-      widget.today.length >= 7 ? widget.today.substring(5, 7) : '',
-    );
-    final tiles = <Widget>[
+/// The liquidity summary on the shared hero: the treasuries' total in each
+/// currency, then custody held and this month's custody spending.
+Widget _liquidityHero(Liquidity l, String today, ValueChanged<String> onOpen) {
+  final totals = l.treasuryTotals;
+  final day = int.tryParse(today.length >= 10 ? today.substring(8, 10) : '');
+  final month = int.tryParse(today.length >= 7 ? today.substring(5, 7) : '');
+  final shown = totals == null
+      ? null
+      : (totals.isEmpty
+            ? const [CurrencyAmount(code: '', arabicCode: '', amount: '0')]
+            : totals);
+  String first(List<CurrencyAmount> rows) =>
+      rows.isEmpty ? '0' : rows.first.amount;
+  return AppHero(
+    key: const ValueKey('liquidity-hero'),
+    label: totals != null ? 'السيولة المتاحة في الخزائن' : 'السيولة',
+    value: shown == null
+        ? null
+        : _boardMoney(shown.first.amount, currency: shown.first.arabicCode),
+    extraValues: [
+      for (final total in shown?.skip(1) ?? const <CurrencyAmount>[])
+        _boardMoney(total.amount, currency: total.arabicCode),
+    ],
+    onValueTap: totals == null ? null : () => onOpen(BoardTargets.treasuries),
+    concealable: true,
+    metrics: [
       if (l.custody != null)
-        _HeroTile(
-          label: 'العهد لدى الموظفين',
+        AppMetric(
+          'العهد لدى الموظفين',
+          _boardMoney(first(l.custody!.balances)),
           icon: LucideIcons.wallet,
-          value: _mask(_firstAmount(l.custody!.balances)),
+          tone: AppTone.success,
           note: '${l.custody!.holders} عهدة نشطة',
-          onTap: () => widget.onOpen(BoardTargets.aggregateCustody),
+          onTap: () => onOpen(BoardTargets.aggregateCustody),
         ),
       if (l.monthCustodyExpenses != null)
-        _HeroTile(
-          label: 'مصروفات العهد',
+        AppMetric(
+          'مصروفات العهد',
+          _boardMoney(first(l.monthCustodyExpenses!)),
           icon: LucideIcons.receipt,
-          value: _mask(_firstAmount(l.monthCustodyExpenses!)),
+          tone: AppTone.success,
           note: month == null || day == null
               ? null
               : '${_months[month - 1]} حتى يوم $day',
-          onTap: () => widget.onOpen(BoardTargets.aggregateCustody),
+          onTap: () => onOpen(BoardTargets.aggregateCustody),
         ),
-    ];
-    return Container(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(24),
-        gradient: LinearGradient(
-          begin: AlignmentDirectional.topStart,
-          end: AlignmentDirectional.bottomEnd,
-          colors: [tokens.brand, tokens.brandStrong, tokens.brandDeep],
-          stops: const [0, .55, 1],
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: tokens.brandStrong.withValues(alpha: .35),
-            blurRadius: 30,
-            offset: const Offset(0, 14),
-            spreadRadius: -16,
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  totals != null ? 'السيولة المتاحة في الخزائن' : 'السيولة',
-                  style: const TextStyle(
-                    color: soft,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              IconButton(
-                tooltip: _hidden ? 'إظهار المبالغ' : 'إخفاء المبالغ',
-                onPressed: () => setState(() => _hidden = !_hidden),
-                style: IconButton.styleFrom(
-                  backgroundColor: Colors.white.withValues(alpha: .08),
-                  foregroundColor: Colors.white,
-                  minimumSize: const Size(36, 36),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(11),
-                  ),
-                ),
-                icon: Icon(
-                  _hidden ? LucideIcons.eyeOff : LucideIcons.eye,
-                  size: 18,
-                ),
-              ),
-            ],
-          ),
-          if (totals != null) ...[
-            InkWell(
-              onTap: () => widget.onOpen(BoardTargets.treasuries),
-              borderRadius: BorderRadius.circular(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (final (i, total)
-                      in (totals.isEmpty
-                              ? const [
-                                  CurrencyAmount(
-                                    code: '',
-                                    arabicCode: '',
-                                    amount: '0',
-                                  ),
-                                ]
-                              : totals)
-                          .indexed)
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.baseline,
-                      textBaseline: TextBaseline.alphabetic,
-                      children: [
-                        _Number(
-                          _mask(_whole(total.amount)),
-                          size: i == 0 ? 36 : 17,
-                          color: Colors.white,
-                          weight: i == 0 ? FontWeight.w800 : FontWeight.w700,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          total.arabicCode,
-                          style: const TextStyle(
-                            color: soft,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-          ],
-          if (tiles.isNotEmpty) _TwoColumns(children: tiles),
-        ],
-      ),
-    );
-  }
-
-  static String _firstAmount(List<CurrencyAmount> rows) =>
-      _whole(rows.isEmpty ? '0' : rows.first.amount);
-}
-
-class _HeroTile extends StatelessWidget {
-  const _HeroTile({
-    required this.label,
-    required this.icon,
-    required this.value,
-    required this.onTap,
-    this.note,
-  });
-  final String label;
-  final IconData icon;
-  final String value;
-  final String? note;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Material(
-    color: Colors.white.withValues(alpha: .07),
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(14),
-      side: BorderSide(color: Colors.white.withValues(alpha: .09)),
-    ),
-    child: InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(icon, size: 13, color: const Color(0xFF8FE0B4)),
-                const SizedBox(width: 5),
-                Flexible(
-                  child: Text(
-                    label,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Color(0xB8FFFFFF),
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            _Number(
-              value,
-              size: 16,
-              color: Colors.white,
-              weight: FontWeight.w700,
-            ),
-            if (note != null)
-              Text(
-                note!,
-                style: const TextStyle(
-                  color: Color(0xFFF5C38A),
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-          ],
-        ),
-      ),
-    ),
+    ],
   );
 }
 
@@ -635,75 +410,24 @@ class _Inbox extends StatelessWidget {
           'الإجراءات المطلوبة',
           meta: total == 0 ? 'لا توجد إجراءات مطلوبة' : '$total بندًا',
         ),
-        _TwoColumns(
+        AppStatGrid(
+          stretchLast: true,
           children: [
             for (final item in shown)
-              _ActionCard(
-                item: item,
-                meta: _meta[item.kind]!,
+              AppStatCard(
+                label: _meta[item.kind]!.$1,
+                value: AppValue.count(item.count),
+                icon: _meta[item.kind]!.$2,
+                tone: _meta[item.kind]!.$3.app,
+                figureFirst: true,
+                caption: item.amount == null
+                    ? null
+                    : _boardMoney(item.amount!).display,
                 onTap: () => onOpen(_meta[item.kind]!.$4),
               ),
           ],
         ),
       ],
-    );
-  }
-}
-
-class _ActionCard extends StatelessWidget {
-  const _ActionCard({
-    required this.item,
-    required this.meta,
-    required this.onTap,
-  });
-  final InboxItem item;
-  final (String, IconData, _Tone, String) meta;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    return Material(
-      color: Colors.transparent,
-      child: Ink(
-        decoration: _cardDecoration(context),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(16),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Count and icon share the first row; the label sits under them.
-                Row(
-                  children: [
-                    Expanded(child: _Number('${item.count}', size: 22)),
-                    _Tile(icon: meta.$2, tone: meta.$3),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  meta.$1,
-                  style: TextStyle(
-                    fontSize: 12,
-                    height: 1.45,
-                    fontWeight: FontWeight.w700,
-                    color: tokens.ink,
-                  ),
-                ),
-                if (item.amount != null)
-                  _Number(
-                    _whole(item.amount!),
-                    size: 11,
-                    color: tokens.muted,
-                    weight: FontWeight.w600,
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
@@ -1052,57 +776,21 @@ class _PayablesCard extends StatelessWidget {
 
 // ---------------------------------------------------------------- mini figure cards
 
-class _Mini extends StatelessWidget {
-  const _Mini({
-    required this.icon,
-    required this.tone,
-    required this.value,
-    required this.label,
-    required this.onTap,
-  });
-  final IconData icon;
-  final _Tone tone;
-  final String value;
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Material(
-    color: Colors.transparent,
-    child: Ink(
-      decoration: _cardDecoration(context),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-          child: Row(
-            children: [
-              _Tile(icon: icon, tone: tone),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _Number(value, size: 17),
-                    Text(
-                      label,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: context.tokens.muted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
-}
+/// A small figure card on the board, on the shared [AppStatCard].
+Widget _mini({
+  required IconData icon,
+  required _Tone tone,
+  required AppValue value,
+  required String label,
+  required VoidCallback onTap,
+}) => AppStatCard(
+  label: label,
+  value: value,
+  icon: icon,
+  tone: tone.app,
+  figureFirst: true,
+  onTap: onTap,
+);
 
 class _PurchasingSection extends StatelessWidget {
   const _PurchasingSection({required this.purchasing, required this.onOpen});
@@ -1118,27 +806,28 @@ class _PurchasingSection extends StatelessWidget {
         link: 'أوامر الشراء',
         onLink: () => onOpen(BoardTargets.purchaseOrders),
       ),
-      _TwoColumns(
+      AppStatGrid(
+        stretchLast: true,
         children: [
-          _Mini(
+          _mini(
             icon: LucideIcons.packageCheck,
             tone: _Tone.info,
-            value: '${purchasing.openOrders}',
+            value: AppValue.count(purchasing.openOrders),
             label: 'بانتظار الاستلام',
             onTap: () => onOpen(BoardTargets.receipts),
           ),
-          _Mini(
+          _mini(
             icon: LucideIcons.shieldCheck,
             tone: _Tone.warning,
-            value: '${purchasing.ordersAwaitingApproval}',
+            value: AppValue.count(purchasing.ordersAwaitingApproval),
             label: 'بانتظار الاعتماد',
             onTap: () => onOpen(BoardTargets.purchaseOrders),
           ),
           if (purchasing.monthCashPurchases != null)
-            _Mini(
+            _mini(
               icon: LucideIcons.wallet,
               tone: _Tone.brand,
-              value: _whole(purchasing.monthCashPurchases!),
+              value: _boardMoney(purchasing.monthCashPurchases!),
               label: 'مشتريات نقدية هذا الشهر',
               onTap: () => onOpen(BoardTargets.cashPurchases),
             ),
@@ -1162,26 +851,27 @@ class _CrmSection extends StatelessWidget {
         link: 'كل العملاء',
         onLink: () => onOpen(BoardTargets.leads),
       ),
-      _TwoColumns(
+      AppStatGrid(
+        stretchLast: true,
         children: [
-          _Mini(
+          _mini(
             icon: LucideIcons.users,
             tone: _Tone.brand,
-            value: '${crm.newLeadsThisWeek}',
+            value: AppValue.count(crm.newLeadsThisWeek),
             label: 'جديد هذا الأسبوع',
             onTap: () => onOpen(BoardTargets.leads),
           ),
-          _Mini(
+          _mini(
             icon: LucideIcons.calendarDays,
             tone: _Tone.info,
-            value: '${crm.upcomingInspections}',
+            value: AppValue.count(crm.upcomingInspections),
             label: 'معاينة قادمة',
             onTap: () => onOpen(BoardTargets.inspections),
           ),
-          _Mini(
+          _mini(
             icon: LucideIcons.clock,
             tone: _Tone.danger,
-            value: '${crm.overdueFollowUps}',
+            value: AppValue.count(crm.overdueFollowUps),
             label: 'متابعة متأخرة',
             onTap: () => onOpen(BoardTargets.followUps),
           ),

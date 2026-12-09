@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/widgets/monetizer_loader.dart';
 import '../../../core/interaction/app_feedback.dart';
 import '../../../core/format/exact_decimal.dart';
 import '../../../core/media/invoice_picker.dart';
@@ -11,6 +12,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_date_picker.dart';
 import '../../../core/widgets/app_select.dart';
 import '../../../core/widgets/app_sheet.dart';
+import '../../../core/widgets/app_text_field.dart';
 import '../data/custody_repository.dart';
 import '../domain/custody_models.dart';
 import 'custody_widgets.dart';
@@ -151,18 +153,6 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
     }
   }
 
-  Future<void> _pickDate() async {
-    final parsed = DateTime.tryParse(_entryDate) ?? DateTime.now();
-    final chosen = await showAppDatePicker(
-      context: context,
-      initialDate: parsed,
-      firstDate: DateTime(2020),
-      lastDate: DateTime.tryParse(_options?.today ?? '') ?? DateTime.now(),
-    );
-    if (chosen == null || !mounted) return;
-    setState(() => _entryDate = _dateValue(chosen));
-  }
-
   Future<void> _addFromCamera() async {
     final images = await pickInvoiceImages(context, camera: true);
     if (mounted) await _addInvoices(images);
@@ -271,7 +261,6 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tokens;
     final options = _options;
     final owners = (_rosterOptions?.people ?? const <CustodyPerson>[])
         .where(
@@ -300,7 +289,7 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
       child: _loading
           ? const Padding(
               padding: EdgeInsets.all(40),
-              child: Center(child: CircularProgressIndicator()),
+              child: Center(child: MonetizerLoader()),
             )
           : Form(
               key: _formKey,
@@ -343,7 +332,7 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
                   if (_loadingOwner)
                     const Padding(
                       padding: EdgeInsets.all(AppSpace.lg),
-                      child: Center(child: CircularProgressIndicator()),
+                      child: Center(child: MonetizerLoader()),
                     ),
                   if (widget.onBehalf && !_loadingOwner && _ownerId == null)
                     const _HintCard(
@@ -355,36 +344,31 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
                         text: 'لا توجد عهدة للموظف داخل الشركة الحالية.',
                       ),
                     const _GroupTitle('البيان'),
-                    TextFormField(
+                    AppTextField(
+                      label: 'البيان',
+                      required: true,
+                      hint: 'مثال: شراء أسمنت للموقع',
+                      showCounter: false,
                       controller: _description,
                       enabled: !_busy,
-                      textAlign: TextAlign.right,
                       maxLength: 2000,
-                      decoration: const InputDecoration(
-                        labelText: 'البيان *',
-                        hintText: 'مثال: شراء أسمنت للموقع',
-                        counterText: '',
-                      ),
                       validator: (value) =>
                           value == null || value.trim().isEmpty
                           ? 'البيان مطلوب'
                           : null,
                     ),
                     const SizedBox(height: 12),
-                    InkWell(
-                      onTap: _busy ? null : _pickDate,
-                      borderRadius: BorderRadius.circular(AppRadius.md),
-                      child: InputDecorator(
-                        decoration: const InputDecoration(
-                          labelText: 'تاريخ المصروف *',
-                          suffixIcon: Icon(LucideIcons.calendarDays, size: 18),
-                        ),
-                        child: Text(
-                          _entryDate.isEmpty
-                              ? 'اختر التاريخ'
-                              : shortDate(_entryDate),
-                        ),
-                      ),
+                    // Never later than the server's today.
+                    AppDateField(
+                      label: 'تاريخ المصروف',
+                      required: true,
+                      value: _entryDate,
+                      enabled: !_busy,
+                      firstDate: DateTime(2020),
+                      lastDate:
+                          DateTime.tryParse(_options?.today ?? '') ??
+                          DateTime.now(),
+                      onChanged: (value) => setState(() => _entryDate = value),
                     ),
                     const _GroupTitle('التحميل على'),
                     if (options.costDetailsEnabled) ...[
@@ -496,20 +480,15 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
                         ),
                       ),
                     const SizedBox(height: 12),
-                    TextFormField(
+                    AppTextField(
+                      label: 'ملاحظات',
+                      hint: 'اختياري',
                       controller: _note,
                       enabled: !_busy,
-                      textAlign: TextAlign.right,
                       maxLength: 1000,
+                      showCounter: false,
                       maxLines: 3,
                       minLines: 2,
-                      decoration: InputDecoration(
-                        labelText: 'ملاحظات',
-                        hintText: 'اختياري',
-                        alignLabelWithHint: true,
-                        counterText: '',
-                        fillColor: tokens.sunken,
-                      ),
                     ),
                   ],
                 ],
@@ -768,8 +747,3 @@ class _HintCard extends StatelessWidget {
     child: Text(text, style: const TextStyle(fontSize: 13)),
   );
 }
-
-String _dateValue(DateTime value) =>
-    '${value.year.toString().padLeft(4, '0')}-'
-    '${value.month.toString().padLeft(2, '0')}-'
-    '${value.day.toString().padLeft(2, '0')}';

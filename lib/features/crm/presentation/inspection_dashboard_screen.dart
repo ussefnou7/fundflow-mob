@@ -8,7 +8,11 @@ import '../../../core/navigation/app_page_route.dart';
 import '../../../core/time/server_clock.dart';
 import '../../../core/widgets/app_sheet.dart';
 import '../../custody/domain/custody_models.dart' show money;
-import '../../custody/presentation/custody_widgets.dart';
+import '../../../core/format/app_value.dart';
+import '../../../core/theme/app_text.dart';
+import '../../../core/widgets/app_screen.dart';
+import '../../../core/widgets/app_skeleton.dart';
+import '../../../core/widgets/app_stat_card.dart';
 import '../data/crm_repository.dart';
 import '../domain/crm_models.dart';
 import 'inspection_detail_screen.dart';
@@ -33,7 +37,7 @@ class InspectionDashboardScreen extends StatefulWidget {
 class _InspectionDashboardScreenState extends State<InspectionDashboardScreen> {
   CrmDashboardPeriod _period = CrmDashboardPeriod.today;
   CrmInspectionDashboard? _dashboard;
-  String? _error;
+  Object? _error;
   bool _loading = true;
 
   @override
@@ -51,7 +55,7 @@ class _InspectionDashboardScreenState extends State<InspectionDashboardScreen> {
       final dashboard = await widget.repository.inspectionDashboard(_period);
       if (mounted) setState(() => _dashboard = dashboard);
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) setState(() => _error = error);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -73,53 +77,42 @@ class _InspectionDashboardScreenState extends State<InspectionDashboardScreen> {
   @override
   Widget build(BuildContext context) {
     final dashboard = _dashboard;
-    return RefreshIndicator(
+    return AppScreen(
+      title: 'متابعة المعاينات',
+      subtitle: 'نظرة سريعة على المواعيد والتنفيذ والتحصيل',
       onRefresh: _load,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
-        children: [
-          const PageHeader(
-            title: 'متابعة المعاينات',
-            subtitle: 'نظرة سريعة على المواعيد والتنفيذ والتحصيل',
-          ),
-          const SizedBox(height: AppSpace.sm),
-          AppSegmented<CrmDashboardPeriod>(
-            value: _period,
-            options: const [
-              (CrmDashboardPeriod.today, 'اليوم', null),
-              (CrmDashboardPeriod.week, 'الأسبوع', null),
-              (CrmDashboardPeriod.month, 'الشهر', null),
-            ],
-            onChanged: _loading
-                ? null
-                : (period) {
-                    if (period == _period) return;
-                    setState(() => _period = period);
-                    _load();
-                  },
-          ),
-          const SizedBox(height: AppSpace.md),
-          if (_error != null)
-            MessagePanel(message: _error!, onRetry: _load)
-          else if (dashboard == null)
-            const Padding(
-              padding: EdgeInsets.all(AppSpace.xl),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else ...[
-            AnimatedOpacity(
-              opacity: _loading ? .55 : 1,
-              duration: AppMotion.feedback,
-              child: _DashboardBody(
-                dashboard: dashboard,
-                onOpenAll: widget.onOpenAll,
-                onOpenInspection: _openInspection,
-              ),
-            ),
-          ],
+      error: _error,
+      onRetry: _load,
+      tabs: AppSegmented<CrmDashboardPeriod>(
+        value: _period,
+        options: const [
+          (CrmDashboardPeriod.today, 'اليوم', null),
+          (CrmDashboardPeriod.week, 'الأسبوع', null),
+          (CrmDashboardPeriod.month, 'الشهر', null),
         ],
+        onChanged: _loading
+            ? null
+            : (period) {
+                if (period == _period) return;
+                setState(() => _period = period);
+                _load();
+              },
       ),
+      body: [
+        if (dashboard == null)
+          const AppSkeletonList(rows: 3)
+        else
+          AnimatedOpacity(
+            opacity: _loading ? .55 : 1,
+            duration: AppMotion.feedback,
+            child: _DashboardBody(
+              dashboard: dashboard,
+              onOpenAll: widget.onOpenAll,
+              onOpenInspection: _openInspection,
+            ),
+          ),
+        const SizedBox(height: 24),
+      ],
     );
   }
 }
@@ -162,130 +155,36 @@ class _KpiGrid extends StatelessWidget {
   final CrmDashboardKpis kpis;
 
   @override
-  Widget build(BuildContext context) => GridView.count(
-    shrinkWrap: true,
-    physics: const NeverScrollableScrollPhysics(),
-    crossAxisCount: 2,
-    mainAxisSpacing: 10,
-    crossAxisSpacing: 10,
-    childAspectRatio: 1.68,
+  Widget build(BuildContext context) => AppStatGrid(
     children: [
-      _KpiCard(
+      AppStatCard(
         label: 'معاينات الفترة',
-        value: '${kpis.total}',
+        value: AppValue.count(kpis.total),
         icon: LucideIcons.calendarDays,
-        color: context.tokens.brand,
-        tint: context.tokens.wash,
+        figureFirst: true,
       ),
-      _KpiCard(
+      AppStatCard(
         label: 'تم التنفيذ',
-        value: '${kpis.done}',
+        value: AppValue.count(kpis.done),
         icon: LucideIcons.circleCheck,
-        color: AppTokens.success,
-        tint: AppTokens.successTint,
+        tone: AppTone.success,
+        figureFirst: true,
       ),
-      _KpiCard(
+      AppStatCard(
         label: 'تحتاج متابعة',
-        value: '${kpis.overdue}',
+        value: AppValue.count(kpis.overdue),
         icon: LucideIcons.clockAlert,
-        color: AppTokens.warning,
-        tint: AppTokens.warningTint,
+        tone: AppTone.warning,
+        figureFirst: true,
       ),
-      _KpiCard(
+      AppStatCard(
         label: 'تحصيل الفترة',
-        value: _amount(kpis.collected),
+        value: AppValue.money(kpis.collected, dropZeroDecimals: true),
         icon: LucideIcons.badgeDollarSign,
-        color: AppTokens.info,
-        tint: AppTokens.infoTint,
-        suffix: 'ج.م',
+        tone: AppTone.info,
+        figureFirst: true,
       ),
     ],
-  );
-}
-
-class _KpiCard extends StatelessWidget {
-  const _KpiCard({
-    required this.label,
-    required this.value,
-    required this.icon,
-    required this.color,
-    required this.tint,
-    this.suffix,
-  });
-  final String label, value;
-  final String? suffix;
-  final IconData icon;
-  final Color color, tint;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(13),
-    decoration: _card(context, color: tint),
-    child: Row(
-      children: [
-        Container(
-          width: 38,
-          height: 38,
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: .82),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Icon(icon, size: 19, color: color),
-        ),
-        const SizedBox(width: 11),
-        Expanded(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: context.tokens.muted,
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Flexible(
-                    child: Text(
-                      value,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textDirection: TextDirection.ltr,
-                      style: TextStyle(
-                        color: context.tokens.ink,
-                        fontSize: 21,
-                        fontWeight: FontWeight.w900,
-                        height: 1.35,
-                      ),
-                    ),
-                  ),
-                  if (suffix != null) ...[
-                    const SizedBox(width: 3),
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
-                      child: Text(
-                        suffix!,
-                        style: TextStyle(
-                          color: context.tokens.muted,
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ],
-          ),
-        ),
-      ],
-    ),
   );
 }
 
@@ -377,7 +276,7 @@ class _ScheduleRow extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '${row.area ?? 'بدون منطقة'}  ·  ${row.engineer}',
+                      '${row.area ?? 'بدون عنوان'}  ·  ${row.engineer}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(

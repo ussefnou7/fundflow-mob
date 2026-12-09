@@ -63,6 +63,7 @@ class _MeetingsSectionState extends State<MeetingsSection> {
         AppTableColumn('النوع', 90),
         AppTableColumn('المكان/الرابط', 170),
         AppTableColumn('الحالة', 110),
+        AppTableColumn('الحاضرون', 195),
       ],
       cells: (item) => [
         Text(
@@ -75,6 +76,12 @@ class _MeetingsSectionState extends State<MeetingsSection> {
         AppTag(
           meetingStatusLabels[item.status] ?? item.status,
           tone: meetingTone(item.status),
+        ),
+        Text(
+          item.attendees
+              .where((attendee) => attendee.user?.id != item.organizer.id)
+              .map((attendee) => attendee.label)
+              .join('، '),
         ),
       ],
     );

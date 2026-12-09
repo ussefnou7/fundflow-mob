@@ -6,6 +6,8 @@ import '../../crm/data/crm_repository.dart';
 import '../../extracts/data/extract_repository.dart';
 import '../../notifications/data/notification_repository.dart';
 import '../../meetings/data/meetings_repository.dart';
+import '../../tasks/data/tasks_repository.dart';
+import '../../plans/data/plan_repository.dart';
 import '../../settings/data/settings_repository.dart';
 import '../../scm/data/scm_repository.dart';
 import '../../treasury/data/treasury_repository.dart';
@@ -26,6 +28,8 @@ class WorkspaceController extends ChangeNotifier {
     this.scm,
     this.crm,
     this.meetings,
+    this.tasks,
+    this.plans,
     this.workflow,
     this.users,
     this.dashboard,
@@ -41,6 +45,8 @@ class WorkspaceController extends ChangeNotifier {
     this.scm,
     this.crm,
     this.meetings,
+    this.tasks,
+    this.plans,
     this.workflow,
     this.users,
     this.dashboard,
@@ -55,6 +61,8 @@ class WorkspaceController extends ChangeNotifier {
   final ScmRepository? scm;
   final CrmRepository? crm;
   final MeetingsRepository? meetings;
+  final TasksRepository? tasks;
+  final PlanRepository? plans;
   final WorkflowRepository? workflow;
   final UsersRepository? users;
   final DashboardRepository? dashboard;
@@ -65,7 +73,6 @@ class WorkspaceController extends ChangeNotifier {
   bool loading = false;
   bool switchingCompany = false;
   String? error;
-  Uint8List? tenantLogo;
 
   Future<void> initialize() async {
     final generation = ++_generation;
@@ -74,12 +81,8 @@ class WorkspaceController extends ChangeNotifier {
     notifyListeners();
     try {
       final loaded = await repository!.load();
-      final logo = loaded.hasTenantLogo
-          ? await repository!.loadTenantLogo()
-          : null;
       if (generation != _generation) return;
       context = loaded;
-      tenantLogo = logo;
       workflowApprovals = await _workflowApprovals();
     } catch (exception) {
       if (generation != _generation) return;
@@ -142,7 +145,6 @@ class WorkspaceController extends ChangeNotifier {
     workflowApprovals = const WorkflowInboxCount();
     loading = false;
     context = null;
-    tenantLogo = null;
     error = null;
     switchingCompany = false;
     notifyListeners();

@@ -13,11 +13,15 @@ class AppRefreshPage extends StatelessWidget {
     required this.onRefresh,
     required this.children,
     this.padding = const EdgeInsets.all(AppSpace.md),
+    this.buildAll = false,
   });
 
   final RefreshCallback onRefresh;
   final List<Widget> children;
   final EdgeInsetsGeometry padding;
+
+  /// Builds every child up front, so a deep child can be scrolled to.
+  final bool buildAll;
 
   @override
   Widget build(BuildContext context) {
@@ -27,6 +31,7 @@ class AppRefreshPage extends StatelessWidget {
       onRefresh: () => AppFeedback.refresh(onRefresh),
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
+        cacheExtent: buildAll ? 100000 : null,
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: resolvedPadding.copyWith(
           bottom: resolvedPadding.bottom + keyboardInset,

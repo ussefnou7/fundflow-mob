@@ -23,3 +23,102 @@ build. The code is kept here, with the same paths it had, so it can come back.
    `workspace_shell.dart` (HR pages, drawer group, push routing).
    Remove the `HR_` filter in `notification_models.dart` and add the HR
    titles back.
+
+## Site watch (مراقبة مغادرة الموقع)
+
+The manager hears when an employee leaves the site they punched in at, turns
+location off, or their phone goes silent, from the punch-in to the punch-out.
+Nothing is tracked: the phone sends only its distance from the site. Design:
+the Claude Docs page «تصميم تنبيه مغادرة موقع البصمة».
+
+Server side (FundFlow, V27): `/api/hr/site-watch/*`, company switch in HR
+settings («مراقبة مغادرة الموقع»), off by default.
+
+Code kept here:
+
+- Dart: `lib/features/hr/application/site_watch.dart` (native interface +
+  `SiteWatchCoordinator`), `presentation/site_watch_card.dart` (status card +
+  the stores' disclosure), wired in `attendance_punch_screen.dart` through the
+  optional `siteWatch:` argument. `HrToday.siteWatch` and
+  `HrRepository.siteWatchToken` carry the server's side.
+- Native: `native/android/kotlin/com/monetizer/app/sitewatch/*.kt`,
+  `native/ios/SiteWatch.swift`.
+
+The native side runs with the app closed and reports with the watch's own
+token (`X-Site-Watch-Token`), since the app's session lives only in memory.
+
+### Bringing the site watch back (after HR itself, above)
+
+1. Dart: pass the coordinator to the punch screen where it is built:
+   ```dart
+   AttendancePunchScreen(
+     repository: hr,
+     sensors: punchSensors,
+     siteWatch: SiteWatchCoordinator(
+       native: const MethodChannelSiteWatch(),
+       issueToken: hr.siteWatchToken,
+       baseUrl: AppConfig.apiBaseUrl.replaceFirst(RegExp(r'/+$'), ''),
+     ),
+   )
+   ```
+2. Android:
+   - Copy `native/android/kotlin/com/monetizer/app/sitewatch/` to
+     `android/app/src/main/kotlin/com/monetizer/app/sitewatch/`.
+   - `android/app/build.gradle.kts` dependencies:
+     `implementation("com.google.android.gms:play-services-location:21.3.0")`
+     and `implementation("androidx.core:core-ktx:1.13.1")`.
+   - `MainActivity.kt`:
+     ```kotlin
+     private var siteWatch: SiteWatchPlugin? = null
+
+     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+         super.configureFlutterEngine(flutterEngine)
+         siteWatch = SiteWatchPlugin(this, flutterEngine.dartExecutor.binaryMessenger)
+     }
+
+     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
+         super.onRequestPermissionsResult(code, permissions, results)
+         siteWatch?.let { it.onPermissionResult(code) || it.onBackgroundResult(code) }
+     }
+     ```
+   - `AndroidManifest.xml`, besides HR's own location permissions:
+     ```xml
+     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION"/>
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
+     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+
+     <service android:name=".sitewatch.SiteWatchService"
+         android:exported="false"
+         android:foregroundServiceType="location"/>
+     <receiver android:name=".sitewatch.SiteWatchGeofenceReceiver" android:exported="false"/>
+     <receiver android:name=".sitewatch.SiteWatchBootReceiver" android:exported="false">
+         <intent-filter>
+             <action android:name="android.intent.action.BOOT_COMPLETED"/>
+             <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+         </intent-filter>
+     </receiver>
+     ```
+   - Play Console: the Location permissions declaration (background location,
+     with a short video of the feature) and the foreground service type
+     declaration (location).
+3. iOS:
+   - Add `native/ios/SiteWatch.swift` to the Runner target in Xcode.
+   - `AppDelegate.swift`: in `didFinishLaunchingWithOptions` call
+     `SiteWatch.shared.resumeIfNeeded()` (iOS relaunches the app in the
+     background for a crossing), and in `didInitializeImplicitFlutterEngine`
+     `SiteWatch.shared.register(messenger: engineBridge.applicationRegistrar.messenger())`
+     (or the registrar of a plugin named `SiteWatch`).
+   - `Info.plist`: `UIBackgroundModes` gains `location`;
+     `NSLocationAlwaysAndWhenInUseUsageDescription` =
+     «نستخدم موقعك أثناء الدوام فقط لمعرفة إذا غادرت موقع العمل الذي بصمت منه. لا نحفظ مسارك.»;
+     `NSLocationWhenInUseUsageDescription` =
+     «نستخدم موقعك عند البصمة للتأكد أنك في موقع العمل.».
+   - App Review notes: what the watch does, a test account with a site and a
+     punch ready, and that it stops at the punch-out.
+4. Privacy: the web `/privacy` page gains the paragraph matching the
+   disclosure (when location is used, what is sent, who sees it, when it stops).
+5. Pushes: the server mutes `HR_` kinds (`fundflow.firebase.muted-kind-prefixes`);
+   lift it for `HR_SITE_` when HR ships.
+6. Test on real phones (see the design page's checklist), Xiaomi/Realme
+   included, before turning the switch on for a real company.

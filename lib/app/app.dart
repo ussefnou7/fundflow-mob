@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
+import '../core/widgets/monetizer_loader.dart';
 import '../core/theme/app_theme.dart';
 import '../features/auth/application/auth_controller.dart';
 import '../features/auth/presentation/login_screen.dart';
@@ -157,7 +158,7 @@ class _BootScreen extends StatelessWidget {
               ),
             ),
             SizedBox(height: 26),
-            CircularProgressIndicator(color: Colors.white),
+            MonetizerLoader(),
             SizedBox(height: 18),
             Text(
               'جارٍ تحميل Monetizer…',

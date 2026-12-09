@@ -1,18 +1,26 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../core/navigation/app_page_route.dart';
+import '../../../core/widgets/monetizer_loader.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_buttons.dart';
-import '../../../core/widgets/app_date_picker.dart';
 import '../../../core/widgets/app_select.dart';
 import '../../../core/widgets/app_sheet.dart';
 import '../../../core/widgets/app_table.dart';
+import '../../../core/widgets/app_screen.dart';
+import '../../../core/widgets/app_text_field.dart';
+import '../../../core/widgets/app_toast.dart';
+import '../../../core/interaction/app_feedback.dart';
+import '../../custody/domain/custody_models.dart' as custody show money;
 import '../../custody/presentation/custody_widgets.dart';
 import '../../meetings/data/meetings_repository.dart';
 import '../../meetings/presentation/meetings_section.dart';
 import '../data/crm_repository.dart';
 import '../domain/crm_models.dart';
+import 'crm_form_widgets.dart';
 import 'inspection_detail_screen.dart';
+import 'inspection_form_sheet.dart';
+import 'inspection_report.dart';
 
 class LeadFileScreen extends StatefulWidget {
   const LeadFileScreen({
@@ -74,27 +82,7 @@ class _LeadFileScreenState extends State<LeadFileScreen> {
     }
   }
 
-  Future<void> _edit(CrmLeadDetail lead) async {
-    if (await widget.onEdit?.call(lead) == true) await _load();
-  }
-
-  /// Every "new" in a sub-tab is a sheet; the tab reloads once it saves.
-  Future<void> _add(Widget Function(BuildContext) sheet, String done) async {
-    final saved = await showAppSheet<bool>(
-      context,
-      tall: true,
-      dismissible: false,
-      builder: sheet,
-    );
-    if (saved != true || !mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(done)));
-    if (_section == 2) {
-      setState(() => _meetingRevision++);
-    } else {
-      await _load();
-    }
-  }
-
+  /// An inspection opens in its own screen; the file reloads on return.
   Future<void> _openInspection(CrmInspection item) async {
     await Navigator.of(context).push(
       AppPageRoute(
@@ -109,64 +97,102 @@ class _LeadFileScreenState extends State<LeadFileScreen> {
     if (mounted) await _load();
   }
 
-  Widget? _sectionAction(CrmLeadDetail lead) {
-    final canLead = widget.permissions.contains('CRM_LEAD_MANAGE');
+  /// A sales manager works every lead; a salesperson only reaches the leads they own.
+  bool get _canWorkLead =>
+      widget.permissions.contains('CRM_LEAD_MANAGE') ||
+      widget.permissions.contains('CRM_LEAD_OWN');
+
+  Future<void> _edit(CrmLeadDetail lead) async {
+    if (await widget.onEdit?.call(lead) == true) await _load();
+  }
+
+  /// Every "new" in a sub-tab is a sheet; the tab reloads once it saves.
+  Future<void> _add(Widget Function(BuildContext) sheet, String done) async {
+    final saved = await showAppSheet<bool>(
+      context,
+      tall: true,
+      dismissible: false,
+      builder: sheet,
+    );
+    if (saved != true || !mounted) return;
+    showAppToast(context, done);
+    if (_section == 2) {
+      setState(() => _meetingRevision++);
+    } else {
+      await _load();
+    }
+  }
+
+  /// The current tab's header: its name, count and the one "add".
+  Widget _sectionHeader(CrmLeadDetail lead) {
+    final canLead = _canWorkLead;
     return switch (_section) {
-      0 when widget.permissions.contains('CRM_INSPECTION_MANAGE') =>
-        AppAddButton(
-          label: 'حجز معاينة',
-          onPressed: () => _add(
-            (_) => _InspectionSheet(repository: widget.repository, lead: lead),
-            'تم حجز المعاينة',
-          ),
-        ),
-      1 when canLead => AppAddButton(
-        label: 'حجز متابعة',
-        onPressed: () => _add(
-          (_) => _FollowUpSheet(repository: widget.repository, leadId: lead.id),
-          'تم تسجيل المتابعة',
-        ),
+      0 => AppTableHeader(
+        title: 'المعاينات',
+        count: _inspections?.items.length,
+        addLabel: 'حجز معاينة',
+        onAdd: widget.permissions.contains('CRM_INSPECTION_MANAGE')
+            ? () => _add(
+                (_) => InspectionFormSheet(
+                  repository: widget.repository,
+                  lead: lead,
+                  initialAddress: lead.address,
+                ),
+                'تم حجز المعاينة',
+              )
+            : null,
       ),
-      2 when canLead && widget.meetings != null => AppAddButton(
-        label: 'حجز اجتماع',
-        onPressed: () => _add(
-          (_) => _MeetingSheet(repository: widget.meetings!, lead: lead),
-          'تم حجز الاجتماع',
-        ),
+      1 => AppTableHeader(
+        title: 'المتابعات',
+        count: _followUps?.length,
+        addLabel: 'حجز متابعة',
+        onAdd: canLead
+            ? () => _add(
+                (_) => _FollowUpSheet(
+                  repository: widget.repository,
+                  leadId: lead.id,
+                  doneInspections: [
+                    for (final item
+                        in _inspections?.items ?? const <CrmInspection>[])
+                      if (item.status == 'DONE') item,
+                  ],
+                ),
+                'تم تسجيل المتابعة',
+              )
+            : null,
       ),
-      _ => null,
+      _ => AppTableHeader(
+        title: 'الاجتماعات',
+        addLabel: 'حجز اجتماع',
+        onAdd: canLead && widget.meetings != null
+            ? () => _add(
+                (_) => _MeetingSheet(repository: widget.meetings!, lead: lead),
+                'تم حجز الاجتماع',
+              )
+            : null,
+      ),
     };
   }
 
   Widget _sectionBody() {
     switch (_section) {
       case 0:
-        return AppDataTable<CrmInspection>(
-          rows: _inspections?.items ?? const [],
-          onTap: _openInspection,
-          empty: const AppEmptyState(
+        final items = _inspections?.items ?? const <CrmInspection>[];
+        if (items.isEmpty) {
+          return const AppEmptyState(
             icon: LucideIcons.mapPinned,
             title: 'لا توجد معاينات',
-          ),
-          columns: const [
-            AppTableColumn('الموعد', 130),
-            AppTableColumn('العنوان', 170),
-            AppTableColumn('المهندس', 130),
-            AppTableColumn('الحالة', 110),
-            AppTableColumn('المحصل', 100, numeric: true),
-          ],
-          cells: (item) => [
-            Text(
-              crmEnglishDateTime(item.scheduledAt),
-              textDirection: TextDirection.ltr,
-            ),
-            Text(item.address ?? '—', maxLines: 2),
-            Text(item.engineer.name),
-            AppTag(
-              crmInspectionStatusLabels[item.status] ?? item.status,
-              tone: _inspectionTone(item.status),
-            ),
-            Text(item.collectedAmount ?? '—'),
+          );
+        }
+        return Column(
+          children: [
+            for (final item in items) ...[
+              _LeadInspectionRow(
+                item: item,
+                onOpen: () => _openInspection(item),
+              ),
+              const SizedBox(height: 8),
+            ],
           ],
         );
       case 1:
@@ -179,8 +205,9 @@ class _LeadFileScreenState extends State<LeadFileScreen> {
           columns: const [
             AppTableColumn('التاريخ', 130),
             AppTableColumn('القناة', 110),
-            AppTableColumn('النتيجة', 110),
-            AppTableColumn('ملاحظة', 190),
+            AppTableColumn('النتيجة', 130),
+            AppTableColumn('بعد معاينة', 120),
+            AppTableColumn('ملاحظة', 220),
             AppTableColumn('المتابعة القادمة', 140),
             AppTableColumn('بواسطة', 120),
           ],
@@ -195,7 +222,13 @@ class _LeadFileScreenState extends State<LeadFileScreen> {
                   ? '—'
                   : crmFollowUpOutcomeLabels[item.outcome] ?? item.outcome!,
             ),
-            Text(item.note ?? '—', maxLines: 2),
+            Text(
+              item.inspectionAt == null
+                  ? '—'
+                  : crmEnglishDateTime(item.inspectionAt!),
+              textDirection: TextDirection.ltr,
+            ),
+            Text(item.note ?? '—', maxLines: 3),
             Text(
               item.nextFollowUpAt == null
                   ? '—'
@@ -225,20 +258,19 @@ class _LeadFileScreenState extends State<LeadFileScreen> {
   @override
   Widget build(BuildContext context) {
     final lead = _lead;
-    final action = lead == null ? null : _sectionAction(lead);
     final content = lead == null
         ? Center(
             child: _error == null
-                ? const CircularProgressIndicator()
+                ? const MonetizerLoader()
                 : MessagePanel(message: _error!, onRetry: _load),
           )
         : RefreshIndicator(
-            onRefresh: () async {
+            onRefresh: () => AppFeedback.refresh(() async {
               await _load();
               if (mounted && _section == 2) {
                 setState(() => _meetingRevision++);
               }
-            },
+            }),
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
               children: [
@@ -256,9 +288,7 @@ class _LeadFileScreenState extends State<LeadFileScreen> {
                 PageHeader(
                   title: lead.name,
                   subtitle: crmLeadStatusLabels[lead.status] ?? lead.status,
-                  action:
-                      widget.permissions.contains('CRM_LEAD_MANAGE') &&
-                          widget.onEdit != null
+                  action: _canWorkLead && widget.onEdit != null
                       ? AppEditButton(
                           tooltip: 'تعديل العميل',
                           onPressed: () => _edit(lead),
@@ -266,102 +296,12 @@ class _LeadFileScreenState extends State<LeadFileScreen> {
                       : null,
                 ),
                 const SizedBox(height: 12),
-                Card(
-                  color: Colors.white,
-                  margin: EdgeInsets.zero,
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        final half = (constraints.maxWidth - 8) / 2;
-                        return Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            _Field('الاسم', lead.name, width: half),
-                            _Field(
-                              'الموبايل',
-                              lead.mobile,
-                              width: half,
-                              ltr: true,
-                            ),
-                            _Field(
-                              'موبايل آخر',
-                              lead.altMobile ?? '—',
-                              width: half,
-                              ltr: true,
-                            ),
-                            _Field('المنطقة', lead.area ?? '—', width: half),
-                            _Field(
-                              'العنوان',
-                              lead.address ?? '—',
-                              width: constraints.maxWidth,
-                            ),
-                            _Field(
-                              'المصدر',
-                              lead.source?.name ?? '—',
-                              width: half,
-                            ),
-                            _Field(
-                              'المسؤول',
-                              lead.owner?.name ?? '—',
-                              width: half,
-                            ),
-                            _Field(
-                              'ملاحظات',
-                              lead.notes ?? '—',
-                              width: constraints.maxWidth,
-                            ),
-                          ],
-                        );
-                      },
-                    ),
-                  ),
+                _ClientDataSection(
+                  lead: lead,
+                  onShowSection: (section) =>
+                      setState(() => _section = section),
                 ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    _Metric(
-                      'المعاينات',
-                      lead.behaviour.inspections,
-                      LucideIcons.mapPinned,
-                      const Color(0xff287f8d),
-                    ),
-                    _Metric(
-                      'إلغاء من العميل',
-                      lead.behaviour.clientCancellations,
-                      LucideIcons.calendarX2,
-                      const Color(0xffb5473c),
-                    ),
-                    _Metric(
-                      'تأجيل من العميل',
-                      lead.behaviour.clientReschedules,
-                      LucideIcons.calendarClock,
-                      const Color(0xffb76a0b),
-                    ),
-                    _Metric(
-                      'إلغاء من الشركة',
-                      lead.behaviour.companyCancellations,
-                      LucideIcons.building2,
-                      const Color(0xffb5473c),
-                    ),
-                    _Metric(
-                      'لم يحضر',
-                      lead.behaviour.noShows,
-                      LucideIcons.userRoundX,
-                      const Color(0xffb76a0b),
-                    ),
-                    _Metric(
-                      'لم يرد',
-                      lead.behaviour.noAnswers,
-                      LucideIcons.phoneOff,
-                      const Color(0xff50645d),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 14),
                 LedgerTabs<int>(
                   value: _section,
                   tabs: [
@@ -372,21 +312,145 @@ class _LeadFileScreenState extends State<LeadFileScreen> {
                   onChanged: (value) => setState(() => _section = value),
                 ),
                 const SizedBox(height: 10),
-                if (action != null) ...[
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: action,
-                  ),
-                  const SizedBox(height: 10),
-                ],
+                _sectionHeader(lead),
                 _sectionBody(),
               ],
             ),
           );
     if (widget.embedded) return content;
-    return Scaffold(
-      appBar: AppBar(title: const Text('ملف العميل')),
-      body: content,
+    return AppDetailScaffold(title: 'ملف العميل', body: content);
+  }
+}
+
+/// One inspection of the client: a compact row that opens its own screen.
+class _LeadInspectionRow extends StatelessWidget {
+  const _LeadInspectionRow({required this.item, required this.onOpen});
+  final CrmInspection item;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final muted = TextStyle(
+      color: tokens.muted,
+      fontSize: 12.5,
+      fontWeight: FontWeight.w600,
+    );
+    Widget meta(IconData icon, Widget child) => Row(
+      children: [
+        Icon(icon, size: 14, color: tokens.muted),
+        const SizedBox(width: 5),
+        Expanded(child: child),
+      ],
+    );
+    final money = [
+      ('المتفق', item.agreedPrice),
+      ('المحصل', item.collectedAmount),
+      ('الصافي', item.net),
+    ];
+    return Material(
+      color: Theme.of(context).colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        side: BorderSide(color: tokens.line),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onOpen,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            item.inspectionType?.name ?? 'معاينة',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        AppTag(
+                          crmInspectionStatusLabels[item.status] ?? item.status,
+                          tone: _inspectionTone(item.status),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 5),
+                    meta(
+                      LucideIcons.calendarClock,
+                      Text.rich(
+                        TextSpan(
+                          children: [
+                            TextSpan(
+                              text: inspectionAppointment(item.scheduledAt),
+                            ),
+                            if (item.engineerNames.isNotEmpty)
+                              TextSpan(text: '  ·  ${item.engineerNames}'),
+                          ],
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: muted,
+                      ),
+                    ),
+                    if (item.address case final address?
+                        when address.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      meta(
+                        LucideIcons.mapPin,
+                        Text(
+                          address,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: muted,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        for (final (label, value) in money)
+                          Expanded(
+                            child: Text.rich(
+                              TextSpan(
+                                children: [
+                                  TextSpan(text: '$label  ', style: muted),
+                                  TextSpan(
+                                    text: value == null
+                                        ? '—'
+                                        : custody.money(value),
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 4),
+              Icon(LucideIcons.chevronLeft, size: 18, color: tokens.muted),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -398,62 +462,24 @@ AppTone _inspectionTone(String status) => switch (status) {
   _ => AppTone.neutral,
 };
 
-/// A CRM form in the app's sheet frame; pops true once saved.
-class _CrmFormSheet extends StatelessWidget {
-  const _CrmFormSheet({
-    required this.title,
-    required this.subtitle,
-    required this.primaryLabel,
-    required this.busy,
-    required this.onSave,
-    required this.children,
-    this.error,
-  });
-  final String title, subtitle, primaryLabel;
-  final bool busy;
-  final VoidCallback onSave;
-  final String? error;
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) => AppSheetScaffold(
-    title: title,
-    subtitle: subtitle,
-    closeEnabled: !busy,
-    footer: AppSheetActions(
-      primaryLabel: primaryLabel,
-      busy: busy,
-      onPrimary: onSave,
-      secondaryLabel: 'إلغاء',
-      onSecondary: () => Navigator.pop(context),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (error != null)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Text(
-              error!,
-              style: const TextStyle(color: AppTokens.danger),
-            ),
-          ),
-        ...children,
-      ],
-    ),
-  );
-}
-
 class _FollowUpSheet extends StatefulWidget {
-  const _FollowUpSheet({required this.repository, required this.leadId});
+  const _FollowUpSheet({
+    required this.repository,
+    required this.leadId,
+    required this.doneInspections,
+  });
   final CrmRepository repository;
   final String leadId;
+  final List<CrmInspection> doneInspections;
   @override
   State<_FollowUpSheet> createState() => _FollowUpSheetState();
 }
 
 class _FollowUpSheetState extends State<_FollowUpSheet> {
-  String _channel = 'CALL', _outcome = 'ANSWERED';
+  String _channel = 'CALL', _outcome = '';
+  late String _inspectionId = widget.doneInspections.isEmpty
+      ? ''
+      : widget.doneInspections.first.id;
   final _note = TextEditingController();
   DateTime? _date;
   TimeOfDay? _time;
@@ -476,9 +502,10 @@ class _FollowUpSheetState extends State<_FollowUpSheet> {
         channel: _channel,
         outcome: _outcome,
         note: _note.text,
+        inspectionId: _inspectionId,
         nextFollowUpAt: _date == null
             ? null
-            : crmOffsetIso(_combine(_date!, _time ?? TimeOfDay.now())),
+            : crmOffsetIso(crmDateAtTime(_date!, _time ?? TimeOfDay.now())),
       );
       if (mounted) Navigator.pop(context, true);
     } catch (error) {
@@ -489,7 +516,7 @@ class _FollowUpSheetState extends State<_FollowUpSheet> {
   }
 
   @override
-  Widget build(BuildContext context) => _CrmFormSheet(
+  Widget build(BuildContext context) => CrmFormSheet(
     title: 'حجز متابعة',
     subtitle: 'سجل التواصل وموعد المتابعة القادمة',
     primaryLabel: 'حفظ المتابعة',
@@ -508,169 +535,48 @@ class _FollowUpSheetState extends State<_FollowUpSheet> {
         onChanged: (value) => setState(() => _channel = value ?? 'CALL'),
       ),
       const SizedBox(height: 12),
+      if (widget.doneInspections.isNotEmpty) ...[
+        AppSelect<String>(
+          label: 'بعد معاينة',
+          value: _inspectionId,
+          options: [
+            const AppSelectOption(value: '', label: 'لا تخص معاينة (اختياري)'),
+            for (final item in widget.doneInspections)
+              AppSelectOption(
+                value: item.id,
+                label:
+                    '${item.inspectionType?.name ?? 'معاينة'} · ${crmEnglishDateTime(item.scheduledAt)}',
+              ),
+          ],
+          onChanged: (value) => setState(() => _inspectionId = value ?? ''),
+        ),
+        const SizedBox(height: 12),
+      ],
       AppSelect<String>(
         label: 'النتيجة',
         value: _outcome,
         options: [
+          const AppSelectOption(value: '', label: 'بدون نتيجة (اختياري)'),
           for (final entry in crmFollowUpOutcomeLabels.entries)
             AppSelectOption(value: entry.key, label: entry.value),
         ],
-        onChanged: (value) => setState(() => _outcome = value ?? 'ANSWERED'),
+        onChanged: (value) => setState(() => _outcome = value ?? ''),
       ),
       const SizedBox(height: 12),
-      _DateTimePickerFields(
+      CrmDateTimePickerFields(
         date: _date,
         time: _time,
-        dateLabel: 'المتابعة القادمة',
+        dateLabel: 'المتابعة القادمة (اختياري)',
         timeLabel: 'الوقت',
         onDate: (value) => setState(() => _date = value),
         onTime: (value) => setState(() => _time = value),
       ),
       const SizedBox(height: 12),
-      TextField(
+      AppTextField(
+        label: 'ملاحظة',
+        hint: 'اختياري — ما دار مع العميل وما الخطوة التالية',
         controller: _note,
-        maxLines: 3,
-        decoration: const InputDecoration(labelText: 'ملاحظة'),
-      ),
-    ],
-  );
-}
-
-class _InspectionSheet extends StatefulWidget {
-  const _InspectionSheet({required this.repository, required this.lead});
-  final CrmRepository repository;
-  final CrmLeadDetail lead;
-
-  @override
-  State<_InspectionSheet> createState() => _InspectionSheetState();
-}
-
-class _InspectionSheetState extends State<_InspectionSheet> {
-  final _price = TextEditingController();
-  late final _address = TextEditingController(text: widget.lead.address);
-  List<CrmRef> _engineers = const [];
-  List<CrmRef> _inspectionTypes = const [];
-  String _engineerId = '';
-  String _inspectionTypeId = '';
-  DateTime? _date;
-  TimeOfDay? _time;
-  bool _busy = false;
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadOptions();
-  }
-
-  Future<void> _loadOptions() async {
-    try {
-      final values = await Future.wait([
-        widget.repository.inspectionEngineers(),
-        widget.repository.inspectionTypes(),
-      ]);
-      if (mounted) {
-        setState(() {
-          _engineers = values[0];
-          _inspectionTypes = values[1];
-          if (_inspectionTypes.isNotEmpty) {
-            _inspectionTypeId = _inspectionTypes.first.id;
-          }
-        });
-      }
-    } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
-    }
-  }
-
-  @override
-  void dispose() {
-    _price.dispose();
-    _address.dispose();
-    super.dispose();
-  }
-
-  Future<void> _save() async {
-    final price = num.tryParse(_price.text.trim());
-    if (_date == null ||
-        _time == null ||
-        _engineerId.isEmpty ||
-        _inspectionTypeId.isEmpty ||
-        price == null) {
-      setState(
-        () => _error = 'أكمل نوع المعاينة والتاريخ والوقت والمهندس والسعر.',
-      );
-      return;
-    }
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await widget.repository.addInspection(
-        leadId: widget.lead.id,
-        inspectionTypeId: _inspectionTypeId,
-        scheduledAt: crmOffsetIso(_combine(_date!, _time!)),
-        engineerId: _engineerId,
-        agreedPrice: price,
-        address: _address.text,
-      );
-      if (mounted) Navigator.pop(context, true);
-    } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => _CrmFormSheet(
-    title: 'حجز معاينة',
-    subtitle: widget.lead.name,
-    primaryLabel: 'حجز المعاينة',
-    busy: _busy,
-    error: _error,
-    onSave: _save,
-    children: [
-      AppSelect<String>(
-        label: 'نوع المعاينة *',
-        value: _inspectionTypeId.isEmpty ? null : _inspectionTypeId,
-        options: [
-          for (final type in _inspectionTypes)
-            AppSelectOption(value: type.id, label: type.name),
-        ],
-        onChanged: (value) => setState(() => _inspectionTypeId = value ?? ''),
-      ),
-      const SizedBox(height: 12),
-      _DateTimePickerFields(
-        date: _date,
-        time: _time,
-        dateLabel: 'تاريخ المعاينة *',
-        timeLabel: 'الوقت *',
-        onDate: (value) => setState(() => _date = value),
-        onTime: (value) => setState(() => _time = value),
-      ),
-      const SizedBox(height: 12),
-      AppSelect<String>(
-        label: 'المهندس *',
-        value: _engineerId.isEmpty ? null : _engineerId,
-        options: [
-          for (final engineer in _engineers)
-            AppSelectOption(value: engineer.id, label: engineer.name),
-        ],
-        onChanged: (value) => setState(() => _engineerId = value ?? ''),
-      ),
-      const SizedBox(height: 12),
-      TextField(
-        controller: _price,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        textDirection: TextDirection.ltr,
-        decoration: const InputDecoration(labelText: 'السعر المتفق عليه *'),
-      ),
-      const SizedBox(height: 12),
-      TextField(
-        controller: _address,
-        decoration: const InputDecoration(labelText: 'العنوان'),
+        maxLines: 7,
       ),
     ],
   );
@@ -691,11 +597,31 @@ class _MeetingSheetState extends State<_MeetingSheet> {
   );
   late final _location = TextEditingController(text: widget.lead.address);
   final _link = TextEditingController();
+  List<CrmRef>? _invitees;
+  final _selected = <CrmRef>[];
+  bool _loadingInvitees = true;
   String _type = 'IN_PERSON';
   DateTime? _date;
   TimeOfDay? _time;
   bool _busy = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadInvitees();
+  }
+
+  Future<void> _loadInvitees() async {
+    try {
+      final users = await widget.repository.leadInvitees(widget.lead.id);
+      if (mounted) setState(() => _invitees = users);
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally {
+      if (mounted) setState(() => _loadingInvitees = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -706,6 +632,7 @@ class _MeetingSheetState extends State<_MeetingSheet> {
   }
 
   Future<void> _save() async {
+    if (_busy || _loadingInvitees || _invitees == null) return;
     if (_title.text.trim().isEmpty || _date == null || _time == null) {
       setState(() => _error = 'أكمل العنوان والتاريخ والوقت.');
       return;
@@ -721,7 +648,8 @@ class _MeetingSheetState extends State<_MeetingSheet> {
         leadMobile: widget.lead.mobile,
         title: _title.text,
         meetingType: _type,
-        startAt: crmOffsetIso(_combine(_date!, _time!)),
+        startAt: crmOffsetIso(crmDateAtTime(_date!, _time!)),
+        attendeeUserIds: _selected.map((user) => user.id).toList(),
         location: _location.text,
         link: _link.text,
       );
@@ -734,18 +662,15 @@ class _MeetingSheetState extends State<_MeetingSheet> {
   }
 
   @override
-  Widget build(BuildContext context) => _CrmFormSheet(
+  Widget build(BuildContext context) => CrmFormSheet(
     title: 'حجز اجتماع',
     subtitle: widget.lead.name,
     primaryLabel: 'حجز الاجتماع',
     busy: _busy,
     error: _error,
-    onSave: _save,
+    onSave: _invitees == null || _loadingInvitees ? null : _save,
     children: [
-      TextField(
-        controller: _title,
-        decoration: const InputDecoration(labelText: 'العنوان *'),
-      ),
+      AppTextField(label: 'العنوان', required: true, controller: _title),
       const SizedBox(height: 12),
       AppSelect<String>(
         label: 'النوع',
@@ -757,7 +682,7 @@ class _MeetingSheetState extends State<_MeetingSheet> {
         onChanged: (value) => setState(() => _type = value ?? 'IN_PERSON'),
       ),
       const SizedBox(height: 12),
-      _DateTimePickerFields(
+      CrmDateTimePickerFields(
         date: _date,
         time: _time,
         dateLabel: 'تاريخ الاجتماع *',
@@ -767,109 +692,187 @@ class _MeetingSheetState extends State<_MeetingSheet> {
       ),
       const SizedBox(height: 12),
       if (_type == 'ONLINE')
-        TextField(
+        AppTextField(
+          label: 'رابط الاجتماع الأونلاين',
+          hint: 'اختياري — رابط Zoom أو Google Meet أو Teams',
           controller: _link,
           textDirection: TextDirection.ltr,
           keyboardType: TextInputType.url,
-          decoration: const InputDecoration(labelText: 'الرابط'),
         )
       else
-        TextField(
-          controller: _location,
-          decoration: const InputDecoration(labelText: 'المكان'),
+        AppTextField(label: 'المكان', hint: 'اختياري', controller: _location),
+      const SizedBox(height: 12),
+      if (!_loadingInvitees && _invitees == null)
+        TextButton(
+          onPressed: () {
+            setState(() {
+              _error = null;
+              _loadingInvitees = true;
+            });
+            _loadInvitees();
+          },
+          child: const Text('إعادة تحميل الحاضرين'),
+        ),
+      AppSelect<String>(
+        label: 'الحاضرون',
+        placeholder: _loadingInvitees ? 'تحميل الحاضرين…' : 'إضافة حاضر',
+        enabled: !_busy && _invitees != null && _selected.length < 49,
+        options: [
+          for (final user in _invitees ?? const <CrmRef>[])
+            if (!_selected.any((selected) => selected.id == user.id))
+              AppSelectOption(value: user.id, label: user.name),
+        ],
+        onChanged: (id) {
+          if (id == null) return;
+          final user = _invitees!.firstWhere((candidate) => candidate.id == id);
+          setState(() => _selected.add(user));
+        },
+      ),
+      const SizedBox(height: 4),
+      const Text('المنظّم والعميل مضافان تلقائيًا.'),
+      if (_selected.isNotEmpty)
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final user in _selected)
+              InputChip(
+                label: Text(user.name),
+                onDeleted: _busy
+                    ? null
+                    : () => setState(() => _selected.remove(user)),
+              ),
+          ],
         ),
     ],
   );
 }
 
-class _DateTimePickerFields extends StatelessWidget {
-  const _DateTimePickerFields({
-    required this.date,
-    required this.time,
-    required this.dateLabel,
-    required this.timeLabel,
-    required this.onDate,
-    required this.onTime,
-  });
-  final DateTime? date;
-  final TimeOfDay? time;
-  final String dateLabel;
-  final String timeLabel;
-  final ValueChanged<DateTime> onDate;
-  final ValueChanged<TimeOfDay> onTime;
+/// The client's data, folded by default so the tabs stay on screen.
+class _ClientDataSection extends StatefulWidget {
+  const _ClientDataSection({required this.lead, required this.onShowSection});
+  final CrmLeadDetail lead;
+
+  /// The counters are read-only; a tap opens the tab they are counted from.
+  final ValueChanged<int> onShowSection;
 
   @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      Expanded(
-        child: _PickerField(
-          label: dateLabel,
-          value: date == null ? 'dd/mm/yyyy' : _dateText(date!),
-          icon: LucideIcons.calendarDays,
-          onTap: () async {
-            final now = DateTime.now();
-            final picked = await showAppDatePicker(
-              context: context,
-              initialDate: date ?? now,
-              firstDate: DateTime(now.year - 5),
-              lastDate: DateTime(now.year + 10),
+  State<_ClientDataSection> createState() => _ClientDataSectionState();
+}
+
+/// The client's fields, always shown, then the dealing counters as the same
+/// kind of fields inside a section that is folded by default.
+class _ClientDataSectionState extends State<_ClientDataSection> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final lead = widget.lead;
+    final b = lead.behaviour;
+    return Card(
+      color: Colors.white,
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final full = constraints.maxWidth;
+            final half = (full - 8) / 2;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _Field('الاسم', lead.name, width: half),
+                    _Field('الموبايل', lead.mobile, width: half, ltr: true),
+                    _Field(
+                      'موبايل آخر',
+                      lead.altMobile ?? '—',
+                      width: half,
+                      ltr: true,
+                    ),
+                    _Field(
+                      'نوع المشروع',
+                      lead.projectType?.name ?? '—',
+                      width: half,
+                    ),
+                    _Field('العنوان', lead.address ?? '—', width: full),
+                    _Field('المصدر', lead.source?.name ?? '—', width: half),
+                    _Field('المسؤول', lead.owner?.name ?? '—', width: half),
+                    _Field('ملاحظات', lead.notes ?? '—', width: full),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Divider(height: 1, color: tokens.line),
+                InkWell(
+                  onTap: () => setState(() => _open = !_open),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'سجل تعامل العميل',
+                            style: TextStyle(
+                              color: tokens.brand,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        AnimatedRotation(
+                          turns: _open ? .5 : 0,
+                          duration: const Duration(milliseconds: 180),
+                          child: Icon(
+                            LucideIcons.chevronDown,
+                            size: 19,
+                            color: tokens.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 180),
+                  alignment: Alignment.topCenter,
+                  child: !_open
+                      ? const SizedBox(width: double.infinity)
+                      : Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final (label, value, section) in [
+                              ('المعاينات', b.inspections, 0),
+                              ('إلغاء من العميل', b.clientCancellations, 0),
+                              ('تأجيل من العميل', b.clientReschedules, 0),
+                              ('إلغاء من الشركة', b.companyCancellations, 0),
+                              ('لم يحضر', b.noShows, 0),
+                              ('لم يرد', b.noAnswers, 1),
+                            ])
+                              GestureDetector(
+                                onTap: () => widget.onShowSection(section),
+                                child: _Field(
+                                  label,
+                                  '$value',
+                                  width: half,
+                                  ltr: true,
+                                ),
+                              ),
+                          ],
+                        ),
+                ),
+              ],
             );
-            if (picked != null) onDate(picked);
           },
         ),
       ),
-      const SizedBox(width: 10),
-      Expanded(
-        child: _PickerField(
-          label: timeLabel,
-          value: time == null ? '--:--' : _timeText(time!),
-          icon: LucideIcons.clock3,
-          onTap: () async {
-            final picked = await showTimePicker(
-              context: context,
-              initialTime: time ?? TimeOfDay.now(),
-            );
-            if (picked != null) onTime(picked);
-          },
-        ),
-      ),
-    ],
-  );
+    );
+  }
 }
-
-class _PickerField extends StatelessWidget {
-  const _PickerField({
-    required this.label,
-    required this.value,
-    required this.icon,
-    required this.onTap,
-  });
-  final String label;
-  final String value;
-  final IconData icon;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => InkWell(
-    onTap: onTap,
-    borderRadius: BorderRadius.circular(10),
-    child: InputDecorator(
-      decoration: InputDecoration(labelText: label, suffixIcon: Icon(icon)),
-      child: Text(value, textDirection: TextDirection.ltr),
-    ),
-  );
-}
-
-DateTime _combine(DateTime date, TimeOfDay time) =>
-    DateTime(date.year, date.month, date.day, time.hour, time.minute);
-
-String _dateText(DateTime value) =>
-    '${value.day.toString().padLeft(2, '0')}/'
-    '${value.month.toString().padLeft(2, '0')}/${value.year}';
-
-String _timeText(TimeOfDay value) =>
-    '${value.hour.toString().padLeft(2, '0')}:'
-    '${value.minute.toString().padLeft(2, '0')}';
 
 class _Field extends StatelessWidget {
   const _Field(this.label, this.value, {required this.width, this.ltr = false});
@@ -908,81 +911,6 @@ class _Field extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             textDirection: ltr ? TextDirection.ltr : null,
             style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
-class _Metric extends StatelessWidget {
-  const _Metric(this.label, this.value, this.icon, this.color);
-  final String label;
-  final int value;
-  final IconData icon;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    width: 155,
-    constraints: const BoxConstraints(minHeight: 82),
-    padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(
-      gradient: LinearGradient(
-        begin: AlignmentDirectional.topStart,
-        end: AlignmentDirectional.bottomEnd,
-        colors: [
-          Colors.white,
-          Color.alphaBlend(color.withValues(alpha: .08), Colors.white),
-        ],
-      ),
-      border: Border.all(color: color.withValues(alpha: .22)),
-      borderRadius: BorderRadius.circular(16),
-      boxShadow: [
-        BoxShadow(
-          color: context.tokens.brandStrong.withValues(alpha: .05),
-          blurRadius: 16,
-          offset: const Offset(0, 7),
-        ),
-      ],
-    ),
-    child: Row(
-      children: [
-        Container(
-          width: 38,
-          height: 38,
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: .09),
-            borderRadius: BorderRadius.circular(11),
-            border: Border.all(color: color.withValues(alpha: .18)),
-          ),
-          child: Icon(icon, size: 19, color: color),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: context.tokens.muted,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              Text(
-                '$value',
-                style: TextStyle(
-                  color: value > 0 ? color : context.tokens.ink,
-                  fontSize: 21,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ],
           ),
         ),
       ],

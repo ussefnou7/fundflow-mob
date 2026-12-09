@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../../firebase_options.dart';
 import '../data/notification_repository.dart';
+import '../domain/notification_models.dart';
 
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
@@ -22,6 +23,8 @@ class PushEvent {
     this.companyId,
     this.companyName,
     this.notificationId,
+    this.planId,
+    this.data = const {},
   });
 
   final String kind;
@@ -31,6 +34,13 @@ class PushEvent {
   final String? companyId;
   final String? companyName;
   final String? notificationId;
+  final String? planId;
+
+  /// The push data as sent, for [target].
+  final Map<String, dynamic> data;
+
+  NotificationTarget get target =>
+      NotificationTarget.fromData(kind, data, message: message);
 }
 
 class PushNotificationService extends ChangeNotifier {
@@ -162,8 +172,10 @@ class PushNotificationService extends ChangeNotifier {
       _note('permission: ${settings.authorizationStatus.name}');
       if (settings.authorizationStatus == AuthorizationStatus.denied) return;
       await _messaging.setAutoInitEnabled(true);
+      // While the app is open its own banner shows the push, so iOS shows
+      // no system banner on top of it (it would appear twice).
       await _messaging.setForegroundNotificationPresentationOptions(
-        alert: true,
+        alert: false,
         badge: true,
         sound: true,
       );
@@ -287,6 +299,8 @@ class PushNotificationService extends ChangeNotifier {
       companyId: data['companyId'],
       companyName: data['companyName'],
       notificationId: data['notificationId'],
+      planId: data['planId'],
+      data: Map<String, dynamic>.from(data),
     );
     notifyListeners();
   }

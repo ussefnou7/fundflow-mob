@@ -1,26 +1,41 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/interaction/app_feedback.dart';
-import '../../../core/widgets/app_buttons.dart';
 import '../../../core/media/invoice_picker.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_date_picker.dart';
 import '../../../core/widgets/app_filter.dart';
 import '../../../core/widgets/app_freshness.dart';
+import '../../../core/widgets/app_hero.dart';
+import '../../../core/widgets/app_screen.dart';
+import '../../../core/widgets/app_stat_card.dart';
+import '../../../core/widgets/app_toast.dart';
+import '../../../core/format/app_value.dart';
 import '../../../core/widgets/app_pagination.dart';
 import '../../../core/widgets/app_select.dart';
 import '../../../core/widgets/app_sheet.dart';
 import '../../../core/widgets/app_skeleton.dart';
 import '../../../core/widgets/app_table.dart';
+import '../../../core/widgets/app_text_field.dart';
 import '../../custody/data/custody_repository.dart';
 import '../../custody/domain/custody_models.dart';
 import '../../custody/presentation/custody_widgets.dart';
+import '../../workflow/data/workflow_repository.dart';
+import '../../workflow/presentation/workflow_panel.dart';
 import '../data/treasury_repository.dart';
 import '../domain/treasury_models.dart';
 
 enum _TreasuryTab { movements, ledger, loans, contributions }
+
+final _movementRequests = ValueNotifier<String?>(null);
+
+/// Opens one movement's sheet over the treasury page (from a notification,
+/// after the workspace has switched to that page). Reviewing it works as
+/// from the table.
+void focusMovement(String id) => _movementRequests.value = id;
 
 class TreasuryScreen extends StatefulWidget {
   const TreasuryScreen({
@@ -28,10 +43,15 @@ class TreasuryScreen extends StatefulWidget {
     required this.repository,
     required this.custody,
     required this.permissions,
+    this.workflow,
   });
   final TreasuryRepository repository;
   final CustodyRepository custody;
   final Set<String> permissions;
+
+  /// The generic approval panel in a movement's details; without it the
+  /// details only read.
+  final WorkflowRepository? workflow;
 
   @override
   State<TreasuryScreen> createState() => _TreasuryScreenState();
@@ -40,6 +60,7 @@ class TreasuryScreen extends StatefulWidget {
 class _TreasuryScreenState extends State<TreasuryScreen> {
   List<TreasuryAccount> _treasuries = const [];
   TreasuryMovementPage? _movements;
+  (String, TreasuryBalances)? _balances;
   TreasuryLedgerPage? _ledger;
   TreasuryLedgerSummary? _ledgerSummary;
   IntercompanyLoanPage? _loans;
@@ -56,10 +77,12 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
   bool _loading = true;
   DateTime? _cachedAt;
   bool _quickActionsOpen = false;
-  String? _error;
+  Object? _error;
 
   bool get _canOperate => widget.permissions.contains('TREASURY_OPERATE');
   bool get _canApprove => widget.permissions.contains('TREASURY_APPROVE');
+  bool get _canViewCustody =>
+      widget.permissions.contains('CUSTODY_COMPANY_VIEW');
   bool get _canViewIntercompany =>
       widget.permissions.contains('INTERCOMPANY_VIEW');
   TreasuryAccount? get _selected =>
@@ -69,6 +92,28 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
   void initState() {
     super.initState();
     _initialize();
+    _movementRequests.addListener(_takeRequest);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _takeRequest());
+  }
+
+  @override
+  void dispose() {
+    _movementRequests.removeListener(_takeRequest);
+    super.dispose();
+  }
+
+  Future<void> _takeRequest() async {
+    final id = _movementRequests.value;
+    if (id == null || !mounted) return;
+    _movementRequests.value = null;
+    final TreasuryMovement movement;
+    try {
+      movement = await widget.repository.movement(id);
+    } catch (error) {
+      if (mounted) showAppErrorToast(context, error);
+      return;
+    }
+    if (mounted) await _openMovement(movement);
   }
 
   Future<void> _initialize() async {
@@ -132,7 +177,7 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
       });
       await _loadActive(showLoader: false);
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) setState(() => _error = error);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -145,6 +190,7 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
       if (showLoader) _loading = true;
       _error = null;
     });
+    if (_canViewCustody) unawaited(_loadBalances(id));
     try {
       switch (_tab) {
         case _TreasuryTab.movements:
@@ -185,10 +231,19 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
           if (mounted) setState(() => _contributions = value);
       }
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) setState(() => _error = error);
     } finally {
       if (mounted && showLoader) setState(() => _loading = false);
     }
+  }
+
+  /// The split is extra detail: when it fails the hero keeps the treasury's
+  /// own balance from the list.
+  Future<void> _loadBalances(String id) async {
+    try {
+      final value = await widget.repository.balances(id);
+      if (mounted) setState(() => _balances = (id, value));
+    } catch (_) {}
   }
 
   void _selectTab(_TreasuryTab tab) {
@@ -201,12 +256,7 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
     _loadActive();
   }
 
-  void _notify(String message) {
-    AppFeedback.success();
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
-  }
+  void _notify(String message) => showAppToast(context, message);
 
   Future<void> _pickTreasury() async {
     final id = await showAppSheet<String>(
@@ -263,58 +313,14 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
   }
 
   Future<void> _openMovement(TreasuryMovement movement) async {
-    final decision = await showAppSheet<(String, String)>(
+    final changed = await showTreasuryMovementDetail(
       context,
-      builder: (context) => _MovementDetail(
-        movement: movement,
-        canReview: _canApprove && movement.status == 'PENDING',
-      ),
+      movement: movement,
+      workflow: widget.workflow,
     );
-    if (decision == null || !mounted) return;
-    final previous = _movements;
-    final nextStatus = decision.$1 == 'APPROVED' ? 'EXECUTED' : 'REJECTED';
-    if (previous != null) {
-      final remove = _status == 'PENDING';
-      final items = remove
-          ? previous.items.where((item) => item.id != movement.id).toList()
-          : previous.items
-                .map(
-                  (item) => item.id == movement.id
-                      ? item.copyWith(status: nextStatus)
-                      : item,
-                )
-                .toList();
-      setState(() {
-        _movements = TreasuryMovementPage(
-          items: items,
-          total: remove && previous.total > 0
-              ? previous.total - 1
-              : previous.total,
-          page: previous.page,
-          size: previous.size,
-        );
-      });
-    }
-    try {
-      await widget.repository.review(
-        movement,
-        decision.$1,
-        reason: decision.$2,
-      );
-      if (!mounted) return;
-      _notify(decision.$1 == 'APPROVED' ? 'تم اعتماد الحركة' : 'تم رفض الحركة');
-      await _initialize();
-    } catch (error) {
-      if (mounted) {
-        setState(() {
-          _movements = previous;
-          _error = error.toString();
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تعذر تنفيذ القرار؛ تمت إعادة الحركة.')),
-        );
-      }
-    }
+    if (changed != true || !mounted) return;
+    _notify('تم تحديث حالة الحركة');
+    await _initialize();
   }
 
   Future<void> _openIntercompanyTransfer({
@@ -358,7 +364,8 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
       dismissible: false,
       builder: (context) => _ReverseSheet(
         title: 'عكس التحويل',
-        subtitle: '${transfer.from.companyName} ← ${transfer.to.companyName}',
+        subtitle:
+            'من ${transfer.from.companyName} إلى ${transfer.to.companyName}',
         today: _intercompanyOptions?.today ?? formatIsoDate(DateTime.now()),
         onSave: (date, reason) => widget.repository.reverseIntercompanyTransfer(
           transferId: transfer.id,
@@ -484,180 +491,187 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
     _ => '',
   };
 
+  Future<void> _refresh() => _loadActive(showLoader: false);
+
   @override
   Widget build(BuildContext context) {
     final selected = _selected;
-    if (_loading && selected == null) {
-      return ListView(
-        padding: const EdgeInsets.all(AppSpace.md),
-        children: const [AppSkeletonList(rows: 2, showHero: true)],
-      );
-    }
-    if (_error != null && selected == null) {
-      return Padding(
-        padding: const EdgeInsets.all(AppSpace.md),
-        child: Center(
-          child: MessagePanel(message: _error!, onRetry: _initialize),
-        ),
-      );
-    }
     if (selected == null) {
-      return const Center(child: Text('لا توجد خزنة متاحة لهذه الشركة'));
+      final loading = _loading && _error == null;
+      return AppScreen(
+        title: 'الخزن',
+        onRefresh: _initialize,
+        error: loading ? null : _error,
+        onRetry: _initialize,
+        hero: loading ? const AppHeroPlaceholder(withMetrics: false) : null,
+        body: [
+          if (loading)
+            const AppSkeletonList(rows: 2)
+          else if (_error == null)
+            const AppEmptyState(
+              icon: LucideIcons.landmark,
+              title: 'لا توجد خزنة متاحة لهذه الشركة',
+            ),
+        ],
+      );
     }
     final pending =
         _movements?.items.where((item) => item.status == 'PENDING').length ?? 0;
     final page = _activePage;
+    final split = _balances?.$1 == selected.id ? _balances!.$2 : null;
     final canStartIntercompany =
         _intercompanyOptions?.companies.any(
           (company) => company.canApprove || company.canRequest,
         ) ??
         false;
-    return RefreshIndicator(
-      onRefresh: () =>
-          AppFeedback.refresh(() => _loadActive(showLoader: false)),
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(
-          AppSpace.md,
-          AppSpace.md,
-          AppSpace.md,
-          40,
+    return AppScreen(
+      title: 'الخزن',
+      onRefresh: _refresh,
+      error: _error,
+      onRetry: _loadActive,
+      notice: _cachedAt == null
+          ? null
+          : AppFreshnessNotice(savedAt: _cachedAt!),
+      hero: AppHero(
+        key: const ValueKey('treasury-balance'),
+        header: AppHeroSelector(
+          icon: LucideIcons.landmark,
+          title: selected.name,
+          subtitle: [
+            selected.code,
+            selected.defaultTreasury ? 'افتراضية' : 'خزنة فرعية',
+            if (!selected.active) 'غير نشطة',
+          ].join(' · '),
+          onTap: _treasuries.length > 1 ? _pickTreasury : null,
         ),
-        children: [
-          const PageHeader(title: 'الخزن'),
-          const SizedBox(height: 14),
-          if (_cachedAt != null) ...[
-            AppFreshnessNotice(savedAt: _cachedAt!),
-            const SizedBox(height: 10),
-          ],
-          _TreasuryHero(
-            treasury: selected,
-            onSwitch: _treasuries.length > 1 ? _pickTreasury : null,
-          ),
-          if (_canOperate || _canApprove) ...[
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () =>
-                        setState(() => _quickActionsOpen = !_quickActionsOpen),
-                    icon: Icon(
-                      _quickActionsOpen
-                          ? LucideIcons.chevronUp
-                          : LucideIcons.zap,
-                      size: 16,
-                    ),
-                    label: Text(
-                      _quickActionsOpen ? 'إخفاء الإجراءات' : 'إجراءات سريعة',
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                AppAddButton(label: 'حركة جديدة', onPressed: _newMovement),
-              ],
+        label: split?.totalBalance != null ? 'الرصيد الكلي' : 'رصيد الخزنة',
+        value: AppValue.money(
+          split?.totalBalance ?? split?.treasuryBalance ?? selected.balance,
+          currency: selected.currencyCode,
+        ),
+        metrics: [
+          if (split?.totalBalance != null) ...[
+            AppMetric(
+              'رصيد الخزنة',
+              AppValue.money(split!.treasuryBalance, currency: ''),
+              icon: LucideIcons.landmark,
             ),
-            AnimatedCrossFade(
-              duration: const Duration(milliseconds: 180),
-              crossFadeState: _quickActionsOpen
-                  ? CrossFadeState.showSecond
-                  : CrossFadeState.showFirst,
-              firstChild: const SizedBox.shrink(),
-              secondChild: Padding(
-                padding: const EdgeInsets.only(top: 10),
-                child: _QuickActions(
-                  canOperate: _canOperate,
-                  canApprove: _canApprove,
-                  onSelected: _newMovement,
-                ),
-              ),
-            ),
-          ],
-          const SizedBox(height: 18),
-          LedgerTabs<_TreasuryTab>(
-            value: _tab,
-            tabs: [
-              (
-                _TreasuryTab.movements,
-                'حركات الخزنة',
-                _canApprove ? pending : 0,
-              ),
-              (_TreasuryTab.ledger, 'كشف الحساب', 0),
-              if (_canViewIntercompany) (_TreasuryTab.loans, 'سلف', 0),
-              if (_canViewIntercompany)
-                (_TreasuryTab.contributions, 'مساهمات', 0),
-            ],
-            onChanged: _selectTab,
-          ),
-          const SizedBox(height: 10),
-          if (_tab == _TreasuryTab.loans && canStartIntercompany) ...[
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: AppAddButton(
-                label: 'سلفة جديدة',
-                onPressed: () =>
-                    _openIntercompanyTransfer(purpose: 'LOAN_DISBURSEMENT'),
-              ),
-            ),
-            const SizedBox(height: 10),
-          ],
-          if (_tab == _TreasuryTab.contributions && canStartIntercompany) ...[
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: AppAddButton(
-                label: 'مساهمة جديدة',
-                onPressed: () =>
-                    _openIntercompanyTransfer(purpose: 'CONTRIBUTION'),
-              ),
-            ),
-            const SizedBox(height: 10),
-          ],
-          if (_tab == _TreasuryTab.ledger && _ledgerSummary != null) ...[
-            _LedgerSummaryGrid(summary: _ledgerSummary!),
-            const SizedBox(height: 10),
-          ],
-          AppFilterBar(
-            activeCount: _filterSummary.isEmpty ? 0 : 1,
-            summary: _filterSummary,
-            onOpen: _openFilters,
-            onClear: () {
-              setState(() {
-                _status = '';
-                _direction = '';
-                _page = 0;
-              });
-              _loadActive();
-            },
-          ),
-          const SizedBox(height: 10),
-          if (_error != null) ...[
-            MessagePanel(message: _error!, onRetry: _loadActive),
-            const SizedBox(height: 10),
-          ],
-          AnimatedSwitcher(
-            duration: AppMotion.duration(context, AppMotion.expand),
-            switchInCurve: AppMotion.curve,
-            switchOutCurve: Curves.easeInCubic,
-            child: KeyedSubtree(
-              key: ValueKey('${_tab.name}:$_filterSummary:$_page'),
-              child: _activeTable(context),
-            ),
-          ),
-          if (page != null) ...[
-            const SizedBox(height: 12),
-            AppPagination(
-              page: _page,
-              size: _pageSize,
-              total: page,
-              disabled: _loading,
-              onChanged: (index) {
-                setState(() => _page = index);
-                _loadActive();
-              },
+            AppMetric(
+              'رصيد العهد الحالي',
+              AppValue.money(split.companyCustodyBalance ?? '0', currency: ''),
+              icon: LucideIcons.wallet,
+              tone: AppTone.warning,
             ),
           ],
         ],
+        concealable: true,
       ),
+      quickActions: [
+        if (_canOperate || _canApprove) ...[
+          AppQuickAction(
+            label: 'حركة جديدة',
+            icon: LucideIcons.plus,
+            primary: true,
+            onTap: _newMovement,
+          ),
+          AppQuickAction(
+            label: _quickActionsOpen ? 'إخفاء الإجراءات' : 'إجراءات سريعة',
+            icon: _quickActionsOpen ? LucideIcons.chevronUp : LucideIcons.zap,
+            onTap: () => setState(() => _quickActionsOpen = !_quickActionsOpen),
+          ),
+        ],
+      ],
+      actionsPanel: AnimatedCrossFade(
+        duration: AppMotion.duration(context, AppMotion.expand),
+        crossFadeState: _quickActionsOpen
+            ? CrossFadeState.showSecond
+            : CrossFadeState.showFirst,
+        firstChild: const SizedBox(width: double.infinity),
+        secondChild: Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: _QuickActions(
+            canOperate: _canOperate,
+            canApprove: _canApprove,
+            onSelected: _newMovement,
+          ),
+        ),
+      ),
+      tabs: AppTabs<_TreasuryTab>(
+        value: _tab,
+        tabs: [
+          AppTab(
+            _TreasuryTab.movements,
+            'حركات الخزنة',
+            count: _canApprove ? pending : 0,
+          ),
+          const AppTab(_TreasuryTab.ledger, 'كشف الحساب'),
+          if (_canViewIntercompany) const AppTab(_TreasuryTab.loans, 'سلف'),
+          if (_canViewIntercompany)
+            const AppTab(_TreasuryTab.contributions, 'مساهمات'),
+        ],
+        onChanged: _selectTab,
+      ),
+      body: [
+        if (_tab == _TreasuryTab.loans)
+          AppTableHeader(
+            title: 'السلف',
+            count: _loans?.total,
+            addLabel: 'سلفة جديدة',
+            onAdd: canStartIntercompany
+                ? () => _openIntercompanyTransfer(purpose: 'LOAN_DISBURSEMENT')
+                : null,
+          ),
+        if (_tab == _TreasuryTab.contributions)
+          AppTableHeader(
+            title: 'المساهمات',
+            count: _contributions?.total,
+            addLabel: 'مساهمة جديدة',
+            onAdd: canStartIntercompany
+                ? () => _openIntercompanyTransfer(purpose: 'CONTRIBUTION')
+                : null,
+          ),
+        if (_tab == _TreasuryTab.ledger && _ledgerSummary != null) ...[
+          _LedgerSummaryGrid(summary: _ledgerSummary!),
+          const SizedBox(height: 10),
+        ],
+        AppFilterBar(
+          activeCount: _filterSummary.isEmpty ? 0 : 1,
+          summary: _filterSummary,
+          onOpen: _openFilters,
+          onClear: () {
+            setState(() {
+              _status = '';
+              _direction = '';
+              _page = 0;
+            });
+            _loadActive();
+          },
+        ),
+        const SizedBox(height: 10),
+        AnimatedSwitcher(
+          duration: AppMotion.duration(context, AppMotion.expand),
+          switchInCurve: AppMotion.curve,
+          switchOutCurve: Curves.easeInCubic,
+          child: KeyedSubtree(
+            key: ValueKey('${_tab.name}:$_filterSummary:$_page'),
+            child: _activeTable(context),
+          ),
+        ),
+        if (page != null) ...[
+          const SizedBox(height: 12),
+          AppPagination(
+            page: _page,
+            size: _pageSize,
+            total: page,
+            disabled: _loading,
+            onChanged: (index) {
+              setState(() => _page = index);
+              _loadActive();
+            },
+          ),
+        ],
+        const SizedBox(height: 24),
+      ],
     );
   }
 
@@ -680,9 +694,9 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
     return switch (_tab) {
       _TreasuryTab.movements => AppDataTable<TreasuryMovement>(
         columns: const [
-          AppTableColumn('الحركة', 170),
-          AppTableColumn('المبلغ', 118, numeric: true),
-          AppTableColumn('الحالة', 140),
+          AppTableColumn('الحركة', 140),
+          AppTableColumn('المبلغ', 102, numeric: true),
+          AppTableColumn('الحالة', 132),
           AppTableColumn('التاريخ', 96),
           AppTableColumn('الخزنة', 130),
           AppTableColumn('البيان / المستلم', 190),
@@ -732,9 +746,9 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
       ),
       _TreasuryTab.ledger => AppDataTable<TreasuryLedgerEntry>(
         columns: [
-          const AppTableColumn('الحركة', 170),
-          const AppTableColumn('المبلغ', 118, numeric: true),
-          const AppTableColumn('الرصيد بعدها', 124, numeric: true),
+          const AppTableColumn('الحركة', 140),
+          const AppTableColumn('المبلغ', 102, numeric: true),
+          const AppTableColumn('الرصيد بعدها', 112, numeric: true),
           const AppTableColumn('التاريخ', 96),
           const AppTableColumn('المرجع', 120),
           const AppTableColumn('البيان', 210),
@@ -939,7 +953,7 @@ class _LoanCards extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (loading && loans.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
+      return const AppSkeletonList(rows: 2);
     }
     if (loans.isEmpty) return empty;
     final tokens = context.tokens;
@@ -1072,7 +1086,7 @@ class _ContributionCards extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (loading && transfers.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
+      return const AppSkeletonList(rows: 2);
     }
     if (transfers.isEmpty) return empty;
     final tokens = context.tokens;
@@ -1236,207 +1250,6 @@ class _CardMetric extends StatelessWidget {
   );
 }
 
-class _TreasuryHero extends StatelessWidget {
-  const _TreasuryHero({required this.treasury, required this.onSwitch});
-  final TreasuryAccount treasury;
-  final VoidCallback? onSwitch;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    const soft = Color(0xB8FFFFFF);
-    return Container(
-      padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(24),
-        gradient: LinearGradient(
-          begin: AlignmentDirectional.topStart,
-          end: AlignmentDirectional.bottomEnd,
-          colors: [tokens.brand, tokens.brandStrong, tokens.brandDeep],
-          stops: const [0, .55, 1],
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: tokens.brandStrong.withValues(alpha: .35),
-            blurRadius: 30,
-            offset: const Offset(0, 14),
-            spreadRadius: -16,
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Material(
-            color: Colors.white.withValues(alpha: .08),
-            borderRadius: BorderRadius.circular(14),
-            child: InkWell(
-              onTap: onSwitch,
-              borderRadius: BorderRadius.circular(14),
-              child: Padding(
-                padding: const EdgeInsets.all(8),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: .12),
-                        borderRadius: BorderRadius.circular(11),
-                      ),
-                      child: const Icon(
-                        LucideIcons.landmark,
-                        color: Colors.white,
-                        size: 18,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            treasury.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          Text(
-                            [
-                              treasury.code,
-                              treasury.defaultTreasury
-                                  ? 'افتراضية'
-                                  : 'خزنة فرعية',
-                              if (!treasury.active) 'غير نشطة',
-                            ].join(' · '),
-                            style: const TextStyle(
-                              color: soft,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (onSwitch != null)
-                      const Row(
-                        children: [
-                          Text(
-                            'تغيير',
-                            style: TextStyle(
-                              color: soft,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          SizedBox(width: 4),
-                          Icon(LucideIcons.chevronDown, color: soft, size: 16),
-                        ],
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
-          const Text(
-            'الرصيد المعتمد',
-            style: TextStyle(
-              color: soft,
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              _AnimatedBalance(value: treasury.balance),
-              const SizedBox(width: 8),
-              Text(
-                treasury.currencyCode,
-                style: const TextStyle(
-                  color: soft,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _AnimatedBalance extends StatefulWidget {
-  const _AnimatedBalance({required this.value});
-
-  final String value;
-
-  @override
-  State<_AnimatedBalance> createState() => _AnimatedBalanceState();
-}
-
-class _AnimatedBalanceState extends State<_AnimatedBalance> {
-  late double _from = _number(widget.value);
-  late double _to = _from;
-
-  static double _number(String value) =>
-      double.tryParse(value.replaceAll(',', '')) ?? 0;
-
-  @override
-  void didUpdateWidget(covariant _AnimatedBalance oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _from = _number(oldWidget.value);
-    _to = _number(widget.value);
-  }
-
-  @override
-  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
-    tween: Tween(begin: _from, end: _to),
-    duration: AppMotion.duration(context, AppMotion.enter),
-    curve: AppMotion.curve,
-    builder: (context, value, _) {
-      final parts = money(value.toStringAsFixed(2)).split('.');
-      return Semantics(
-        label: money(widget.value),
-        excludeSemantics: true,
-        child: Directionality(
-          textDirection: TextDirection.ltr,
-          child: Text.rich(
-            TextSpan(
-              children: [
-                TextSpan(text: parts.first),
-                if (parts.length > 1)
-                  TextSpan(
-                    text: '.${parts[1]}',
-                    style: const TextStyle(
-                      fontSize: 22,
-                      color: Color(0xB3FFFFFF),
-                    ),
-                  ),
-              ],
-            ),
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 34,
-              height: 1.3,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -1,
-              fontFeatures: [FontFeature.tabularFigures()],
-            ),
-          ),
-        ),
-      );
-    },
-  );
-}
-
 class _TreasuryOption extends StatelessWidget {
   const _TreasuryOption({
     required this.treasury,
@@ -1524,56 +1337,36 @@ class _LedgerSummaryGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    final items = [
-      ('الرصيد الافتتاحي', summary.openingBalance, tokens.ink, null),
-      ('الوارد', summary.inflows, AppTokens.success, LucideIcons.arrowDownLeft),
-      ('المنصرف', summary.outflows, AppTokens.danger, LucideIcons.arrowUpRight),
-      ('الرصيد الختامي', summary.closingBalance, tokens.brandStrong, null),
-    ];
-    return AppFilterGrid(
+    AppValue amount(String value) =>
+        AppValue.money(value, currency: summary.currencyCode);
+    return AppStatGrid(
       children: [
-        for (final (label, value, color, icon) in items)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: tokens.line),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    if (icon != null) ...[
-                      Icon(icon, size: 13, color: color),
-                      const SizedBox(width: 4),
-                    ],
-                    Text(
-                      label,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: tokens.muted,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '${money(value)} ${summary.currencyCode}',
-                  textDirection: TextDirection.ltr,
-                  style: TextStyle(
-                    color: color,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ],
-            ),
-          ),
+        AppStatCard(
+          label: 'الرصيد الافتتاحي',
+          value: amount(summary.openingBalance),
+          icon: LucideIcons.flagTriangleRight,
+          tone: AppTone.neutral,
+        ),
+        AppStatCard(
+          label: 'الوارد',
+          value: amount(summary.inflows),
+          icon: LucideIcons.arrowDownLeft,
+          tone: AppTone.success,
+          tintValue: true,
+        ),
+        AppStatCard(
+          label: 'المنصرف',
+          value: amount(summary.outflows),
+          icon: LucideIcons.arrowUpRight,
+          tone: AppTone.danger,
+          tintValue: true,
+        ),
+        AppStatCard(
+          label: 'الرصيد الختامي',
+          value: amount(summary.closingBalance),
+          icon: LucideIcons.wallet,
+          tintValue: true,
+        ),
       ],
     );
   }
@@ -1581,28 +1374,28 @@ class _LedgerSummaryGrid extends StatelessWidget {
 
 /// A movement's details; managers approve or reject from its footer.
 /// Pops with (decision, reason).
+/// A movement's details with its approval chain under them: the generic
+/// [WorkflowPanel] decides, whatever the movement's workflow type. Resolves
+/// true when a workflow action changed the movement.
+Future<bool?> showTreasuryMovementDetail(
+  BuildContext context, {
+  required TreasuryMovement movement,
+  WorkflowRepository? workflow,
+}) => showAppSheet<bool>(
+  context,
+  builder: (context) => _MovementDetail(movement: movement, workflow: workflow),
+);
+
 class _MovementDetail extends StatefulWidget {
-  const _MovementDetail({required this.movement, required this.canReview});
+  const _MovementDetail({required this.movement, this.workflow});
   final TreasuryMovement movement;
-  final bool canReview;
+  final WorkflowRepository? workflow;
 
   @override
   State<_MovementDetail> createState() => _MovementDetailState();
 }
 
 class _MovementDetailState extends State<_MovementDetail> {
-  final _reason = TextEditingController();
-  final _form = GlobalKey<FormState>();
-  final _note = TextEditingController();
-  bool _rejecting = false;
-
-  @override
-  void dispose() {
-    _reason.dispose();
-    _note.dispose();
-    super.dispose();
-  }
-
   @override
   Widget build(BuildContext context) {
     final m = widget.movement;
@@ -1611,30 +1404,8 @@ class _MovementDetailState extends State<_MovementDetail> {
     return AppSheetScaffold(
       title: 'تفاصيل حركة الخزنة',
       subtitle: '${_typeLabel(m.type)} · ${m.treasuryName}',
-      footer: !widget.canReview
-          ? null
-          : _rejecting
-          ? AppSheetActions(
-              primaryLabel: 'تأكيد الرفض',
-              primaryIcon: LucideIcons.x,
-              destructive: true,
-              onPrimary: () {
-                if (_form.currentState!.validate()) {
-                  Navigator.pop(context, ('REJECTED', _reason.text.trim()));
-                }
-              },
-              secondaryLabel: 'إلغاء',
-              onSecondary: () => setState(() => _rejecting = false),
-            )
-          : AppSheetActions(
-              primaryLabel: 'اعتماد الحركة',
-              onPrimary: () =>
-                  Navigator.pop(context, ('APPROVED', _note.text.trim())),
-              secondaryLabel: 'رفض',
-              onSecondary: () => setState(() => _rejecting = true),
-            ),
-      child: Form(
-        key: _form,
+      child: Material(
+        type: MaterialType.transparency,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -1742,31 +1513,13 @@ class _MovementDetailState extends State<_MovementDetail> {
                 ),
               ),
             ],
-            if (widget.canReview && !_rejecting) ...[
+            if (widget.workflow != null) ...[
               const SizedBox(height: 14),
-              TextFormField(
-                controller: _note,
-                minLines: 2,
-                maxLines: 4,
-                decoration: const InputDecoration(
-                  labelText: 'ملاحظة اختيارية',
-                  alignLabelWithHint: true,
-                ),
-              ),
-            ],
-            if (_rejecting) ...[
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _reason,
-                autofocus: true,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: 'سبب الرفض *',
-                  alignLabelWithHint: true,
-                ),
-                validator: (value) => value == null || value.trim().isEmpty
-                    ? 'سبب الرفض مطلوب'
-                    : null,
+              WorkflowPanel(
+                repository: widget.workflow!,
+                docType: m.docType,
+                docId: m.id,
+                onChanged: () => Navigator.pop(context, true),
               ),
             ],
           ],
@@ -1850,39 +1603,20 @@ class _ReverseSheetState extends State<_ReverseSheet> {
             MessagePanel(message: _error!),
             const SizedBox(height: 12),
           ],
-          InkWell(
-            borderRadius: BorderRadius.circular(AppRadius.md),
-            onTap: _saving
-                ? null
-                : () async {
-                    final picked = await showAppDatePicker(
-                      context: context,
-                      initialDate: DateTime.tryParse(_date) ?? DateTime.now(),
-                      firstDate: DateTime(2020),
-                      lastDate: DateTime.now(),
-                    );
-                    if (picked != null && mounted) {
-                      setState(() => _date = formatIsoDate(picked));
-                    }
-                  },
-            child: InputDecorator(
-              decoration: const InputDecoration(
-                labelText: 'التاريخ *',
-                suffixIcon: Icon(LucideIcons.calendarDays, size: 18),
-              ),
-              child: Text(shortDate(_date)),
-            ),
+          AppDateField(
+            label: 'التاريخ',
+            required: true,
+            value: _date,
+            enabled: !_saving,
+            onChanged: (value) => setState(() => _date = value),
           ),
           const SizedBox(height: 14),
-          TextFormField(
+          AppTextField(
+            label: 'السبب',
+            required: true,
             controller: _reason,
             minLines: 3,
             maxLines: 5,
-            textAlign: TextAlign.right,
-            decoration: const InputDecoration(
-              labelText: 'السبب *',
-              alignLabelWithHint: true,
-            ),
             validator: (value) => value == null || value.trim().isEmpty
                 ? 'سبب العكس مطلوب'
                 : null,
@@ -2156,31 +1890,24 @@ class _IntercompanyTransferSheetState
             ),
             if (_mode == 'EXECUTE') ...[
               const SizedBox(height: 12),
-              TextFormField(
+              AppAmountField(
                 controller: _fromAmount,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                decoration: InputDecoration(
-                  labelText:
-                      'المبلغ الذي يخرج${fromCurrency == null ? '' : ' ($fromCurrency)'}',
-                ),
+                enabled: !_saving,
+                label: 'المبلغ الذي يخرج',
+                currency: fromCurrency ?? '',
                 validator: (value) => (double.tryParse(value ?? '') ?? 0) <= 0
                     ? 'أدخل مبلغًا صحيحًا'
                     : null,
               ),
             ],
             const SizedBox(height: 12),
-            TextFormField(
+            AppAmountField(
               controller: _toAmount,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              decoration: InputDecoration(
-                labelText: _mode == 'EXECUTE'
-                    ? 'المبلغ المتوقع وصوله${toCurrency == null ? '' : ' ($toCurrency)'} (اختياري)'
-                    : 'المبلغ المطلوب${toCurrency == null ? '' : ' ($toCurrency)'}',
-              ),
+              enabled: !_saving,
+              label: _mode == 'EXECUTE'
+                  ? 'المبلغ المتوقع وصوله (اختياري)'
+                  : 'المبلغ المطلوب',
+              currency: toCurrency ?? '',
               validator: _mode == 'REQUEST'
                   ? (value) => (double.tryParse(value ?? '') ?? 0) <= 0
                         ? 'أدخل مبلغًا صحيحًا'
@@ -2188,40 +1915,20 @@ class _IntercompanyTransferSheetState
                   : null,
             ),
             const SizedBox(height: 12),
-            InkWell(
-              borderRadius: BorderRadius.circular(AppRadius.md),
-              onTap: _saving
-                  ? null
-                  : () async {
-                      final picked = await showAppDatePicker(
-                        context: context,
-                        initialDate:
-                            DateTime.tryParse(_entryDate) ?? DateTime.now(),
-                        firstDate: DateTime(2020),
-                        lastDate: DateTime.now(),
-                      );
-                      if (picked != null && mounted) {
-                        setState(() => _entryDate = formatIsoDate(picked));
-                      }
-                    },
-              child: InputDecorator(
-                decoration: const InputDecoration(
-                  labelText: 'التاريخ *',
-                  suffixIcon: Icon(LucideIcons.calendarDays, size: 18),
-                ),
-                child: Text(shortDate(_entryDate)),
-              ),
+            AppDateField(
+              label: 'التاريخ',
+              required: true,
+              value: _entryDate,
+              enabled: !_saving,
+              onChanged: (value) => setState(() => _entryDate = value),
             ),
             const SizedBox(height: 12),
-            TextFormField(
+            AppTextField(
+              label: 'البيان (اختياري)',
               controller: _description,
+              enabled: !_saving,
               minLines: 2,
               maxLines: 4,
-              textAlign: TextAlign.right,
-              decoration: const InputDecoration(
-                labelText: 'البيان (اختياري)',
-                alignLabelWithHint: true,
-              ),
             ),
           ],
         ),
@@ -2229,6 +1936,29 @@ class _IntercompanyTransferSheetState
     );
   }
 }
+
+/// The «دفعة مقاول» form: the treasury movement form fixed to a direct
+/// expense with a contractor as evidence. Resolves true once it is sent.
+Future<bool?> showContractorPaymentSheet(
+  BuildContext context, {
+  required TreasuryRepository repository,
+  required List<TreasuryAccount> treasuries,
+  required DirectExpenseOptions? expenseOptions,
+}) => showAppSheet<bool>(
+  context,
+  tall: true,
+  dismissible: false,
+  builder: (context) => _MovementSheet(
+    repository: repository,
+    treasury: treasuries.first,
+    treasuries: treasuries,
+    custodyOptions: null,
+    expenseOptions: expenseOptions,
+    canOperate: true,
+    canApprove: false,
+    contractorPayment: true,
+  ),
+);
 
 class _MovementSheet extends StatefulWidget {
   const _MovementSheet({
@@ -2240,6 +1970,7 @@ class _MovementSheet extends StatefulWidget {
     required this.canOperate,
     required this.canApprove,
     this.initialType,
+    this.contractorPayment = false,
   });
   final TreasuryRepository repository;
   final TreasuryAccount treasury;
@@ -2249,6 +1980,10 @@ class _MovementSheet extends StatefulWidget {
   final bool canOperate;
   final bool canApprove;
   final String? initialType;
+
+  /// «دفعة مقاول»: a direct expense with a contractor as its evidence, from
+  /// any of [treasuries]; the type and the evidence are fixed.
+  final bool contractorPayment;
 
   @override
   State<_MovementSheet> createState() => _MovementSheetState();
@@ -2273,13 +2008,19 @@ class _MovementSheetState extends State<_MovementSheet> {
   bool _saving = false;
   bool _saved = false;
   String? _error;
+  late String _treasuryId = widget.treasury.id;
+
+  TreasuryAccount get _treasury =>
+      widget.treasuries.where((t) => t.id == _treasuryId).firstOrNull ??
+      widget.treasury;
 
   @override
   void initState() {
     super.initState();
-    _type =
-        widget.initialType ??
-        (widget.canOperate ? 'DEPOSIT' : 'CUSTODY_RETURN');
+    _type = widget.contractorPayment
+        ? 'DIRECT_EXPENSE'
+        : widget.initialType ??
+              (widget.canOperate ? 'DEPOSIT' : 'CUSTODY_RETURN');
     _entryDate =
         widget.expenseOptions?.today ??
         widget.custodyOptions?.today ??
@@ -2309,7 +2050,7 @@ class _MovementSheetState extends State<_MovementSheet> {
     try {
       if (_directExpense) {
         await widget.repository.createDirectExpense(
-          treasuryId: widget.treasury.id,
+          treasuryId: _treasury.id,
           amount: _amount.text,
           entryDate: _entryDate,
           description: _description.text,
@@ -2323,7 +2064,7 @@ class _MovementSheetState extends State<_MovementSheet> {
         );
       } else if (_return) {
         await widget.repository.returnFromCustody(
-          treasuryId: widget.treasury.id,
+          treasuryId: _treasury.id,
           ownerId: _recipientId!,
           amount: _amount.text,
           entryDate: _entryDate,
@@ -2332,7 +2073,7 @@ class _MovementSheetState extends State<_MovementSheet> {
         );
       } else {
         await widget.repository.createMovement(
-          treasuryId: widget.treasury.id,
+          treasuryId: _treasury.id,
           type: _type,
           amount: _amount.text,
           entryDate: _entryDate,
@@ -2388,8 +2129,8 @@ class _MovementSheetState extends State<_MovementSheet> {
       ('CORRECTION', widget.canOperate),
     ];
     return AppSheetScaffold(
-      title: 'حركة خزنة جديدة',
-      subtitle: '${widget.treasury.name} · ${widget.treasury.code}',
+      title: widget.contractorPayment ? 'دفعة مقاول جديدة' : 'حركة خزنة جديدة',
+      subtitle: '${_treasury.name} · ${_treasury.code}',
       closeEnabled: !_saving && !_saved,
       onClose: () => Navigator.pop(context, false),
       footer: AppSheetActions(
@@ -2405,24 +2146,42 @@ class _MovementSheetState extends State<_MovementSheet> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const _Label('نوع الحركة'),
-            GridView.count(
-              crossAxisCount: 3,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              mainAxisSpacing: 8,
-              crossAxisSpacing: 8,
-              childAspectRatio: 1.3,
-              children: [
-                for (final (type, enabled) in types)
-                  _TypeChoice(
-                    type: type,
-                    current: _type,
-                    enabled: enabled,
-                    onTap: _selectType,
-                  ),
-              ],
-            ),
+            if (widget.contractorPayment) ...[
+              AppSelect<String>(
+                label: 'الخزنة',
+                value: _treasuryId,
+                options: [
+                  for (final item in widget.treasuries)
+                    AppSelectOption(
+                      value: item.id,
+                      label: item.name,
+                      subtitle: item.code,
+                    ),
+                ],
+                onChanged: (value) {
+                  if (value != null) setState(() => _treasuryId = value);
+                },
+              ),
+            ] else ...[
+              const _Label('نوع الحركة'),
+              GridView.count(
+                crossAxisCount: 3,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 8,
+                crossAxisSpacing: 8,
+                childAspectRatio: 1.3,
+                children: [
+                  for (final (type, enabled) in types)
+                    _TypeChoice(
+                      type: type,
+                      current: _type,
+                      enabled: enabled,
+                      onTap: _selectType,
+                    ),
+                ],
+              ),
+            ],
             const SizedBox(height: 16),
             if (_error != null) ...[
               MessagePanel(message: _error!),
@@ -2431,11 +2190,11 @@ class _MovementSheetState extends State<_MovementSheet> {
             AppAmountField(
               controller: _amount,
               enabled: !_saving,
-              currency: widget.treasury.currencyCode,
+              currency: _treasury.currencyCode,
               hint: _type == 'CORRECTION' || _type == 'DEPOSIT'
                   ? null
                   : 'رصيد الخزنة',
-              hintValue: money(widget.treasury.balance),
+              hintValue: money(_treasury.balance),
               validator: (value) => (double.tryParse(value ?? '') ?? 0) <= 0
                   ? 'أدخل مبلغًا صحيحًا'
                   : null,
@@ -2480,7 +2239,7 @@ class _MovementSheetState extends State<_MovementSheet> {
                 value: _destinationTreasuryId,
                 options: [
                   for (final item in widget.treasuries)
-                    if (item.id != widget.treasury.id)
+                    if (item.id != _treasury.id)
                       AppSelectOption(
                         value: item.id,
                         label: item.name,
@@ -2540,20 +2299,22 @@ class _MovementSheetState extends State<_MovementSheet> {
                 },
                 onChanged: (value) => setState(() => _costDirection = value!),
               ),
-              const SizedBox(height: 14),
-              const _Label('نوع المستند'),
-              AppSegmented<String>(
-                value: _evidenceType,
-                options: const [
-                  ('CONTRACTOR', 'مقاول', LucideIcons.users),
-                  ('INVOICE', 'فاتورة', LucideIcons.receipt),
-                ],
-                onChanged: (value) => setState(() {
-                  _evidenceType = value;
-                  _contractorId = null;
-                  _invoices = const [];
-                }),
-              ),
+              if (!widget.contractorPayment) ...[
+                const SizedBox(height: 14),
+                const _Label('نوع المستند'),
+                AppSegmented<String>(
+                  value: _evidenceType,
+                  options: const [
+                    ('CONTRACTOR', 'مقاول', LucideIcons.users),
+                    ('INVOICE', 'فاتورة', LucideIcons.receipt),
+                  ],
+                  onChanged: (value) => setState(() {
+                    _evidenceType = value;
+                    _contractorId = null;
+                    _invoices = const [];
+                  }),
+                ),
+              ],
               const SizedBox(height: 12),
               if (_evidenceType == 'CONTRACTOR')
                 _referenceSelect(
@@ -2582,42 +2343,21 @@ class _MovementSheetState extends State<_MovementSheet> {
                 ),
               const SizedBox(height: 12),
             ],
-            InkWell(
-              borderRadius: BorderRadius.circular(AppRadius.md),
-              onTap: _saving
-                  ? null
-                  : () async {
-                      final picked = await showAppDatePicker(
-                        context: context,
-                        initialDate:
-                            DateTime.tryParse(_entryDate) ?? DateTime.now(),
-                        firstDate: DateTime(2020),
-                        lastDate: DateTime.now(),
-                      );
-                      if (picked != null) {
-                        setState(() => _entryDate = formatIsoDate(picked));
-                      }
-                    },
-              child: InputDecorator(
-                decoration: const InputDecoration(
-                  labelText: 'التاريخ *',
-                  suffixIcon: Icon(LucideIcons.calendarDays, size: 18),
-                ),
-                child: Text(shortDate(_entryDate)),
-              ),
+            AppDateField(
+              label: 'التاريخ',
+              required: true,
+              value: _entryDate,
+              enabled: !_saving,
+              onChanged: (value) => setState(() => _entryDate = value),
             ),
             const SizedBox(height: 12),
-            TextFormField(
+            AppTextField(
+              label: _directExpense || _return ? 'البيان' : 'البيان (اختياري)',
+              required: _directExpense || _return,
               controller: _description,
-              textAlign: TextAlign.right,
+              enabled: !_saving,
               minLines: 2,
               maxLines: 4,
-              decoration: InputDecoration(
-                labelText: _directExpense || _return
-                    ? 'البيان *'
-                    : 'البيان (اختياري)',
-                alignLabelWithHint: true,
-              ),
               validator: (value) =>
                   (_directExpense || _return) &&
                       (value == null || value.trim().isEmpty)

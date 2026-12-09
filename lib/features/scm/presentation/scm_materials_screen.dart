@@ -8,8 +8,12 @@ import '../../../core/format/exact_decimal.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_select.dart';
 import '../../../core/widgets/app_sheet.dart';
+import '../../../core/widgets/app_text_field.dart';
 import '../../../core/widgets/app_table.dart';
-import '../../custody/presentation/custody_widgets.dart';
+import '../../../core/widgets/app_screen.dart';
+import '../../../core/widgets/app_skeleton.dart';
+import '../../../core/widgets/app_toast.dart';
+import '../../../core/widgets/app_dialogs.dart';
 import '../data/scm_repository.dart';
 import '../domain/scm_models.dart';
 
@@ -151,24 +155,14 @@ class _ScmMaterialsScreenState extends State<ScmMaterialsScreen> {
     ScmCatalogMaterial material,
     ScmMaterialConversion conversion,
   ) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('حذف تحويل الوحدة؟'),
-        content: Text('سيتم حذف وحدة ${conversion.unit.name} من الخامة.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('إلغاء'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('حذف'),
-          ),
-        ],
-      ),
+    final confirmed = await showAppConfirm(
+      context,
+      title: 'حذف تحويل الوحدة؟',
+      message: 'سيتم حذف وحدة ${conversion.unit.name} من الخامة.',
+      confirmLabel: 'حذف',
+      danger: true,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     try {
       await widget.repository.deleteMaterialConversion(
         material: material,
@@ -178,86 +172,66 @@ class _ScmMaterialsScreenState extends State<ScmMaterialsScreen> {
       await _load();
       _notify('تم حذف تحويل الوحدة');
     } catch (error) {
-      if (mounted) _notify(error.toString());
+      if (mounted) showAppErrorToast(context, error);
     }
   }
 
-  void _notify(String message) => ScaffoldMessenger.of(
-    context,
-  ).showSnackBar(SnackBar(content: Text(message)));
+  void _notify(String message) => showAppToast(context, message);
 
   @override
   Widget build(BuildContext context) {
     final rows = _filtered;
-    return RefreshIndicator(
+    return AppScreen(
+      title: 'الخامات',
+      subtitle: 'الخامات ووحدات الشراء والتحويل',
+      actions: [
+        if (widget.canManage)
+          AppAddButton(
+            key: const ValueKey('add-material-button'),
+            label: 'خامة جديدة',
+            onPressed: () => _edit(),
+          ),
+      ],
       onRefresh: _load,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
-        children: [
-          PageHeader(
-            title: 'الخامات',
-            subtitle: 'الخامات ووحدات الشراء والتحويل',
-            action: widget.canManage
-                ? AppAddButton(
-                    key: const ValueKey('add-material-button'),
-                    label: 'خامة جديدة',
-                    onPressed: () => _edit(),
-                  )
-                : null,
-          ),
-          const SizedBox(height: 14),
-          TextField(
-            controller: _search,
-            textAlign: TextAlign.right,
-            onChanged: (_) => setState(() {}),
-            decoration: InputDecoration(
-              hintText: 'ابحث باسم الخامة أو الكود…',
-              prefixIcon: const Icon(LucideIcons.search, size: 19),
-              suffixIcon: _search.text.isEmpty
-                  ? null
-                  : IconButton(
-                      onPressed: () {
-                        _search.clear();
-                        setState(() {});
-                      },
-                      icon: const Icon(LucideIcons.x, size: 18),
-                    ),
-            ),
-          ),
-          if (_loading && _materials != null) ...[
-            const SizedBox(height: 10),
-            const LinearProgressIndicator(minHeight: 2),
-          ],
-          const SizedBox(height: 12),
-          if (_error != null)
-            MessagePanel(message: _error!, onRetry: _load)
-          else if (_loading && _materials == null)
-            const Padding(
-              padding: EdgeInsets.all(48),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (rows.isEmpty)
-            const AppEmptyState(
-              icon: LucideIcons.packageOpen,
-              title: 'لا توجد خامات مطابقة',
-            )
-          else
-            for (final material in rows) ...[
-              _MaterialCard(
-                material: material,
-                canManage: widget.canManage,
-                onEdit: () => _edit(material),
-                onAddConversion: () => _conversion(material),
-                onEditConversion: (conversion) =>
-                    _conversion(material, conversion),
-                onDeleteConversion: (conversion) =>
-                    _deleteConversion(material, conversion),
-              ),
-              const SizedBox(height: 10),
-            ],
+      body: [
+        AppTextField(
+          label: '',
+          hint: 'ابحث باسم الخامة أو الكود…',
+          controller: _search,
+          prefixIcon: LucideIcons.search,
+          textInputAction: TextInputAction.search,
+          onChanged: (_) => setState(() {}),
+        ),
+        if (_loading && _materials != null) ...[
+          const SizedBox(height: 10),
+          const LinearProgressIndicator(minHeight: 2),
         ],
-      ),
+        const SizedBox(height: 12),
+        if (_error != null)
+          AppErrorPanel(error: _error, onRetry: _load)
+        else if (_loading && _materials == null)
+          const AppSkeletonList(rows: 3)
+        else if (rows.isEmpty)
+          const AppEmptyState(
+            icon: LucideIcons.packageOpen,
+            title: 'لا توجد خامات مطابقة',
+          )
+        else
+          for (final material in rows) ...[
+            _MaterialCard(
+              material: material,
+              canManage: widget.canManage,
+              onEdit: () => _edit(material),
+              onAddConversion: () => _conversion(material),
+              onEditConversion: (conversion) =>
+                  _conversion(material, conversion),
+              onDeleteConversion: (conversion) =>
+                  _deleteConversion(material, conversion),
+            ),
+            const SizedBox(height: 10),
+          ],
+        const SizedBox(height: 24),
+      ],
     );
   }
 }
@@ -488,23 +462,21 @@ class _MaterialSheetState extends State<_MaterialSheet> {
                 style: const TextStyle(color: AppTokens.danger),
               ),
             ),
-          TextFormField(
+          AppTextField(
+            label: 'كود الخامة',
+            required: true,
+            hint: 'مثال: CEM-001',
             controller: _code,
             textDirection: TextDirection.ltr,
-            decoration: const InputDecoration(
-              labelText: 'كود الخامة *',
-              hintText: 'مثال: CEM-001',
-            ),
             maxLength: 50,
             validator: _required,
           ),
           const SizedBox(height: 10),
-          TextFormField(
+          AppTextField(
+            label: 'اسم الخامة',
+            required: true,
+            hint: 'مثال: أسمنت بورتلاندي',
             controller: _name,
-            decoration: const InputDecoration(
-              labelText: 'اسم الخامة *',
-              hintText: 'مثال: أسمنت بورتلاندي',
-            ),
             maxLength: 200,
             validator: _required,
           ),
@@ -532,17 +504,16 @@ class _MaterialSheetState extends State<_MaterialSheet> {
             style: TextStyle(color: context.tokens.muted, fontSize: 11.5),
           ),
           const SizedBox(height: 12),
-          TextFormField(
+          AppTextField(
+            label: 'وصف الخامة',
             controller: _description,
             minLines: 3,
             maxLines: 5,
             maxLength: 1000,
-            decoration: const InputDecoration(labelText: 'وصف الخامة'),
           ),
-          SwitchListTile.adaptive(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('الخامة نشطة'),
-            subtitle: const Text('تظهر في طلبات وأوامر الشراء'),
+          AppSwitchTile(
+            label: 'الخامة نشطة',
+            hint: 'تظهر في طلبات وأوامر الشراء',
             value: _active,
             onChanged: (value) => setState(() => _active = value),
           ),
@@ -655,38 +626,35 @@ class _MaterialConversionSheetState extends State<_MaterialConversionSheet> {
             onChanged: (value) => setState(() => _unitId = value ?? ''),
           ),
           const SizedBox(height: 12),
-          TextFormField(
+          AppTextField(
+            label: 'معامل التحويل للوحدة الأساسية',
+            required: true,
+            helper: 'مثال: الطن = 1000 ${widget.material.baseUnit.name}',
             controller: _factor,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             inputFormatters: [
               FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
             ],
-            decoration: InputDecoration(
-              labelText: 'معامل التحويل للوحدة الأساسية *',
-              helperText: 'مثال: الطن = 1000 ${widget.material.baseUnit.name}',
-            ),
             validator: _positive,
           ),
           const SizedBox(height: 12),
-          TextFormField(
+          AppTextField(
+            label: 'حجم عبوة الشراء',
+            hint: 'اختياري',
             controller: _increment,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             inputFormatters: [
               FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
             ],
-            decoration: const InputDecoration(
-              labelText: 'حجم عبوة الشراء',
-              hintText: 'اختياري',
-            ),
             validator: (value) =>
                 value == null || value.trim().isEmpty ? null : _positive(value),
           ),
           const SizedBox(height: 12),
-          TextFormField(
+          AppTextField(
+            label: 'ملاحظات',
             controller: _notes,
             minLines: 2,
             maxLines: 4,
-            decoration: const InputDecoration(labelText: 'ملاحظات'),
           ),
         ],
       ),

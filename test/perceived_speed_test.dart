@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fundflow_mob/core/cache/last_seen_cache.dart';
 import 'package:fundflow_mob/core/network/api_client.dart';
 import 'package:fundflow_mob/core/theme/app_theme.dart';
+import 'package:fundflow_mob/core/widgets/monetizer_loader.dart';
 import 'package:fundflow_mob/features/dashboard/data/dashboard_repository.dart';
 import 'package:fundflow_mob/features/dashboard/domain/dashboard_models.dart';
 import 'package:fundflow_mob/features/dashboard/presentation/dashboard_screen.dart';
@@ -58,7 +59,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(MonetizerLoader), findsNothing);
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/phase1_skeleton_390x844.png'),

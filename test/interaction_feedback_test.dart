@@ -26,6 +26,10 @@ void main() {
           .setMockMethodCallHandler(SystemChannels.platform, null),
     );
 
+    // Keep the loader still for a deterministic visual comparison.
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
     var pressed = false;
     await tester.pumpWidget(
       MaterialApp(
@@ -90,6 +94,11 @@ void main() {
     );
     expect(find.text('جارٍ الحفظ…'), findsOneWidget);
     expect(find.text('تم الحفظ'), findsOneWidget);
+    final image = tester.widget<Image>(find.byType(Image));
+    await tester.runAsync(
+      () => precacheImage(image.image, tester.element(find.byType(Image))),
+    );
+    await tester.pump();
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/phase2_touch_feedback_390x844.png'),

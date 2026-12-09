@@ -157,6 +157,7 @@ class LedgerItem {
     this.version = 0,
     this.senderId,
     this.recipientId,
+    this.sourceType,
   });
 
   factory LedgerItem.fromExpense(Map<String, dynamic> json) => LedgerItem(
@@ -175,6 +176,8 @@ class LedgerItem {
         (json['evidenceType'] == 'INVOICE' ? 'فاتورة' : '—'),
     approval: json['status'] == 'REJECTED'
         ? 'مرفوض'
+        : json['status'] == 'PENDING'
+        ? 'بانتظار اعتماد المستند'
         : json['approverName']?.toString() ?? 'اعتماد تلقائي',
     settlement: json['settled'] == true ? 'تمت التصفية' : 'غير مصفّى',
     kind: LedgerKind.expense,
@@ -201,6 +204,7 @@ class LedgerItem {
         )
         .toList(growable: false),
     version: (json['version'] as num?)?.toInt() ?? 0,
+    sourceType: json['sourceType']?.toString(),
   );
 
   factory LedgerItem.fromLedgerRow(Map<String, dynamic> row) {
@@ -295,8 +299,24 @@ class LedgerItem {
   final String? senderId;
   final String? recipientId;
 
+  /// The document that made the expense (CASH_PURCHASE); null for a hand
+  /// entry. Such a line is never edited alone: rejecting it rejects the
+  /// document.
+  final String? sourceType;
+
   bool get rejected => status == 'REJECTED';
+
+  /// Waits, unposted, for its document's approval chain.
+  bool get pendingDocument => status == 'PENDING';
+  bool get fromDocument => sourceType != null;
 }
+
+/// Names the document an expense came from.
+String expenseSourceLabel(String? sourceType) => switch (sourceType) {
+  'CASH_PURCHASE' => 'فاتورة نقدية',
+  null => '',
+  _ => 'مستند آخر',
+};
 
 class ExpenseInvoice {
   const ExpenseInvoice({
@@ -533,12 +553,29 @@ class NamedOption {
   final String code;
 }
 
+class CustodyFundingMovement {
+  const CustodyFundingMovement(this.referenceNo, this.entryDate, this.amount);
+
+  factory CustodyFundingMovement.fromJson(Map<String, dynamic> json) =>
+      CustodyFundingMovement(
+        json['referenceNo'].toString(),
+        json['entryDate'].toString(),
+        json['amount'].toString(),
+      );
+
+  final String referenceNo;
+  final String entryDate;
+  final String amount;
+}
+
 class CustodyRequestItem {
   const CustodyRequestItem({
     required this.id,
     this.requesterId = '',
     this.centerId = '',
     this.fundingStatus = 'NONE',
+    this.fundedAmount,
+    this.fundingMovements = const [],
     required this.requesterName,
     required this.centerName,
     required this.amount,
@@ -555,6 +592,11 @@ class CustodyRequestItem {
         requesterId: json['requesterId']?.toString() ?? '',
         centerId: json['centerId']?.toString() ?? '',
         fundingStatus: json['fundingStatus']?.toString() ?? 'NONE',
+        fundedAmount: json['fundedAmount']?.toString(),
+        fundingMovements: (json['fundingMovements'] as List<dynamic>? ?? [])
+            .whereType<Map<String, dynamic>>()
+            .map(CustodyFundingMovement.fromJson)
+            .toList(),
         requesterName: json['requesterName']?.toString() ?? '',
         centerName: json['centerName']?.toString() ?? '',
         amount: json['amount']?.toString() ?? '0',
@@ -580,6 +622,8 @@ class CustodyRequestItem {
 
   /// NONE, PENDING (a treasury funding awaits review) or FUNDED.
   final String fundingStatus;
+  final String? fundedAmount;
+  final List<CustodyFundingMovement> fundingMovements;
 
   bool get awaitingFunding => status == 'APPROVED' && fundingStatus == 'NONE';
 }
@@ -617,4 +661,35 @@ class CustodyTransferItem {
   final String? description;
   final String createdAt;
   final String? receivedAt;
+}
+
+/// One employee's current custody balance in the company («أرصدة العهد»,
+/// GET /api/custody/balances). [custodyId] is null for a member with no
+/// custody opened.
+class CompanyCustodyBalance {
+  const CompanyCustodyBalance({
+    required this.ownerId,
+    required this.custodyId,
+    required this.name,
+    required this.code,
+    required this.currencyCode,
+    required this.remaining,
+  });
+
+  factory CompanyCustodyBalance.fromJson(Map<String, dynamic> json) =>
+      CompanyCustodyBalance(
+        ownerId: json['ownerId'].toString(),
+        custodyId: json['custodyId']?.toString(),
+        name: json['name']?.toString() ?? '—',
+        code: json['code']?.toString() ?? '',
+        currencyCode: json['currencyCode']?.toString(),
+        remaining: json['remaining']?.toString() ?? '0',
+      );
+
+  final String ownerId;
+  final String? custodyId;
+  final String name;
+  final String code;
+  final String? currencyCode;
+  final String remaining;
 }

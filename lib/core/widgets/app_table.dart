@@ -1,9 +1,12 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import 'app_buttons.dart';
+import 'monetizer_loader.dart';
 import '../theme/app_theme.dart';
+import '../theme/app_text.dart';
+
+export '../theme/app_text.dart' show AppTone;
 
 class AppTableColumn {
   const AppTableColumn(this.label, this.width, {this.numeric = false});
@@ -14,9 +17,14 @@ class AppTableColumn {
   final bool numeric;
 }
 
-/// The ledger table used by every statement screen: a horizontally scrolling
-/// card with a header row and tappable rows that open details in a sheet.
-class AppDataTable<T> extends StatelessWidget {
+/// The ledger table used by every statement screen: a card with a header row
+/// and tappable rows that open details in a sheet.
+///
+/// On a phone a wide table keeps its first column (what the row is) pinned at
+/// the start while the other columns scroll sideways under it, with a soft
+/// shadow on each side that still has columns to show. A narrow table simply
+/// stretches to the card.
+class AppDataTable<T> extends StatefulWidget {
   const AppDataTable({
     super.key,
     required this.columns,
@@ -26,6 +34,7 @@ class AppDataTable<T> extends StatelessWidget {
     this.rowColor,
     this.loading = false,
     this.empty,
+    this.pinFirst = true,
   });
 
   final List<AppTableColumn> columns;
@@ -36,13 +45,153 @@ class AppDataTable<T> extends StatelessWidget {
   final bool loading;
   final Widget? empty;
 
+  /// Keeps the first column in place when the table scrolls sideways.
+  final bool pinFirst;
+
   static const headerHeight = 40.0;
   static const rowHeight = 58.0;
 
   @override
+  State<AppDataTable<T>> createState() => _AppDataTableState<T>();
+}
+
+class _AppDataTableState<T> extends State<AppDataTable<T>> {
+  final _scroll = ScrollController();
+  bool _before = false;
+  bool _after = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_measure);
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _measure() {
+    if (!_scroll.hasClients) return;
+    final position = _scroll.position;
+    final before = position.extentBefore > 1;
+    final after = position.extentAfter > 1;
+    if (before != _before || after != _after) {
+      setState(() {
+        _before = before;
+        _after = after;
+      });
+    }
+  }
+
+  Widget _header(BuildContext context, int i, double width) => _Cell(
+    width: width,
+    numeric: widget.columns[i].numeric,
+    child: Text(
+      widget.columns[i].label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: 11.5,
+        fontWeight: FontWeight.w700,
+        color: context.tokens.muted,
+      ),
+    ),
+  );
+
+  /// One column band (the pinned one or the scrolling rest): its header and
+  /// the same slice of every row, all at fixed heights so both bands line up.
+  Widget _band(
+    BuildContext context, {
+    required List<int> indexes,
+    required List<double> widths,
+    required List<List<Widget>> cells,
+  }) {
+    final tokens = context.tokens;
+    final rows = widget.rows;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          height: AppDataTable.headerHeight,
+          decoration: BoxDecoration(
+            color: tokens.sunken,
+            border: Border(bottom: BorderSide(color: tokens.line)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [for (final i in indexes) _header(context, i, widths[i])],
+          ),
+        ),
+        for (final (r, row) in rows.indexed)
+          Material(
+            color: widget.rowColor?.call(row) ?? Colors.white,
+            child: InkWell(
+              onTap: widget.onTap == null || widget.loading
+                  ? null
+                  : () => widget.onTap!(row),
+              child: Container(
+                height: AppDataTable.rowHeight,
+                decoration: r == 0
+                    ? null
+                    : BoxDecoration(
+                        border: Border(top: BorderSide(color: tokens.line)),
+                      ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final i in indexes)
+                      _Cell(
+                        width: widths[i],
+                        numeric: widget.columns[i].numeric,
+                        child: cells[r][i],
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _shadow({required bool visible, required bool start}) =>
+      PositionedDirectional(
+        top: 0,
+        bottom: 0,
+        start: start ? 0 : null,
+        end: start ? null : 0,
+        width: 14,
+        child: IgnorePointer(
+          child: AnimatedOpacity(
+            opacity: visible ? 1 : 0,
+            duration: AppMotion.duration(context, AppMotion.feedback),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: start
+                      ? AlignmentDirectional.centerStart
+                      : AlignmentDirectional.centerEnd,
+                  end: start
+                      ? AlignmentDirectional.centerEnd
+                      : AlignmentDirectional.centerStart,
+                  colors: [
+                    Colors.black.withValues(alpha: .08),
+                    Colors.black.withValues(alpha: 0),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+  @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    if (rows.isEmpty) {
+    final columns = widget.columns;
+    if (widget.rows.isEmpty) {
       return Container(
         width: double.infinity,
         decoration: BoxDecoration(
@@ -50,12 +199,12 @@ class AppDataTable<T> extends StatelessWidget {
           borderRadius: BorderRadius.circular(18),
           border: Border.all(color: tokens.line),
         ),
-        child: loading
+        child: widget.loading
             ? const Padding(
                 padding: EdgeInsets.all(40),
-                child: Center(child: CircularProgressIndicator()),
+                child: Center(child: MonetizerLoader()),
               )
-            : empty ??
+            : widget.empty ??
                   const AppEmptyState(
                     icon: LucideIcons.inbox,
                     title: 'لا توجد بيانات مطابقة',
@@ -63,6 +212,7 @@ class AppDataTable<T> extends StatelessWidget {
       );
     }
     final natural = columns.fold<double>(0, (sum, c) => sum + c.width);
+    final cells = [for (final row in widget.rows) widget.cells(row)];
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -72,75 +222,58 @@ class AppDataTable<T> extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          // Narrow tables stretch to the card; wide ones scroll sideways.
-          final scale = math.max(1.0, constraints.maxWidth / natural);
+          final fits = natural <= constraints.maxWidth;
+          // Narrow tables stretch to the card.
+          final scale = fits ? constraints.maxWidth / natural : 1.0;
           final widths = [for (final c in columns) c.width * scale];
+          final pin = !fits && widget.pinFirst && columns.length > 1;
+          final all = [for (var i = 0; i < columns.length; i++) i];
+          WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
+          final scrolling = SingleChildScrollView(
+            controller: _scroll,
+            scrollDirection: Axis.horizontal,
+            physics: const ClampingScrollPhysics(),
+            child: _band(
+              context,
+              indexes: pin ? all.sublist(1) : all,
+              widths: widths,
+              cells: cells,
+            ),
+          );
           return AnimatedOpacity(
-            opacity: loading ? .55 : 1,
+            opacity: widget.loading ? .55 : 1,
             duration: AppMotion.duration(context, AppMotion.feedback),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              physics: const ClampingScrollPhysics(),
-              child: SizedBox(
-                width: natural * scale,
-                child: Column(
-                  children: [
-                    Container(
-                      height: headerHeight,
-                      color: tokens.sunken,
-                      child: Row(
-                        children: [
-                          for (var i = 0; i < columns.length; i++)
-                            _Cell(
-                              width: widths[i],
-                              numeric: columns[i].numeric,
-                              child: Text(
-                                columns[i].label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: tokens.muted,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                    for (final row in rows)
-                      Material(
-                        color: rowColor?.call(row) ?? Colors.white,
-                        child: InkWell(
-                          onTap: onTap == null || loading
-                              ? null
-                              : () => onTap!(row),
-                          child: Container(
-                            constraints: const BoxConstraints(
-                              minHeight: rowHeight,
-                            ),
-                            decoration: BoxDecoration(
-                              border: Border(
-                                top: BorderSide(color: tokens.line),
-                              ),
-                            ),
-                            child: Row(
-                              children: [
-                                for (final (i, cell) in cells(row).indexed)
-                                  _Cell(
-                                    width: widths[i],
-                                    numeric: columns[i].numeric,
-                                    child: cell,
-                                  ),
-                              ],
-                            ),
-                          ),
+            child: fits
+                ? scrolling
+                : Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (pin) ...[
+                        _band(
+                          context,
+                          indexes: const [0],
+                          widths: widths,
+                          cells: cells,
+                        ),
+                        Container(
+                          width: 1,
+                          height:
+                              AppDataTable.headerHeight +
+                              widget.rows.length * AppDataTable.rowHeight,
+                          color: tokens.line,
+                        ),
+                      ],
+                      Expanded(
+                        child: Stack(
+                          children: [
+                            scrolling,
+                            _shadow(visible: _before, start: true),
+                            _shadow(visible: _after, start: false),
+                          ],
                         ),
                       ),
-                  ],
-                ),
-              ),
-            ),
+                    ],
+                  ),
           );
         },
       ),
@@ -158,11 +291,13 @@ class _Cell extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     width: width,
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
     alignment: numeric
         ? AlignmentDirectional.centerEnd
         : AlignmentDirectional.centerStart,
     child: DefaultTextStyle.merge(
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
       style: TextStyle(
         fontSize: 13,
         height: 1.4,
@@ -272,8 +407,6 @@ class AppMoney extends StatelessWidget {
   }
 }
 
-enum AppTone { success, danger, warning, info, neutral, snag }
-
 /// A small status label. Colour is never the only signal: the text says it.
 class AppTag extends StatelessWidget {
   const AppTag(this.label, {super.key, this.tone = AppTone.neutral, this.icon});
@@ -285,14 +418,7 @@ class AppTag extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    final (fg, bg) = switch (tone) {
-      AppTone.success => (AppTokens.success, AppTokens.successTint),
-      AppTone.danger => (AppTokens.danger, AppTokens.dangerTint),
-      AppTone.warning => (AppTokens.warning, AppTokens.warningTint),
-      AppTone.info => (AppTokens.info, AppTokens.infoTint),
-      AppTone.snag => (AppTokens.snag, AppTokens.snagTint),
-      AppTone.neutral => (tokens.ink, tokens.sunken),
-    };
+    final (fg, bg) = (tone.foreground(tokens), tone.background(tokens));
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
@@ -307,14 +433,18 @@ class AppTag extends StatelessWidget {
             Icon(icon, size: 12, color: fg),
             const SizedBox(width: 4),
           ],
-          Text(
-            label,
-            maxLines: 1,
-            style: TextStyle(
-              fontSize: 11,
-              height: 1.5,
-              fontWeight: FontWeight.w700,
-              color: fg,
+          // A narrow table cell shortens the label rather than overflow.
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                height: 1.5,
+                fontWeight: FontWeight.w700,
+                color: fg,
+              ),
             ),
           ),
         ],
@@ -448,4 +578,87 @@ class _StateIllustration extends StatelessWidget {
       ],
     ),
   );
+}
+
+/// The row above a table: its name, how many records it holds and the one
+/// "add" for it. Every tabbed screen puts its add here, never in a row of
+/// its own. Without [onAdd] (no permission) only the title shows.
+class AppTableHeader extends StatelessWidget {
+  const AppTableHeader({
+    super.key,
+    required this.title,
+    this.count,
+    this.addLabel,
+    this.onAdd,
+    this.addIcon,
+    this.trailing,
+  });
+
+  final String title;
+
+  /// Records in the table; null hides the count (not known yet).
+  final int? count;
+  final String? addLabel;
+  final VoidCallback? onAdd;
+
+  /// Replaces the «+» when the action manages rather than adds.
+  final IconData? addIcon;
+
+  /// Another small control instead of, or beside, the add button.
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(4, 2, 0, 8),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 40),
+        child: Row(
+          children: [
+            Expanded(
+              child: Semantics(
+                header: true,
+                child: Text.rich(
+                  TextSpan(
+                    text: title,
+                    children: [
+                      if (count != null)
+                        TextSpan(
+                          text: '  ·  $count',
+                          style: TextStyle(
+                            color: tokens.muted,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                    ],
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: tokens.ink,
+                  ),
+                ),
+              ),
+            ),
+            if (trailing != null) ...[
+              const SizedBox(width: AppSpace.xs),
+              trailing!,
+            ],
+            if (addLabel != null && onAdd != null) ...[
+              const SizedBox(width: AppSpace.xs),
+              AppAddButton(
+                label: addLabel!,
+                onPressed: onAdd,
+                icon: addIcon ?? LucideIcons.plus,
+                compact: true,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 }

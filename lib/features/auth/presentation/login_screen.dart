@@ -2,8 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/widgets/monetizer_loader.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/public_links.dart';
+import '../../../core/widgets/app_toast.dart';
+import '../../../core/theme/app_text.dart';
+import '../../../core/widgets/app_dialogs.dart';
+import '../../../core/widgets/app_text_field.dart';
 import '../application/auth_controller.dart';
 import '../data/biometric_auth_coordinator.dart';
 
@@ -76,36 +81,23 @@ class _LoginScreenState extends State<LoginScreen> {
           'تفعيل',
         ),
       };
-      final bind = await showDialog<bool>(
-        context: context,
-        barrierDismissible: false,
-        builder: (context) => AlertDialog(
-          title: Text(title),
-          content: Text(message),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('دخول فقط'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(action),
-            ),
-          ],
-        ),
+      final bind = await showAppConfirm(
+        context,
+        title: title,
+        message: message,
+        confirmLabel: action,
+        cancelLabel: 'دخول فقط',
+        icon: LucideIcons.smartphone,
+        dismissible: false,
       );
-      if (bind == true) {
+      if (bind) {
         final awaiting = await widget.controller.bindOfferedDevice();
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(switch (awaiting) {
-                null => widget.controller.errorMessage ?? 'تعذر ربط الجهاز',
-                true => 'تم إرسال طلب ربط الجهاز لمديرك المباشر',
-                false => 'تم ربط الجهاز بحسابك',
-              }),
-            ),
-          );
+          showAppToast(context, switch (awaiting) {
+            null => widget.controller.errorMessage ?? 'تعذر ربط الجهاز',
+            true => 'تم إرسال طلب ربط الجهاز لمديرك المباشر',
+            false => 'تم ربط الجهاز بحسابك',
+          }, tone: awaiting == null ? AppTone.danger : AppTone.success);
         }
       }
       widget.controller.completeLogin();
@@ -397,11 +389,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                             child: widget.controller.submitting
                                                 ? const SizedBox.square(
                                                     dimension: 22,
-                                                    child:
-                                                        CircularProgressIndicator(
-                                                          strokeWidth: 2.4,
-                                                          color: Colors.white,
-                                                        ),
+                                                    child: MonetizerLoader(),
                                                   )
                                                 : const Row(
                                                     mainAxisAlignment:
@@ -549,64 +537,23 @@ class _LoginField extends StatelessWidget {
   final List<TextInputFormatter>? inputFormatters;
   final ValueChanged<String>? onSubmitted;
 
+  /// The shared field, with the sign-in hints for the password manager.
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: 18),
-    child: TextFormField(
+    child: AppTextField(
+      label: label,
       controller: controller,
+      prefixIcon: icon,
+      suffix: suffixIcon,
       obscureText: obscureText,
       textCapitalization: textCapitalization,
       autofillHints: autofillHints,
       textInputAction: textInputAction,
       inputFormatters: inputFormatters,
-      onFieldSubmitted: onSubmitted,
-      scrollPadding: const EdgeInsets.fromLTRB(24, 24, 24, 96),
+      onSubmitted: onSubmitted,
       textDirection: TextDirection.ltr,
       textAlign: TextAlign.right,
-      style: const TextStyle(
-        color: AppColors.petrolDark,
-        fontSize: 16,
-        fontWeight: FontWeight.w600,
-      ),
-      decoration: InputDecoration(
-        labelText: label,
-        floatingLabelBehavior: FloatingLabelBehavior.always,
-        floatingLabelAlignment: FloatingLabelAlignment.start,
-        labelStyle: const TextStyle(
-          color: AppColors.muted,
-          fontSize: 13,
-          fontWeight: FontWeight.w700,
-        ),
-        floatingLabelStyle: const TextStyle(
-          color: AppColors.petrol,
-          fontSize: 13,
-          fontWeight: FontWeight.w800,
-        ),
-        filled: true,
-        fillColor: const Color(0xFFF8FBFA),
-        prefixIcon: Icon(icon, size: 19, color: AppColors.petrol),
-        suffixIcon: suffixIcon,
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 14,
-          vertical: 17,
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(15),
-          borderSide: const BorderSide(color: Color(0xFFCADDD7)),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(15),
-          borderSide: const BorderSide(color: AppColors.petrol, width: 1.7),
-        ),
-        errorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(15),
-          borderSide: const BorderSide(color: AppColors.danger),
-        ),
-        focusedErrorBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(15),
-          borderSide: const BorderSide(color: AppColors.danger, width: 1.7),
-        ),
-      ),
       validator: (value) =>
           value == null || value.trim().isEmpty ? '$label مطلوب' : null,
     ),

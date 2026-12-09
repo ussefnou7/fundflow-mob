@@ -161,7 +161,7 @@ void main() {
     await tester.tap(find.text('مراكز التكلفة'));
     await tester.pumpAndSettle();
     expect(find.text('مشروع العاصمة'), findsOneWidget);
-    await tester.tap(find.text('إدارة مراكز التكلفة'));
+    await tester.tap(find.text('إدارة المراكز'));
     await tester.pumpAndSettle();
     expect(find.text('1 محدد'), findsOneWidget);
     await expectLater(

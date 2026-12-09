@@ -143,8 +143,10 @@ void main() {
       matchesGoldenFile('goldens/workspace_crm_menu_390x844.png'),
     );
 
-    Navigator.of(tester.element(find.byType(Drawer))).pop();
+    // One short swipe toward the edge closes the menu all the way.
+    await tester.drag(find.byType(Drawer), const Offset(30, 0));
     await tester.pumpAndSettle();
+    expect(find.byType(Drawer), findsNothing);
     await tester.tap(companyHeader);
     await tester.pumpAndSettle();
     expect(find.byType(BottomSheet), findsNothing);
@@ -190,6 +192,36 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('لوحة المتابعة'), findsOneWidget);
     expect(dashboard.loadCalls, dashboardLoadsBeforeLeaving);
+
+    // Reading down a page slides the bar away; the first scroll up returns
+    // it. A short screen makes the dashboard long enough to scroll.
+    tester.view.physicalSize = const Size(390, 120);
+    await tester.pumpAndSettle();
+    final menu = find.byTooltip('فتح القائمة').hitTestable();
+    expect(menu, findsOneWidget);
+    final page = find
+        .byWidgetPredicate(
+          (widget) =>
+              widget is Scrollable &&
+              widget.axisDirection == AxisDirection.down,
+        )
+        .hitTestable()
+        .first;
+    await tester.drag(page, const Offset(0, -300));
+    await tester.pumpAndSettle();
+    expect(
+      tester.state<ScrollableState>(page).position.extentBefore,
+      greaterThan(64),
+    );
+    expect(menu, findsNothing);
+    // Pulling past the end and letting go must not bring the bar back: the
+    // page's own position corrections never move it, so it cannot bounce.
+    await tester.drag(page, const Offset(0, -2000));
+    await tester.pumpAndSettle();
+    expect(menu, findsNothing);
+    await tester.drag(page, const Offset(0, 80));
+    await tester.pumpAndSettle();
+    expect(menu, findsOneWidget);
   });
 }
 

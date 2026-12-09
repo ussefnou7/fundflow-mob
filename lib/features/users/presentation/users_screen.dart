@@ -3,13 +3,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_pagination.dart';
 import '../../../core/widgets/app_select.dart';
 import '../../../core/widgets/app_sheet.dart';
 import '../../../core/widgets/app_table.dart';
-import '../../custody/presentation/custody_widgets.dart';
+import '../../../core/widgets/app_screen.dart';
+import '../../../core/widgets/app_toast.dart';
+import '../../../core/widgets/app_text_field.dart';
 import '../data/users_repository.dart';
 import '../domain/user_models.dart';
 import 'user_file_screen.dart';
@@ -124,9 +125,7 @@ class _UsersScreenState extends State<UsersScreen> {
       ),
     );
     if (saved == null || !mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('تمت إضافة المستخدم')));
+    showAppToast(context, 'تمت إضافة المستخدم');
     setState(() => _openedId = saved.id);
   }
 
@@ -148,137 +147,115 @@ class _UsersScreenState extends State<UsersScreen> {
         },
       );
     }
-    final tokens = context.tokens;
     final rows = _result?.items ?? const <AppUserRecord>[];
     final roles = _options?.roles ?? const [];
-    return RefreshIndicator(
+    return AppScreen(
+      title: 'المستخدمون',
+      subtitle: '${_result?.total ?? 0} مستخدم',
+      actions: [
+        if (widget.canManage && _options != null)
+          AppAddButton(label: 'مستخدم جديد', onPressed: _create),
+      ],
       onRefresh: _load,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
-        children: [
-          PageHeader(
-            title: 'المستخدمون',
-            subtitle: '${_result?.total ?? 0} مستخدم',
-            action: widget.canManage && _options != null
-                ? AppAddButton(label: 'مستخدم جديد', onPressed: _create)
-                : null,
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _search,
-            textAlign: TextAlign.right,
-            onChanged: _onSearch,
-            decoration: InputDecoration(
-              hintText: 'ابحث بالاسم أو الكود أو اسم الدخول…',
-              fillColor: Colors.white,
-              prefixIcon: const Icon(LucideIcons.search, size: 19),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(16),
-                borderSide: BorderSide(color: tokens.line),
+      body: [
+        AppTextField(
+          label: '',
+          hint: 'ابحث بالاسم أو الكود أو اسم الدخول…',
+          controller: _search,
+          prefixIcon: LucideIcons.search,
+          textInputAction: TextInputAction.search,
+          onChanged: _onSearch,
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: AppSelect<String>(
+                compact: true,
+                label: 'الحالة',
+                value: _status,
+                options: const [
+                  AppSelectOption(value: '', label: 'نشط وغير نشط'),
+                  AppSelectOption(value: 'true', label: 'نشط'),
+                  AppSelectOption(value: 'false', label: 'غير نشط'),
+                ],
+                onChanged: (value) {
+                  setState(() {
+                    _status = value ?? '';
+                    _page = 0;
+                  });
+                  _load();
+                },
               ),
-              suffixIcon: _search.text.isEmpty
-                  ? null
-                  : IconButton(
-                      tooltip: 'مسح البحث',
-                      onPressed: () {
-                        _search.clear();
-                        _onSearch('');
-                      },
-                      icon: const Icon(LucideIcons.x, size: 18),
-                    ),
             ),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
+            if (roles.isNotEmpty) ...[
+              const SizedBox(width: 10),
               Expanded(
                 child: AppSelect<String>(
                   compact: true,
-                  label: 'الحالة',
-                  value: _status,
-                  options: const [
-                    AppSelectOption(value: '', label: 'نشط وغير نشط'),
-                    AppSelectOption(value: 'true', label: 'نشط'),
-                    AppSelectOption(value: 'false', label: 'غير نشط'),
+                  label: 'الدور',
+                  value: _roleId,
+                  options: [
+                    const AppSelectOption(value: '', label: 'كل الأدوار'),
+                    for (final role in roles)
+                      AppSelectOption(value: role.id, label: role.name),
                   ],
                   onChanged: (value) {
                     setState(() {
-                      _status = value ?? '';
+                      _roleId = value ?? '';
                       _page = 0;
                     });
                     _load();
                   },
                 ),
               ),
-              if (roles.isNotEmpty) ...[
-                const SizedBox(width: 10),
-                Expanded(
-                  child: AppSelect<String>(
-                    compact: true,
-                    label: 'الدور',
-                    value: _roleId,
-                    options: [
-                      const AppSelectOption(value: '', label: 'كل الأدوار'),
-                      for (final role in roles)
-                        AppSelectOption(value: role.id, label: role.name),
-                    ],
-                    onChanged: (value) {
-                      setState(() {
-                        _roleId = value ?? '';
-                        _page = 0;
-                      });
-                      _load();
-                    },
-                  ),
-                ),
-              ],
+            ],
+          ],
+        ),
+        const SizedBox(height: 12),
+        if (_error != null)
+          AppErrorPanel(error: _error, onRetry: _load)
+        else
+          AppDataTable<AppUserRecord>(
+            loading: _loading,
+            rows: rows,
+            onTap: (user) => setState(() => _openedId = user.id),
+            empty: const AppEmptyState(
+              icon: LucideIcons.usersRound,
+              title: 'لا يوجد مستخدمون مطابقون',
+            ),
+            columns: const [
+              AppTableColumn('المستخدم', 170),
+              AppTableColumn('الدور', 100),
+              AppTableColumn('الحالة', 88),
+            ],
+            cells: (user) => [
+              AppTableTitle(
+                title: user.name,
+                subtitle: '\u2066@${user.username}\u2069 · ${user.code}',
+              ),
+              Text(user.roleName ?? '—', maxLines: 2),
+              AppTag(
+                user.active ? 'نشط' : 'غير نشط',
+                tone: user.active ? AppTone.success : AppTone.danger,
+              ),
             ],
           ),
+        if (_result != null && _result!.total > 0) ...[
           const SizedBox(height: 12),
-          if (_error != null)
-            MessagePanel(message: _error!, onRetry: _load)
-          else
-            AppDataTable<AppUserRecord>(
-              loading: _loading,
-              rows: rows,
-              onTap: (user) => setState(() => _openedId = user.id),
-              empty: const AppEmptyState(
-                icon: LucideIcons.usersRound,
-                title: 'لا يوجد مستخدمون مطابقون',
-              ),
-              columns: const [
-                AppTableColumn('المستخدم', 170),
-                AppTableColumn('الدور', 100),
-                AppTableColumn('الحالة', 88),
-              ],
-              cells: (user) => [
-                AppTableTitle(
-                  title: user.name,
-                  subtitle: '\u2066@${user.username}\u2069 · ${user.code}',
-                ),
-                Text(user.roleName ?? '—', maxLines: 2),
-                AppTag(
-                  user.active ? 'نشط' : 'غير نشط',
-                  tone: user.active ? AppTone.success : AppTone.danger,
-                ),
-              ],
-            ),
-          if (_result != null && _result!.total > 0) ...[
-            const SizedBox(height: 12),
-            AppPagination(
-              page: _page,
-              size: _result!.size,
-              total: _result!.total,
-              disabled: _loading,
-              onChanged: (page) {
-                setState(() => _page = page);
-                _load();
-              },
-            ),
-          ],
+          AppPagination(
+            page: _page,
+            size: _result!.size,
+            total: _result!.total,
+            disabled: _loading,
+            onChanged: (page) {
+              setState(() => _page = page);
+              _load();
+            },
+          ),
         ],
-      ),
+        const SizedBox(height: 24),
+      ],
     );
   }
 }

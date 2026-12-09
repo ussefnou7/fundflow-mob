@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/widgets/monetizer_loader.dart';
 import '../../../core/format/arabic_search.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_select.dart';
 import '../../../core/widgets/app_sheet.dart';
 import '../../../core/widgets/app_table.dart';
+import '../../../core/widgets/app_text_field.dart';
+import '../../../core/widgets/app_dialogs.dart';
 import '../../settings/domain/settings_models.dart';
 import '../data/users_repository.dart';
 import '../domain/user_models.dart';
@@ -135,32 +138,31 @@ class _UserSheetState extends State<UserSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _SheetError(_error),
-            TextFormField(
+            AppTextField(
+              label: 'الاسم',
+              required: true,
               controller: _name,
               maxLength: 200,
-              decoration: const InputDecoration(labelText: 'الاسم *'),
               validator: _required,
             ),
             const SizedBox(height: 6),
-            TextFormField(
+            AppTextField(
+              label: 'الكود الوظيفي',
+              required: true,
+              hint: 'EMP-001',
               controller: _code,
               maxLength: 50,
               textDirection: TextDirection.ltr,
-              decoration: const InputDecoration(
-                labelText: 'الكود الوظيفي *',
-                hintText: 'EMP-001',
-              ),
               validator: _required,
             ),
             const SizedBox(height: 6),
-            TextFormField(
+            AppTextField(
+              label: 'اسم الدخول',
+              required: true,
+              helper: 'حروف إنجليزية وأرقام و . _ - من 3 إلى 80 حرفًا',
               controller: _username,
               textDirection: TextDirection.ltr,
               autocorrect: false,
-              decoration: const InputDecoration(
-                labelText: 'اسم الدخول *',
-                helperText: 'حروف إنجليزية وأرقام و . _ - من 3 إلى 80 حرفًا',
-              ),
               validator: (value) =>
                   RegExp(
                     r'^[a-zA-Z0-9._-]{3,80}$',
@@ -182,25 +184,22 @@ class _UserSheetState extends State<UserSheet> {
             ),
             if (!_editing) ...[
               const SizedBox(height: 12),
-              TextFormField(
+              AppTextField(
+                label: 'كلمة المرور',
+                required: true,
+                helper: 'ثمانية أحرف على الأقل',
                 controller: _password,
                 obscureText: true,
                 autocorrect: false,
-                enableSuggestions: false,
                 textDirection: TextDirection.ltr,
-                decoration: const InputDecoration(
-                  labelText: 'كلمة المرور *',
-                  helperText: 'ثمانية أحرف على الأقل',
-                ),
                 validator: (value) => (value ?? '').length < 8
                     ? 'كلمة المرور ثمانية أحرف على الأقل'
                     : null,
               ),
             ],
-            SwitchListTile.adaptive(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('المستخدم نشط'),
-              subtitle: const Text('المستخدم غير النشط لا يستطيع الدخول'),
+            AppSwitchTile(
+              label: 'المستخدم نشط',
+              hint: 'المستخدم غير النشط لا يستطيع الدخول',
               value: _active,
               onChanged: widget.self
                   ? null
@@ -275,28 +274,26 @@ class _PasswordSheetState extends State<PasswordSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _SheetError(_error),
-          TextFormField(
+          AppTextField(
+            label: 'كلمة المرور الجديدة',
+            required: true,
+            helper: 'ثمانية أحرف على الأقل',
             controller: _password,
             obscureText: true,
             autocorrect: false,
-            enableSuggestions: false,
             textDirection: TextDirection.ltr,
-            decoration: const InputDecoration(
-              labelText: 'كلمة المرور الجديدة *',
-              helperText: 'ثمانية أحرف على الأقل',
-            ),
             validator: (value) => (value ?? '').length < 8
                 ? 'كلمة المرور ثمانية أحرف على الأقل'
                 : null,
           ),
           const SizedBox(height: 12),
-          TextFormField(
+          AppTextField(
+            label: 'تأكيد كلمة المرور',
+            required: true,
             controller: _confirm,
             obscureText: true,
             autocorrect: false,
-            enableSuggestions: false,
             textDirection: TextDirection.ltr,
-            decoration: const InputDecoration(labelText: 'تأكيد كلمة المرور *'),
             validator: (value) =>
                 value != _password.text ? 'كلمتا المرور غير متطابقتين' : null,
           ),
@@ -463,9 +460,8 @@ class _MembershipSheetState extends State<MembershipSheet> {
           ],
           onChanged: (value) => setState(() => _roleId = value),
         ),
-        SwitchListTile.adaptive(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('العضوية نشطة'),
+        AppSwitchTile(
+          label: 'العضوية نشطة',
           value: _active,
           onChanged: (value) => setState(() => _active = value),
         ),
@@ -543,7 +539,6 @@ class _CostCentersSheetState extends State<CostCentersSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tokens;
     final query = normalizeArabic(_search.text);
     final selectable = _selectable;
     final visible = [
@@ -570,13 +565,13 @@ class _CostCentersSheetState extends State<CostCentersSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _SheetError(_error),
-          TextField(
+          AppTextField(
+            label: '',
+            hint: 'ابحث بالاسم أو الكود…',
             controller: _search,
+            prefixIcon: LucideIcons.search,
+            textInputAction: TextInputAction.search,
             onChanged: (_) => setState(() {}),
-            decoration: const InputDecoration(
-              hintText: 'ابحث بالاسم أو الكود…',
-              prefixIcon: Icon(LucideIcons.search, size: 19),
-            ),
           ),
           const SizedBox(height: 8),
           Row(
@@ -604,7 +599,7 @@ class _CostCentersSheetState extends State<CostCentersSheet> {
           if (_centers == null && _error == null)
             const Padding(
               padding: EdgeInsets.all(32),
-              child: Center(child: CircularProgressIndicator()),
+              child: Center(child: MonetizerLoader()),
             )
           else if (visible.isEmpty)
             const AppEmptyState(
@@ -613,26 +608,19 @@ class _CostCentersSheetState extends State<CostCentersSheet> {
             )
           else
             for (final center in visible)
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                controlAffinity: ListTileControlAffinity.leading,
+              AppCheckTile(
                 value: _selected.contains(center.id),
                 onChanged: (checked) => setState(() {
-                  if (checked == true) {
+                  if (checked) {
                     _selected.add(center.id);
                   } else {
                     _selected.remove(center.id);
                   }
                 }),
-                title: Text(
-                  center.name,
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-                subtitle: Text(
-                  '${center.code} · ${center.type == 'OFFICE' ? 'مكتب' : 'مشروع'}'
-                  '${center.active ? '' : ' · غير نشط'}',
-                  style: TextStyle(color: tokens.muted, fontSize: 12),
-                ),
+                label: center.name,
+                hint:
+                    '${center.code} · ${center.type == 'OFFICE' ? 'مكتب' : 'مشروع'}'
+                    '${center.active ? '' : ' · غير نشط'}',
               ),
         ],
       ),

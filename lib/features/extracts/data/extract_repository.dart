@@ -4,6 +4,7 @@ import '../../../core/cache/last_seen_cache.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_error.dart';
 import '../../../core/format/exact_decimal.dart';
+import '../domain/client_payment_models.dart';
 import '../domain/extract_models.dart';
 
 class ExtractRepository {
@@ -174,4 +175,49 @@ class ExtractRepository {
       }),
     ),
   );
+
+  /// A project's client payments to its contractors, newest first.
+  Future<List<ClientPayment>> clientPayments({required String centerId}) async {
+    final query = Uri(queryParameters: {'centerId': centerId}).query;
+    return requireList(await _client.get('/contractor-client-payments?$query'))
+        .whereType<Map>()
+        .map((item) => ClientPayment.fromJson(Map<String, dynamic>.from(item)))
+        .toList(growable: false);
+  }
+
+  Future<ClientPayment> clientPayment(String id) async =>
+      ClientPayment.fromJson(
+        requireMap(await _client.get('/contractor-client-payments/$id')),
+      );
+
+  /// Records it and sends it into its approval chain.
+  Future<ClientPayment> saveClientPayment({
+    String? id,
+    required String contractorId,
+    required String centerId,
+    required String paymentDate,
+    required String amount,
+    required String note,
+    String? reference,
+    int? version,
+  }) async {
+    final body = {
+      'contractorId': contractorId,
+      'centerId': centerId,
+      'paymentDate': paymentDate,
+      'amount': ExactDecimal.parse(amount).toString(),
+      'note': note.trim(),
+      'reference': (reference?.trim().isEmpty ?? true)
+          ? null
+          : reference!.trim(),
+      'version': ?version,
+    };
+    return ClientPayment.fromJson(
+      requireMap(
+        id == null
+            ? await _client.postJson('/contractor-client-payments', body)
+            : await _client.putJson('/contractor-client-payments/$id', body),
+      ),
+    );
+  }
 }

@@ -6,6 +6,7 @@ import '../../../core/widgets/app_buttons.dart';
 import '../../../core/format/exact_decimal.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_select.dart';
+import '../../../core/widgets/app_text_field.dart';
 import '../domain/scm_models.dart';
 
 class ScmLineDraft {
@@ -491,10 +492,7 @@ class _LineForm extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 10),
-          TextFormField(
-            controller: line.notes,
-            decoration: const InputDecoration(labelText: 'ملاحظات البند'),
-          ),
+          AppTextField(label: 'ملاحظات البند', controller: line.notes),
           const SizedBox(height: 10),
           Row(
             children: [
@@ -534,11 +532,11 @@ class _DecimalField extends StatelessWidget {
   final bool allowZero;
 
   @override
-  Widget build(BuildContext context) => TextFormField(
+  Widget build(BuildContext context) => AppTextField(
+    label: label,
     controller: controller,
     keyboardType: const TextInputType.numberWithOptions(decimal: true),
     inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
-    decoration: InputDecoration(labelText: label),
     onChanged: (_) => onChanged(),
     validator: (value) {
       final number = ExactDecimal.tryParse(value ?? '');

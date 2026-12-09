@@ -4,6 +4,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_buttons.dart';
+import '../../../core/widgets/app_decision.dart';
+import '../../../core/widgets/app_toast.dart';
 import '../../../core/widgets/app_date_picker.dart';
 import '../../../core/widgets/app_filter.dart';
 import '../../../core/widgets/app_pagination.dart';
@@ -11,8 +13,12 @@ import '../../../core/widgets/app_refresh_page.dart';
 import '../../../core/widgets/app_select.dart';
 import '../../../core/widgets/app_sheet.dart';
 import '../../../core/widgets/app_table.dart';
+import '../../../core/widgets/app_text_field.dart';
+import '../../../core/widgets/app_skeleton.dart';
 import '../../treasury/data/treasury_repository.dart';
 import '../../treasury/domain/treasury_models.dart';
+import '../../workflow/data/workflow_repository.dart';
+import '../../workflow/presentation/workflow_panel.dart';
 import '../data/custody_repository.dart';
 import '../domain/custody_models.dart';
 import 'custody_requests_transfers.dart';
@@ -26,10 +32,14 @@ class CustodyRequestScreen extends StatefulWidget {
     required this.repository,
     required this.permissions,
     this.treasury,
+    this.workflow,
   });
 
   final CustodyRepository repository;
   final Set<String> permissions;
+
+  /// With it, a pending request is decided in the generic [WorkflowPanel].
+  final WorkflowRepository? workflow;
 
   /// Present when the user can see treasuries; funding also needs TREASURY_OPERATE.
   final TreasuryRepository? treasury;
@@ -61,9 +71,7 @@ class _CustodyRequestScreenState extends State<CustodyRequestScreen> {
       repository: widget.repository,
     );
     if (!mounted || !sent) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('تم إرسال طلب العهدة إلى المدير')),
-    );
+    showAppToast(context, 'تم إرسال طلب العهدة إلى المدير');
     setState(() => _pageIndex = 0);
     await _load();
   }
@@ -93,9 +101,26 @@ class _CustodyRequestScreenState extends State<CustodyRequestScreen> {
     }
   }
 
-  void _notify(String message) => ScaffoldMessenger.of(
-    context,
-  ).showSnackBar(SnackBar(content: Text(message)));
+  void _notify(String message) => showAppToast(context, message);
+
+  Future<void> _openWorkflow(CustodyRequestItem item) async {
+    final changed = await showAppSheet<bool>(
+      context,
+      builder: (sheetContext) => AppSheetScaffold(
+        title: 'طلب عهدة',
+        subtitle: item.requesterName,
+        child: WorkflowPanel(
+          repository: widget.workflow!,
+          docType: 'CUSTODY_REQUEST',
+          docId: item.id,
+          onChanged: () => Navigator.pop(sheetContext, true),
+        ),
+      ),
+    );
+    if (changed != true || !mounted) return;
+    _notify('تم تحديث حالة الطلب');
+    await _load();
+  }
 
   Future<void> _review(CustodyRequestItem item, {required bool approve}) async {
     final reason = await showAppSheet<String>(
@@ -211,10 +236,7 @@ class _CustodyRequestScreenState extends State<CustodyRequestScreen> {
               border: Border.all(color: context.tokens.line),
             ),
             child: _loading
-                ? const Padding(
-                    padding: EdgeInsets.all(40),
-                    child: Center(child: CircularProgressIndicator()),
-                  )
+                ? const AppSkeletonList(rows: 3)
                 : AppEmptyState(
                     icon: LucideIcons.filePlus2,
                     title: _unpaidOnly
@@ -234,10 +256,20 @@ class _CustodyRequestScreenState extends State<CustodyRequestScreen> {
                     item: item,
                     busy: _busy.contains(item.id),
                     onOpen: () => showRequestDetail(context, item),
-                    onApprove: _canApprove && item.status == 'PENDING'
+                    onWorkflow:
+                        widget.workflow != null && item.status == 'PENDING'
+                        ? () => _openWorkflow(item)
+                        : null,
+                    onApprove:
+                        widget.workflow == null &&
+                            _canApprove &&
+                            item.status == 'PENDING'
                         ? () => _review(item, approve: true)
                         : null,
-                    onReject: _canApprove && item.status == 'PENDING'
+                    onReject:
+                        widget.workflow == null &&
+                            _canApprove &&
+                            item.status == 'PENDING'
                         ? () => _review(item, approve: false)
                         : null,
                     onFund: _canFund && item.awaitingFunding
@@ -275,14 +307,18 @@ class _RequestCard extends StatelessWidget {
     required this.onApprove,
     required this.onReject,
     required this.onFund,
+    this.onWorkflow,
   });
 
   final CustodyRequestItem item;
   final bool busy;
   final VoidCallback onOpen;
-  final VoidCallback? onApprove;
-  final VoidCallback? onReject;
-  final VoidCallback? onFund;
+
+  /// Opens the request's approval chain.
+  final Future<void> Function()? onWorkflow;
+  final Future<void> Function()? onApprove;
+  final Future<void> Function()? onReject;
+  final Future<void> Function()? onFund;
 
   @override
   Widget build(BuildContext context) {
@@ -293,7 +329,6 @@ class _RequestCard extends StatelessWidget {
         .take(2)
         .map((part) => part.characters.first)
         .join();
-    final hasActions = onApprove != null || onReject != null || onFund != null;
     return Material(
       color: Colors.white,
       shape: RoundedRectangleBorder(
@@ -372,6 +407,8 @@ class _RequestCard extends StatelessWidget {
                   ),
                 ],
               ),
+              if (item.fundingStatus == 'FUNDED' && item.fundedAmount != null)
+                Text('المبلغ المحوّل ${money(item.fundedAmount!)} ج.م'),
               if (item.description?.isNotEmpty == true)
                 Text(
                   item.description!,
@@ -436,61 +473,32 @@ class _RequestCard extends StatelessWidget {
                   ],
                 ),
               ],
-              if (hasActions) ...[
-                Divider(height: 22, color: tokens.line),
-                if (busy)
-                  const Center(
-                    child: SizedBox.square(
-                      dimension: 22,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                  )
-                else
-                  Row(
-                    children: [
-                      if (onReject != null) ...[
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: onReject,
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: AppTokens.danger,
-                              side: BorderSide(
-                                color: AppTokens.danger.withValues(alpha: .4),
-                              ),
-                              minimumSize: const Size.fromHeight(44),
-                            ),
-                            icon: const Icon(LucideIcons.x, size: 17),
-                            label: const Text('رفض'),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                      ],
-                      if (onApprove != null)
-                        Expanded(
-                          flex: 2,
-                          child: FilledButton.icon(
-                            onPressed: onApprove,
-                            style: FilledButton.styleFrom(
-                              minimumSize: const Size.fromHeight(44),
-                            ),
-                            icon: const Icon(LucideIcons.check, size: 17),
-                            label: const Text('موافقة'),
-                          ),
-                        ),
-                      if (onFund != null)
-                        Expanded(
-                          child: FilledButton.icon(
-                            onPressed: onFund,
-                            style: FilledButton.styleFrom(
-                              minimumSize: const Size.fromHeight(44),
-                              backgroundColor: tokens.brandStrong,
-                            ),
-                            icon: const Icon(LucideIcons.landmark, size: 17),
-                            label: const Text('صرف من الخزنة'),
-                          ),
-                        ),
-                    ],
-                  ),
+              if (onWorkflow != null) ...[
+                const SizedBox(height: 12),
+                AppPrimaryButton(
+                  label: 'دورة الموافقة',
+                  icon: LucideIcons.listChecks,
+                  onPressed: busy ? null : onWorkflow,
+                ),
+              ],
+              if (onApprove != null) ...[
+                const SizedBox(height: 12),
+                AppDecisionPanel(
+                  title: 'الطلب بانتظار موافقتك',
+                  message: 'بعد الموافقة يُصرف الطلب من الخزنة.',
+                  approveLabel: 'موافقة',
+                  enabled: !busy,
+                  onApprove: onApprove!,
+                  onReject: onReject,
+                ),
+              ],
+              if (onFund != null) ...[
+                const SizedBox(height: 12),
+                AppPrimaryButton(
+                  label: 'صرف من الخزنة',
+                  icon: LucideIcons.landmark,
+                  onPressed: busy ? null : onFund,
+                ),
               ],
             ],
           ),
@@ -553,16 +561,14 @@ class _ReviewSheetState extends State<_ReviewSheet> {
           ),
           if (!widget.approve) ...[
             const SizedBox(height: 14),
-            TextFormField(
+            AppTextField(
+              label: 'سبب الرفض',
+              required: true,
+              showCounter: false,
               controller: _reason,
               autofocus: true,
               maxLines: 3,
               maxLength: 1000,
-              decoration: const InputDecoration(
-                labelText: 'سبب الرفض *',
-                alignLabelWithHint: true,
-                counterText: '',
-              ),
               validator: (value) => value == null || value.trim().isEmpty
                   ? 'سبب الرفض مطلوب'
                   : null,
@@ -736,38 +742,22 @@ class _FundSheetState extends State<_FundSheet> {
                   : (value) => setState(() => _method = value),
             ),
             const SizedBox(height: 14),
-            InkWell(
-              borderRadius: BorderRadius.circular(AppRadius.md),
-              onTap: _busy
-                  ? null
-                  : () async {
-                      final picked = await showAppDatePicker(
-                        context: context,
-                        initialDate: DateTime.tryParse(_date) ?? clock.now(),
-                        firstDate: DateTime(2020),
-                        lastDate: clock.now(),
-                      );
-                      if (picked != null) {
-                        setState(() => _date = formatIsoDate(picked));
-                      }
-                    },
-              child: InputDecorator(
-                decoration: const InputDecoration(
-                  labelText: 'تاريخ الصرف *',
-                  suffixIcon: Icon(LucideIcons.calendarDays, size: 18),
-                ),
-                child: Text(shortDate(_date)),
-              ),
+            AppDateField(
+              label: 'تاريخ الصرف',
+              required: true,
+              value: _date,
+              enabled: !_busy,
+              firstDate: DateTime(2020),
+              lastDate: clock.now(),
+              onChanged: (value) => setState(() => _date = value),
             ),
             const SizedBox(height: 12),
-            TextFormField(
+            AppTextField(
+              label: 'البيان',
+              showCounter: false,
               controller: _description,
               enabled: !_busy,
               maxLength: 1000,
-              decoration: const InputDecoration(
-                labelText: 'البيان',
-                counterText: '',
-              ),
             ),
             const SizedBox(height: 4),
             Text(

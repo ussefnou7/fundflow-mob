@@ -13,10 +13,19 @@ import 'package:fundflow_mob/features/settings/domain/settings_models.dart';
 void main() {
   setUpAll(_loadFonts);
 
+  /// A tap on the list card opens the extract's page.
+
+  Future<void> openExtract(WidgetTester tester) async {
+    await tester.tap(find.text('المقاول أحمد').first);
+    await tester.pumpAndSettle();
+  }
+
   Future<void> pumpScreen(
     WidgetTester tester, {
     required Set<String> permissions,
     required bool financialsVisible,
+    _FakeExtractRepository? repository,
+    bool open = true,
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(390, 844);
@@ -31,7 +40,8 @@ void main() {
           child: Scaffold(
             body: SafeArea(
               child: ContractorExtractScreen(
-                repository: _FakeExtractRepository(financialsVisible),
+                repository:
+                    repository ?? _FakeExtractRepository(financialsVisible),
                 permissions: permissions,
               ),
             ),
@@ -40,8 +50,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('المقاول أحمد').first);
-    await tester.pumpAndSettle();
+    if (open) await openExtract(tester);
   }
 
   testWidgets('manager sees pending measurement and added line', (
@@ -57,24 +66,40 @@ void main() {
         'CONTRACTOR_EXTRACT_PRICES',
         'CONTRACTOR_EXTRACT_CLIENT_PRICE',
       },
+      open: false,
     );
 
+    // The list: a compact card per extract.
     expect(find.text('مستخلصات المقاولين'), findsOneWidget);
     expect(find.text('مستخلص جديد'), findsOneWidget);
     expect(find.text('بانتظار الاعتماد (2)'), findsOneWidget);
-    expect(find.text('← 80% معلّق'), findsOneWidget);
-    expect(find.text('بند مضاف'), findsOneWidget);
-    expect(find.text('سعر الوحدة'), findsOneWidget);
-    expect(find.text('تعديل المستخلص'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('extract-items-horizontal-scrollbar')),
-      findsOneWidget,
+    expect(find.text('أعمال المحارة الداخلية'), findsNothing);
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/extracts_list_390x844.png'),
     );
+
+    // Its page: the summary hero, then the work.
+    await openExtract(tester);
+    expect(find.text('مستخلصات المقاولين'), findsNothing);
+    expect(find.byTooltip('العودة للمستخلصات'), findsOneWidget);
+    expect(find.text('المستحق'), findsOneWidget);
+    expect(find.text('80% معلّق'), findsOneWidget);
+    expect(find.text('بند مضاف'), findsOneWidget);
+    expect(find.text('الكمية × سعر الوحدة'), findsOneWidget);
+    expect(find.text('تعديل المستخلص'), findsOneWidget);
+    // Items are stacked rows: nothing scrolls sideways on a phone.
+    expect(find.byKey(const ValueKey('extract-items-list')), findsOneWidget);
     expect(
-      tester
-          .getSize(find.byKey(const ValueKey('extract-items-scroll-content')))
-          .width,
-      840,
+      find
+          .byType(Scrollable)
+          .evaluate()
+          .where(
+            (e) =>
+                (e.widget as Scrollable).axisDirection == AxisDirection.left ||
+                (e.widget as Scrollable).axisDirection == AxisDirection.right,
+          ),
+      isEmpty,
     );
     expect(tester.takeException(), isNull);
     await expectLater(
@@ -104,22 +129,21 @@ void main() {
         'CONTRACTOR_EXTRACT_VIEW',
         'CONTRACTOR_EXTRACT_MEASURE',
       },
+      open: false,
     );
 
     expect(find.text('مستخلصات المقاولين'), findsOneWidget);
     expect(find.text('مستخلص جديد'), findsNothing);
+    await openExtract(tester);
+    // Without money the hero names the extract, not an amount.
+    expect(find.text('المستحق'), findsNothing);
     expect(find.text('الإنجاز'), findsOneWidget);
-    expect(find.text('سعر الوحدة'), findsNothing);
+    expect(find.textContaining('سعر الوحدة'), findsNothing);
     expect(find.text('الإجمالي'), findsNothing);
     expect(find.text('متابعة التنفيذ والحصر'), findsOneWidget);
     expect(find.text('رفع حصر جديد'), findsOneWidget);
     expect(find.text('إضافة بند'), findsOneWidget);
-    expect(
-      tester
-          .getSize(find.byKey(const ValueKey('extract-items-scroll-content')))
-          .width,
-      520,
-    );
+    expect(find.byKey(const ValueKey('extract-items-list')), findsOneWidget);
     expect(tester.takeException(), isNull);
     await expectLater(
       find.byType(MaterialApp),
@@ -163,9 +187,11 @@ void main() {
         'CONTRACTOR_EXTRACT_CREATE',
         'CONTRACTOR_EXTRACT_PRICES',
       },
+      open: false,
     );
 
     expect(find.text('مستخلص جديد'), findsOneWidget);
+    await openExtract(tester);
     expect(find.text('تعديل المستخلص'), findsOneWidget);
     expect(find.text('إضافة بند'), findsNothing);
   });
@@ -181,11 +207,66 @@ void main() {
         'CONTRACTOR_EXTRACT_APPROVE',
         'CONTRACTOR_EXTRACT_PRICES',
       },
+      open: false,
     );
 
     expect(find.text('مستخلص جديد'), findsNothing);
+    await openExtract(tester);
     expect(find.text('تعديل المستخلص'), findsNothing);
     expect(find.text('تسجيل حصر'), findsOneWidget);
+  });
+
+  testWidgets('manager decides a pending extract from the decision panel', (
+    tester,
+  ) async {
+    final repository = _FakeExtractRepository(true, status: 'PENDING');
+    await pumpScreen(
+      tester,
+      financialsVisible: true,
+      repository: repository,
+      permissions: const {
+        'CONTRACTOR_EXTRACT_VIEW',
+        'CONTRACTOR_EXTRACT_APPROVE',
+        'CONTRACTOR_EXTRACT_PRICES',
+      },
+    );
+    expect(find.text('المستخلص بانتظار اعتمادك'), findsOneWidget);
+    // Row decisions sit next to the item, visible without scrolling sideways.
+    expect(find.byTooltip('اعتماد').hitTestable(), findsWidgets);
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/extracts_decision_390x844.png'),
+    );
+
+    await tester.tap(find.text('اعتماد المستخلص'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(repository.decisions, ['APPROVED']);
+    expect(find.text('تم اعتماد المستخلص'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('a notification opens the extract page; back returns', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      financialsVisible: true,
+      permissions: const {
+        'CONTRACTOR_EXTRACT_VIEW',
+        'CONTRACTOR_EXTRACT_APPROVE',
+      },
+      open: false,
+    );
+    expect(find.text('أعمال المحارة الداخلية'), findsNothing);
+    focusExtract('extract-1');
+    await tester.pumpAndSettle();
+    expect(find.text('أعمال المحارة الداخلية'), findsOneWidget);
+    expect(find.byTooltip('العودة للمستخلصات'), findsOneWidget);
+    await tester.tap(find.byTooltip('العودة للمستخلصات'));
+    await tester.pumpAndSettle();
+    expect(find.text('مستخلصات المقاولين'), findsOneWidget);
   });
 }
 
@@ -200,10 +281,26 @@ Future<void> _loadFonts() async {
 }
 
 class _FakeExtractRepository extends ExtractRepository {
-  _FakeExtractRepository(this.financialsVisible)
+  _FakeExtractRepository(this.financialsVisible, {this.status = 'APPROVED'})
     : super(ApiClient(dio: Dio(), cookieJar: CookieJar()));
 
   final bool financialsVisible;
+  String status;
+  final decisions = <String>[];
+
+  @override
+  Future<ContractorExtract> review({
+    required ContractorExtract extract,
+    required String decision,
+    String? reason,
+  }) async {
+    decisions.add(decision);
+    status = decision;
+    return (await list()).first;
+  }
+
+  @override
+  Future<ContractorExtract> get(String id) async => (await list()).first;
 
   static const contractor = ReferenceRecord(
     id: 'contractor-1',
@@ -253,7 +350,7 @@ class _FakeExtractRepository extends ExtractRepository {
       centerName: 'مشروع العاصمة',
       extractNo: 7,
       extractDate: '2026-10-26',
-      status: 'APPROVED',
+      status: status,
       version: 2,
       financialsVisible: financialsVisible,
       net: financialsVisible ? '720.00' : null,

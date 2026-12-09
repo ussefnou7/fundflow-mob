@@ -10,10 +10,12 @@ import 'features/custody/data/custody_repository.dart';
 import 'features/dashboard/data/dashboard_repository.dart';
 import 'features/crm/data/crm_repository.dart';
 import 'features/meetings/data/meetings_repository.dart';
+import 'features/tasks/data/tasks_repository.dart';
 import 'features/extracts/data/extract_repository.dart';
 import 'features/notifications/data/notification_repository.dart';
 import 'features/notifications/application/push_notification_service.dart';
 import 'features/settings/data/settings_repository.dart';
+import 'features/plans/data/plan_repository.dart';
 import 'features/scm/data/scm_repository.dart';
 import 'features/treasury/data/treasury_repository.dart';
 import 'features/users/data/users_repository.dart';
@@ -39,7 +41,7 @@ Future<void> main() async {
     );
     final workspace = WorkspaceController(
       repository: WorkspaceRepository(client),
-      custody: CustodyRepository(client),
+      custody: CustodyRepository(client, cache: lastSeen),
       settings: SettingsRepository(client),
       extracts: ExtractRepository(client, cache: lastSeen),
       notifications: notificationRepository,
@@ -47,6 +49,8 @@ Future<void> main() async {
       scm: ScmRepository(client),
       crm: CrmRepository(client),
       meetings: MeetingsRepository(client),
+      tasks: TasksRepository(client),
+      plans: PlanRepository(client),
       workflow: WorkflowRepository(client, cache: lastSeen),
       users: UsersRepository(client),
       dashboard: DashboardRepository(client, cache: lastSeen),

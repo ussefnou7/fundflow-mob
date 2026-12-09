@@ -12,6 +12,8 @@ import 'package:fundflow_mob/features/custody/domain/custody_models.dart';
 import 'package:fundflow_mob/features/treasury/data/treasury_repository.dart';
 import 'package:fundflow_mob/features/treasury/domain/treasury_models.dart';
 import 'package:fundflow_mob/features/treasury/presentation/treasury_screen.dart';
+import 'package:fundflow_mob/features/workflow/data/workflow_repository.dart';
+import 'package:fundflow_mob/features/workflow/domain/workflow_models.dart';
 
 void main() {
   setUpAll(_loadFonts);
@@ -34,6 +36,7 @@ void main() {
             body: TreasuryScreen(
               repository: _FakeTreasuryRepository(),
               custody: _FakeCustodyRepository(),
+              workflow: _FakeWorkflowRepository(),
               permissions: const {
                 'TREASURY_VIEW',
                 'TREASURY_OPERATE',
@@ -46,7 +49,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('الرصيد المعتمد'), findsOneWidget);
+    // Without company custody access, only the treasury's own balance.
+    expect(find.text('رصيد الخزنة'), findsOneWidget);
+    expect(find.text('الرصيد الكلي'), findsNothing);
     expect(find.text('EGP'), findsOneWidget);
     expect(find.text('حركات الخزنة'), findsOneWidget);
     expect(find.text('كشف الحساب'), findsOneWidget);
@@ -64,7 +69,14 @@ void main() {
     expect(find.text('الرصيد الافتتاحي'), findsOneWidget);
     expect(find.text('الوارد'), findsOneWidget);
     expect(find.text('الرصيد الختامي'), findsOneWidget);
-    expect(find.text('50,000.00 EGP'), findsWidgets);
+    // Each summary card shows the exact amount with the currency beside it.
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Semantics && widget.properties.label == '50,000.00 EGP',
+      ),
+      findsWidgets,
+    );
     final reverseButtons = find.widgetWithText(OutlinedButton, 'عكس');
     expect(reverseButtons, findsWidgets);
     expect(
@@ -83,19 +95,21 @@ void main() {
     await tester.tap(find.text('حركات الخزنة'));
     await tester.pumpAndSettle();
 
-    // Movements open in a sheet where managers approve with an optional note.
+    // Movements open in a sheet whose decision is the generic approval panel.
     await tester.tap(find.text('إيداع بالخزنة').last);
     await tester.pumpAndSettle();
     expect(find.text('تفاصيل حركة الخزنة'), findsOneWidget);
-    expect(find.text('اعتماد الحركة'), findsOneWidget);
-    expect(find.text('ملاحظة اختيارية'), findsOneWidget);
+    expect(find.text('بانتظار قرارك'), findsOneWidget);
+    expect(find.text('موافقة'), findsOneWidget);
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/treasury_detail_390x844.png'),
     );
     await tester.tap(find.text('رفض'));
     await tester.pumpAndSettle();
-    expect(find.text('سبب الرفض *'), findsOneWidget);
+    expect(find.textContaining('سبب القرار'), findsOneWidget);
+    await tester.tap(find.text('إلغاء'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('إغلاق'));
     await tester.pumpAndSettle();
 
@@ -208,18 +222,55 @@ void main() {
     expect(find.text('تأكيد العكس'), findsOneWidget);
   });
 
-  testWidgets('approval updates immediately and then reconciles with server', (
+  testWidgets(
+    'approving a movement acts on its own workflow type and reloads',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final repository = _DelayedReviewTreasuryRepository();
+      final workflow = _FakeWorkflowRepository();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.light(),
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: Scaffold(
+              body: TreasuryScreen(
+                repository: repository,
+                custody: _FakeCustodyRepository(),
+                workflow: workflow,
+                permissions: const {'TREASURY_VIEW', 'TREASURY_APPROVE'},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('إيداع بالخزنة'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('موافقة'));
+      await tester.pumpAndSettle();
+      // The server now reports the movement executed.
+      repository.completeReview();
+      await tester.tap(find.text('تأكيد موافقة'));
+      await tester.pumpAndSettle();
+
+      expect(workflow.actions, [('TREASURY_OPERATION', 'APPROVE')]);
+      expect(repository.reviewStarted, isFalse);
+      expect(find.text('معتمدة'), findsOneWidget);
+    },
+  );
+
+  testWidgets('a movement notification opens its sheet, ready to review', (
     tester,
   ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(390, 844);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
-    final repository = _DelayedReviewTreasuryRepository();
-
+    final repository = _FakeTreasuryRepository();
     await tester.pumpWidget(
       MaterialApp(
-        debugShowCheckedModeBanner: false,
         theme: AppTheme.light(),
         home: Directionality(
           textDirection: TextDirection.rtl,
@@ -227,6 +278,7 @@ void main() {
             body: TreasuryScreen(
               repository: repository,
               custody: _FakeCustodyRepository(),
+              workflow: _FakeWorkflowRepository(),
               permissions: const {'TREASURY_VIEW', 'TREASURY_APPROVE'},
             ),
           ),
@@ -234,21 +286,36 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('إيداع بالخزنة'));
+    focusMovement('movement-9');
     await tester.pumpAndSettle();
-    await tester.tap(find.text('اعتماد الحركة'));
-    await tester.pumpAndSettle(const Duration(milliseconds: 50));
+    expect(repository.askedMovements, ['movement-9']);
+    expect(find.text('تفاصيل حركة الخزنة'), findsOneWidget);
+    expect(find.text('بانتظار قرارك'), findsOneWidget);
+    expect(find.text('إيداع من الإشعار'), findsOneWidget);
+  });
 
-    expect(repository.reviewStarted, isTrue);
-    expect(find.text('معتمدة'), findsOneWidget);
-    await expectLater(
-      find.byType(MaterialApp),
-      matchesGoldenFile('goldens/phase1_optimistic_approval_390x844.png'),
+  testWidgets('company custody viewers see the balance split as on the web', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Directionality(
+          textDirection: TextDirection.rtl,
+          child: Scaffold(
+            body: TreasuryScreen(
+              repository: _FakeTreasuryRepository(),
+              custody: _FakeCustodyRepository(),
+              permissions: const {'TREASURY_VIEW', 'CUSTODY_COMPANY_VIEW'},
+            ),
+          ),
+        ),
+      ),
     );
-
-    repository.completeReview();
     await tester.pumpAndSettle();
-    expect(find.text('معتمدة'), findsOneWidget);
+    expect(find.text('الرصيد الكلي'), findsOneWidget);
+    expect(find.text('رصيد الخزنة'), findsOneWidget);
+    expect(find.text('رصيد العهد الحالي'), findsOneWidget);
   });
 }
 
@@ -265,6 +332,14 @@ Future<void> _loadFonts() async {
 class _FakeTreasuryRepository extends TreasuryRepository {
   _FakeTreasuryRepository()
     : super(ApiClient(dio: Dio(), cookieJar: CookieJar()));
+
+  @override
+  Future<TreasuryBalances> balances(String treasuryId) async =>
+      const TreasuryBalances(
+        treasuryBalance: '50000.00',
+        companyCustodyBalance: '12500.00',
+        totalBalance: '62500.00',
+      );
 
   @override
   Future<List<TreasuryAccount>> list() async => const [
@@ -317,6 +392,26 @@ class _FakeTreasuryRepository extends TreasuryRepository {
     page: page,
     size: size,
   );
+
+  final askedMovements = <String>[];
+
+  @override
+  Future<TreasuryMovement> movement(String id) async {
+    askedMovements.add(id);
+    return const TreasuryMovement(
+      id: 'movement-9',
+      treasuryId: 'treasury-1',
+      treasuryName: 'سكاى هاوس',
+      type: 'DEPOSIT',
+      status: 'PENDING',
+      method: 'CASH',
+      amount: '7500.00',
+      entryDate: '2026-10-27',
+      description: 'إيداع من الإشعار',
+      creatorName: 'Nou7',
+      version: 1,
+    );
+  }
 
   @override
   Future<DirectExpenseOptions> expenseOptions() async =>
@@ -470,6 +565,47 @@ class _FakeTreasuryRepository extends TreasuryRepository {
     page: page,
     size: size,
   );
+}
+
+/// Every movement waits on the user's step; approving records the call.
+class _FakeWorkflowRepository extends WorkflowRepository {
+  _FakeWorkflowRepository()
+    : super(ApiClient(dio: Dio(), cookieJar: CookieJar()));
+
+  final actions = <(String, String)>[];
+
+  @override
+  Future<WorkflowState> state(String docType, String docId) async =>
+      const WorkflowState(
+        status: 'PENDING',
+        currentStep: 'المالية',
+        actions: [
+          WorkflowAction(
+            code: 'APPROVE',
+            label: 'موافقة',
+            commentRequired: false,
+          ),
+          WorkflowAction(code: 'REJECT', label: 'رفض', commentRequired: true),
+        ],
+        steps: [],
+        history: [],
+      );
+
+  @override
+  Future<WorkflowState> act({
+    required String docType,
+    required String docId,
+    required String action,
+    String? comment,
+  }) async {
+    actions.add((docType, action));
+    return const WorkflowState(
+      status: 'COMPLETED',
+      actions: [],
+      steps: [],
+      history: [],
+    );
+  }
 }
 
 class _DelayedReviewTreasuryRepository extends _FakeTreasuryRepository {

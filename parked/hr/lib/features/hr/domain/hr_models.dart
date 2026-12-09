@@ -56,6 +56,43 @@ class HrPlace {
   final int radiusM;
 }
 
+/// The site watch the phone should run from the punch-in to the punch-out:
+/// the circle to register and how often to report. Never where the phone is.
+class HrSiteWatch {
+  const HrSiteWatch({
+    required this.id,
+    required this.open,
+    required this.locationName,
+    required this.lat,
+    required this.lng,
+    required this.radiusM,
+    required this.heartbeatMin,
+    required this.stateType,
+  });
+
+  factory HrSiteWatch.fromJson(Map<String, dynamic> json) => HrSiteWatch(
+    id: json['id'].toString(),
+    open: json['open'] == true,
+    locationName: json['locationName']?.toString() ?? '',
+    lat: double.tryParse(json['lat'].toString()) ?? 0,
+    lng: double.tryParse(json['lng'].toString()) ?? 0,
+    radiusM: _int(json['radiusM']),
+    heartbeatMin: _int(json['heartbeatMin']),
+    stateType: json['stateType']?.toString() ?? 'INSIDE',
+  );
+
+  final String id;
+  final bool open;
+  final String locationName;
+  final double lat;
+  final double lng;
+  final int radiusM;
+  final int heartbeatMin;
+
+  /// INSIDE, OUTSIDE, LOCATION_OFF, NO_CONTACT or CLOSED, as the server last knew.
+  final String stateType;
+}
+
 class HrPunch {
   const HrPunch({
     required this.id,
@@ -292,6 +329,7 @@ class HrToday {
     this.selfieRequired = false,
     this.faceAvailable = false,
     this.faceEnrolled = false,
+    this.siteWatch,
   });
 
   factory HrToday.fromJson(Map<String, dynamic> json) => HrToday(
@@ -314,7 +352,15 @@ class HrToday {
     selfieRequired: json['selfieRequired'] == true,
     faceAvailable: json['faceAvailable'] == true,
     faceEnrolled: json['faceEnrolled'] == true,
+    siteWatch: json['siteWatch'] is Map
+        ? HrSiteWatch.fromJson(
+            Map<String, dynamic>.from(json['siteWatch'] as Map),
+          )
+        : null,
   );
+
+  /// The watch to run until the punch-out; null when none is open.
+  final HrSiteWatch? siteWatch;
 
   final HrRef? employee;
   final String status;

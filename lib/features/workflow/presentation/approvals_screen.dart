@@ -1,21 +1,32 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../../../core/interaction/app_feedback.dart';
+import '../../../core/format/app_value.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_pagination.dart';
+import '../../../core/widgets/app_screen.dart';
 import '../../../core/widgets/app_freshness.dart';
 import '../../../core/widgets/app_sheet.dart';
 import '../../../core/widgets/app_skeleton.dart';
 import '../../../core/widgets/app_table.dart';
 import '../../../core/widgets/app_swipe_action.dart';
 import '../../custody/domain/custody_models.dart' show shortDate;
-import '../../custody/presentation/custody_widgets.dart';
 import '../../scm/data/scm_repository.dart';
 import '../../scm/domain/scm_models.dart';
 import '../../scm/presentation/scm_screens.dart';
+import '../../../core/widgets/app_decision.dart';
 import '../data/workflow_repository.dart';
 import '../domain/workflow_models.dart';
+import 'workflow_panel.dart';
+
+typedef _ApprovalTarget = ({String docType, String docId, String? title});
+
+final _approvalRequests = ValueNotifier<_ApprovalTarget?>(null);
+
+/// Opens one approval's sheet in the approvals page (from a notification,
+/// after the workspace has switched to that page).
+void openApproval(String docType, String docId, {String? title}) =>
+    _approvalRequests.value = (docType: docType, docId: docId, title: title);
 
 class ApprovalsScreen extends StatefulWidget {
   const ApprovalsScreen({
@@ -25,6 +36,7 @@ class ApprovalsScreen extends StatefulWidget {
     this.currentUserId,
     this.scm,
     this.onCountChanged,
+    this.onOpenPage,
   });
 
   final WorkflowRepository repository;
@@ -32,6 +44,10 @@ class ApprovalsScreen extends StatefulWidget {
   final String? currentUserId;
   final ScmRepository? scm;
   final ValueChanged<WorkflowInboxCount>? onCountChanged;
+
+  /// Switches the workspace to a page by its label; false when the user has
+  /// no such page.
+  final bool Function(String label)? onOpenPage;
 
   @override
   State<ApprovalsScreen> createState() => _ApprovalsScreenState();
@@ -48,6 +64,34 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
   void initState() {
     super.initState();
     _load();
+    _approvalRequests.addListener(_takeRequest);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _takeRequest());
+  }
+
+  @override
+  void dispose() {
+    _approvalRequests.removeListener(_takeRequest);
+    super.dispose();
+  }
+
+  /// The row from the inbox when it is there, else enough to decide: the
+  /// approval panel loads the rest from the server.
+  void _takeRequest() {
+    final target = _approvalRequests.value;
+    if (target == null || !mounted) return;
+    _approvalRequests.value = null;
+    final row =
+        _inbox?.items.where((row) => row.docId == target.docId).firstOrNull ??
+        WorkflowInboxRow(
+          docType: target.docType,
+          docTypeName: 'طلب موافقة',
+          docId: target.docId,
+          title: target.title,
+          submittedBy: const WorkflowPerson(id: '', name: '—'),
+          submittedAt: '',
+          waitingSince: '',
+        );
+    _open(row);
   }
 
   Future<void> _load() async {
@@ -83,91 +127,121 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
     }
   }
 
+  /// The decision happens here, as on the web: the row's facts and the
+  /// approval panel, for every document type. «فتح المستند» goes to the
+  /// full document for anyone who may open it.
   Future<void> _open(WorkflowInboxRow row) async {
-    final scmKind = _scmKind(row.docType);
-    if (scmKind != null && widget.scm != null) {
-      final changed = await showScmDocumentDetail(
-        context,
-        repository: widget.scm!,
-        kind: scmKind,
-        id: row.docId,
-        documentNo: row.number ?? '',
-        permissions: widget.permissions,
-        currentUserId: widget.currentUserId,
-        workflow: widget.repository,
-      );
-      if (changed == true && mounted) await _load();
-      return;
-    }
+    final opener = _documentOpener(row);
     final changed = await showAppSheet<bool>(
       context,
       tall: true,
-      builder: (_) =>
-          _ApprovalDetailSheet(repository: widget.repository, row: row),
+      builder: (sheetContext) => _ApprovalDetailSheet(
+        repository: widget.repository,
+        row: row,
+        onOpenDocument: opener == null
+            ? null
+            : () {
+                Navigator.pop(sheetContext);
+                opener();
+              },
+      ),
     );
     if (changed == true && mounted) await _load();
+  }
+
+  /// How to reach the full document, or null when this user cannot open it.
+  VoidCallback? _documentOpener(WorkflowInboxRow row) {
+    final scmKind = _scmKind(row.docType);
+    if (scmKind != null) {
+      final scm = widget.scm;
+      if (scm == null || !_canReadScm(scmKind)) return null;
+      return () async {
+        final changed = await showScmDocumentDetail(
+          context,
+          repository: scm,
+          kind: scmKind,
+          id: row.docId,
+          documentNo: row.number ?? '',
+          permissions: widget.permissions,
+          currentUserId: widget.currentUserId,
+          workflow: widget.repository,
+        );
+        if (changed == true && mounted) await _load();
+      };
+    }
+    final page = _pageFor(row.docType);
+    final openPage = widget.onOpenPage;
+    if (page == null || openPage == null) return null;
+    return () => openPage(page);
+  }
+
+  /// Mirrors who may read each purchasing document on the server.
+  bool _canReadScm(ScmDocumentKind kind) {
+    bool any(List<String> codes) => codes.any(widget.permissions.contains);
+    return switch (kind) {
+      ScmDocumentKind.requests => any([
+        'SCM_REQUESTS_VIEW',
+        'SCM_REQUESTS_APPROVE',
+      ]),
+      ScmDocumentKind.orders => any([
+        'SCM_ORDERS_VIEW',
+        'SCM_ORDERS_MANAGE',
+        'SCM_ORDERS_APPROVE',
+      ]),
+      ScmDocumentKind.receipts => any(['SCM_RECEIPTS_VIEW']),
+      ScmDocumentKind.cashPurchases => any(['SCM_CASH_PURCHASES_VIEW']),
+    };
   }
 
   @override
   Widget build(BuildContext context) {
     final rows = _inbox?.items ?? const <WorkflowInboxRow>[];
-    return RefreshIndicator(
-      onRefresh: () => AppFeedback.refresh(_load),
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
-        children: [
-          PageHeader(
-            title: 'طلبات الموافقة',
-            subtitle: 'كل المستندات التي تنتظر موافقتك',
-            action: IconButton(
-              tooltip: 'تحديث',
-              onPressed: _loading ? null : _load,
-              icon: const Icon(LucideIcons.refreshCw),
-            ),
-          ),
-          const SizedBox(height: 14),
-          if (_cachedAt != null) ...[
-            AppFreshnessNotice(savedAt: _cachedAt!),
-            const SizedBox(height: 10),
-          ],
-          if (_loading && _inbox != null) ...[
-            const SizedBox(height: 10),
-            const LinearProgressIndicator(minHeight: 2),
-          ],
-          const SizedBox(height: 12),
-          if (_error != null)
-            MessagePanel(message: _error!, onRetry: _load)
-          else if (_loading && _inbox == null)
-            const AppSkeletonList()
-          else if (rows.isEmpty)
-            AppEmptyState(
-              icon: LucideIcons.inbox,
-              title: 'لا شيء ينتظر موافقتك',
-              message: 'أي طلب يصل إليك سيظهر هنا ويصلك إشعار به.',
-            )
-          else ...[
-            for (final row in rows) ...[
-              AppSwipeAction(
-                dismissKey: ValueKey('approval-swipe-${row.docId}'),
-                onAction: () => _open(row),
-                child: _ApprovalCard(row: row, onTap: () => _open(row)),
-              ),
-              const SizedBox(height: 10),
-            ],
-            AppPagination(
-              page: _page,
-              size: _inbox!.size,
-              total: _inbox!.total,
-              disabled: _loading,
-              onChanged: (page) {
-                setState(() => _page = page);
-                _load();
-              },
-            ),
-          ],
+    return AppScreen(
+      title: 'طلبات الموافقة',
+      subtitle: 'كل المستندات التي تنتظر موافقتك',
+      onRefresh: _load,
+      body: [
+        if (_cachedAt != null) ...[
+          AppFreshnessNotice(savedAt: _cachedAt!),
+          const SizedBox(height: 10),
         ],
-      ),
+        if (_loading && _inbox != null) ...[
+          const SizedBox(height: 10),
+          const LinearProgressIndicator(minHeight: 2),
+        ],
+        const SizedBox(height: 12),
+        if (_error != null)
+          AppErrorPanel(error: _error, onRetry: _load)
+        else if (_loading && _inbox == null)
+          const AppSkeletonList()
+        else if (rows.isEmpty)
+          AppEmptyState(
+            icon: LucideIcons.inbox,
+            title: 'لا شيء ينتظر موافقتك',
+            message: 'أي طلب يصل إليك سيظهر هنا ويصلك إشعار به.',
+          )
+        else ...[
+          for (final row in rows) ...[
+            AppSwipeAction(
+              dismissKey: ValueKey('approval-swipe-${row.docId}'),
+              onAction: () => _open(row),
+              child: _ApprovalCard(row: row, onTap: () => _open(row)),
+            ),
+            const SizedBox(height: 10),
+          ],
+          AppPagination(
+            page: _page,
+            size: _inbox!.size,
+            total: _inbox!.total,
+            disabled: _loading,
+            onChanged: (page) {
+              setState(() => _page = page);
+              _load();
+            },
+          ),
+        ],
+        const SizedBox(height: 24),
+      ],
     );
   }
 }
@@ -245,7 +319,7 @@ class _ApprovalCard extends StatelessWidget {
             ),
             if (row.amount != null) ...[
               const SizedBox(height: 10),
-              AppMoney(row.amount!),
+              AppMoney(formatMoney(row.amount!)),
             ],
           ],
         ),
@@ -255,9 +329,14 @@ class _ApprovalCard extends StatelessWidget {
 }
 
 class _ApprovalDetailSheet extends StatelessWidget {
-  const _ApprovalDetailSheet({required this.repository, required this.row});
+  const _ApprovalDetailSheet({
+    required this.repository,
+    required this.row,
+    this.onOpenDocument,
+  });
   final WorkflowRepository repository;
   final WorkflowInboxRow row;
+  final VoidCallback? onOpenDocument;
 
   @override
   Widget build(BuildContext context) => AppSheetScaffold(
@@ -267,18 +346,50 @@ class _ApprovalDetailSheet extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _Fact(label: 'مقدم الطلب', value: row.submittedBy.name),
-        _Fact(label: 'تاريخ الإرسال', value: shortDate(row.submittedAt)),
-        if (row.amount != null) _Fact(label: 'القيمة', value: row.amount!),
-        const SizedBox(height: 14),
-        const MessagePanel(
-          message:
-              'الموافقة متاحة من شاشة المستند الكاملة فقط، حتى تراجع كل بياناته قبل اتخاذ القرار.',
+        if (row.submittedBy.id.isNotEmpty)
+          _Fact(label: 'مقدم الطلب', value: row.submittedBy.name),
+        if (row.submittedAt.isNotEmpty)
+          _Fact(label: 'تاريخ الإرسال', value: shortDate(row.submittedAt)),
+        if (row.step?.isNotEmpty == true)
+          _Fact(label: 'الخطوة', value: row.step!),
+        if (row.amount != null)
+          _Fact(label: 'القيمة', value: formatMoney(row.amount!)),
+        if (onOpenDocument != null) ...[
+          const SizedBox(height: AppSpace.xs),
+          AppToolbar(
+            tools: [
+              AppTool(
+                label: 'فتح المستند',
+                icon: LucideIcons.fileSearch,
+                onTap: onOpenDocument,
+              ),
+            ],
+          ),
+        ],
+        const SizedBox(height: AppSpace.sm),
+        WorkflowPanel(
+          repository: repository,
+          docType: row.docType,
+          docId: row.docId,
+          onChanged: () => Navigator.pop(context, true),
         ),
       ],
     ),
   );
 }
+
+/// The workspace page that holds each non-purchasing document type.
+String? _pageFor(String docType) => switch (docType) {
+  'CONTRACTOR_EXTRACT' || 'MEASUREMENT_BATCH' => 'المستخلصات',
+  'CUSTODY_REQUEST' => 'طلبات العهدة',
+  'CONTRACTOR_PAYMENT' => 'دفعات المقاولين',
+  'CONTRACTOR_CLIENT_PAYMENT' => 'مراكز التكلفة',
+  'TREASURY_OPERATION' ||
+  'TREASURY_DISBURSEMENT' ||
+  'INTERCOMPANY_LOAN_PAYOUT' ||
+  'INTERCOMPANY_LOAN_REPAYMENT' => 'الخزن',
+  _ => null,
+};
 
 ScmDocumentKind? _scmKind(String docType) => switch (docType) {
   'PURCHASE_REQUEST' => ScmDocumentKind.requests,

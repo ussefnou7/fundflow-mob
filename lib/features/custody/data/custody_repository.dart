@@ -1,12 +1,16 @@
+import 'dart:async';
 import 'dart:typed_data';
 
+import '../../../core/cache/last_seen_cache.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_error.dart';
 import '../domain/custody_models.dart';
 
 class CustodyRepository {
-  const CustodyRepository(this._client);
+  const CustodyRepository(this._client, {LastSeenCache? cache})
+    : _cache = cache;
   final ApiClient _client;
+  final LastSeenCache? _cache;
 
   Future<DashboardData> dashboard() async => DashboardData.fromJson(
     requireMap(await _client.get('/custody/dashboard')),
@@ -14,10 +18,45 @@ class CustodyRepository {
 
   Future<CustodyBalance> balance([String? ownerId]) async {
     final suffix = ownerId == null ? '' : '?ownerId=$ownerId';
-    return CustodyBalance.fromJson(
-      requireMap(await _client.get('/custody/balance$suffix')),
+    final json = requireMap(await _client.get('/custody/balance$suffix'));
+    unawaited(_cache?.write('custody-balance::${ownerId ?? ''}', json));
+    return CustodyBalance.fromJson(json);
+  }
+
+  /// The last balance and first page of movements saved for this owner, so
+  /// the screen opens at once while the fresh copy loads.
+  Future<(CustodyBalance, PageData<LedgerItem>?, DateTime)?> cachedOpening(
+    String? ownerId,
+  ) async {
+    final balance = await _cache?.read('custody-balance::${ownerId ?? ''}');
+    if (balance?.data is! Map) return null;
+    final moves = await _cache?.read('custody-ledger::${ownerId ?? ''}');
+    PageData<LedgerItem>? page;
+    if (moves?.data case final Map json) {
+      final items = (json['items'] as List? ?? const [])
+          .whereType<Map>()
+          .map(
+            (item) => LedgerItem.fromLedgerRow(Map<String, dynamic>.from(item)),
+          )
+          .toList();
+      page = PageData(items, (json['total'] as num?)?.toInt() ?? items.length);
+    }
+    return (
+      CustodyBalance.fromJson(Map<String, dynamic>.from(balance!.data as Map)),
+      page,
+      balance.savedAt,
     );
   }
+
+  /// Every employee's current balance (company custody viewers only).
+  Future<List<CompanyCustodyBalance>> balances() async =>
+      requireList(await _client.get('/custody/balances'))
+          .whereType<Map>()
+          .map(
+            (row) =>
+                CompanyCustodyBalance.fromJson(Map<String, dynamic>.from(row)),
+          )
+          .toList(growable: false);
 
   Future<PageData<LedgerItem>> ledger({
     String? ownerId,
@@ -47,6 +86,12 @@ class CustodyRepository {
     final json = requireMap(
       await _client.get('$path?${Uri(queryParameters: query).query}'),
     );
+    // Only the plain opening page is worth keeping for next time.
+    if (!aggregate &&
+        page == 0 &&
+        query.keys.every({'page', 'size', 'ownerId'}.contains)) {
+      unawaited(_cache?.write('custody-ledger::${ownerId ?? ''}', json));
+    }
     final items = (json['items'] as List? ?? const []).map((item) {
       final map = Map<String, dynamic>.from(item as Map);
       return aggregate
@@ -186,6 +231,13 @@ class CustodyRepository {
                 NamedOption.fromJson(Map<String, dynamic>.from(item as Map)),
           )
           .toList();
+
+  /// One request on its own (GET /api/custody/requests/{id}), for a
+  /// notification that points at it.
+  Future<CustodyRequestItem> request(String id) async =>
+      CustodyRequestItem.fromJson(
+        requireMap(await _client.get('/custody/requests/$id')),
+      );
 
   Future<PageData<CustodyRequestItem>> requests({
     int page = 0,
