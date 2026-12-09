@@ -262,6 +262,9 @@ void main() {
       expect(workflow.actions, [('TREASURY_OPERATION', 'APPROVE')]);
       expect(repository.reviewStarted, isFalse);
       expect(find.text('معتمدة'), findsOneWidget);
+      // The decision reloads the list and the tab, not the form options.
+      expect(repository.listLoads, 2);
+      expect(repository.optionLoads, 1);
     },
   );
 
@@ -292,6 +295,47 @@ void main() {
     expect(find.text('تفاصيل حركة الخزنة'), findsOneWidget);
     expect(find.text('بانتظار قرارك'), findsOneWidget);
     expect(find.text('إيداع من الإشعار'), findsOneWidget);
+  });
+
+  testWidgets('movements show before the form options, which a sheet awaits', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final repository = _SlowOptionsTreasuryRepository();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Directionality(
+          textDirection: TextDirection.rtl,
+          child: Scaffold(
+            body: TreasuryScreen(
+              repository: repository,
+              custody: _FakeCustodyRepository(),
+              permissions: const {'TREASURY_VIEW', 'TREASURY_OPERATE'},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('إيداع نقدي بالخزنة'), findsOneWidget);
+    expect(repository.optionLoads, 1);
+
+    // Two taps while the options are on the way open one sheet, once
+    // they arrive, from the same request.
+    await tester.tap(find.text('حركة جديدة'));
+    await tester.pump();
+    await tester.tap(find.text('حركة جديدة'));
+    await tester.pumpAndSettle();
+    expect(find.text('نوع الإيداع (اختياري)'), findsNothing);
+
+    repository.releaseOptions();
+    await tester.pumpAndSettle();
+    expect(find.text('نوع الإيداع (اختياري)'), findsOneWidget);
+    expect(repository.optionLoads, 1);
   });
 
   testWidgets('company custody viewers see the balance split as on the web', (
@@ -341,8 +385,16 @@ class _FakeTreasuryRepository extends TreasuryRepository {
         totalBalance: '62500.00',
       );
 
+  int listLoads = 0;
+  int optionLoads = 0;
+
   @override
-  Future<List<TreasuryAccount>> list() async => const [
+  Future<List<TreasuryAccount>> list() async {
+    listLoads++;
+    return _treasuries;
+  }
+
+  static const _treasuries = [
     TreasuryAccount(
       id: 'treasury-1',
       code: 'TR-001',
@@ -414,23 +466,23 @@ class _FakeTreasuryRepository extends TreasuryRepository {
   }
 
   @override
-  Future<DirectExpenseOptions> expenseOptions() async =>
-      const DirectExpenseOptions(
-        centers: [
-          ExpenseReference(id: 'center-1', name: 'مشروع العاصمة', code: 'CC-1'),
-        ],
-        categories: [
-          ExpenseReference(
-            id: 'category-1',
-            name: 'توريدات كهرباء',
-            code: 'EXP-1',
-          ),
-        ],
-        contractors: [
-          ExpenseReference(id: 'contractor-1', name: 'بيومي', code: 'CON-1'),
-        ],
-        today: '2026-10-26',
-      );
+  Future<DirectExpenseOptions> expenseOptions() async {
+    optionLoads++;
+    return _expenseOptions;
+  }
+
+  static const _expenseOptions = DirectExpenseOptions(
+    centers: [
+      ExpenseReference(id: 'center-1', name: 'مشروع العاصمة', code: 'CC-1'),
+    ],
+    categories: [
+      ExpenseReference(id: 'category-1', name: 'توريدات كهرباء', code: 'EXP-1'),
+    ],
+    contractors: [
+      ExpenseReference(id: 'contractor-1', name: 'بيومي', code: 'CON-1'),
+    ],
+    today: '2026-10-26',
+  );
 
   @override
   Future<TreasuryLedgerPage> ledger({
@@ -650,6 +702,19 @@ class _DelayedReviewTreasuryRepository extends _FakeTreasuryRepository {
       page: pageData.page,
       size: pageData.size,
     );
+  }
+}
+
+class _SlowOptionsTreasuryRepository extends _FakeTreasuryRepository {
+  final _options = Completer<void>();
+
+  void releaseOptions() => _options.complete();
+
+  @override
+  Future<DirectExpenseOptions> expenseOptions() async {
+    final options = super.expenseOptions();
+    await _options.future;
+    return options;
   }
 }
 
