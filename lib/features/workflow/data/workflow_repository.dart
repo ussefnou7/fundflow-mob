@@ -27,7 +27,10 @@ class WorkflowRepository {
       },
     ).query;
     final json = requireMap(await _client.get('/workflow/inbox?$query'));
-    unawaited(_cache?.write('workflow-inbox::$query', json));
+    // Only the inbox's opening page is read back for the first paint.
+    if (page == 0 && stage == 'APPROVAL' && !all) {
+      unawaited(_cache?.write('workflow-inbox::$query', json));
+    }
     return WorkflowInbox.fromJson(json);
   }
 

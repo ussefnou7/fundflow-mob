@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:fundflow_mob/app/app.dart';
 import 'package:fundflow_mob/features/workspace/presentation/workspace_shell.dart';
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
@@ -182,6 +183,68 @@ void main() {
         prefs.getKeys().where((k) => k.startsWith('fundflow.receipt.')),
         isEmpty,
       );
+    },
+  );
+
+  test(
+    'an attached file is part of the receipt identity (hashed off the UI)',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final dir = await Directory.systemTemp.createTemp('fundflow-hash');
+      addTearDown(() => dir.delete(recursive: true));
+      final invoice = File('${dir.path}${Platform.pathSeparator}invoice.jpg');
+      final keys = <String>[];
+      final dio = Dio(
+        BaseOptions(
+          baseUrl: 'https://api.example.test',
+          validateStatus: (_) => true,
+        ),
+      );
+      dio.httpClientAdapter = _Adapter((options) async {
+        if (options.path.endsWith('/csrf')) {
+          return ResponseBody.fromString(
+            '{"headerName":"X-CSRF","token":"csrf"}',
+            200,
+            headers: {
+              'content-type': ['application/json'],
+            },
+          );
+        }
+        keys.add(options.headers['Idempotency-Key'] as String);
+        throw DioException(
+          requestOptions: options,
+          type: DioExceptionType.receiveTimeout,
+        );
+      });
+      final client =
+          ApiClient(
+              dio: dio,
+              cookieJar: CookieJar(),
+              requestKeys: RequestKeys(prefs),
+            )
+            ..operationScope = 'user'
+            ..companyId = 'company';
+      Future<void> send() => expectLater(
+        client.postMultipart(
+          '/custody/expenses',
+          jsonPartName: 'data',
+          json: {'amount': '10.00'},
+          filePartName: 'invoice',
+          filePath: invoice.path,
+        ),
+        throwsA(isA<ApiConnectionException>()),
+      );
+
+      await invoice.writeAsBytes([1, 2, 3]);
+      await send();
+      await send();
+      await invoice.writeAsBytes([4, 5, 6]);
+      await send();
+
+      expect(keys, hasLength(3));
+      expect(keys[1], keys[0]);
+      expect(keys[2], isNot(keys[0]));
     },
   );
 

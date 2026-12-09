@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:clock/clock.dart';
 import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
@@ -341,10 +343,45 @@ void main() {
     expect(find.text('إرسال الطلب'), findsOneWidget);
     expect(find.text('الموقع *'), findsOneWidget);
   });
+
+  testWidgets('a slow saved copy never covers the fresh balance', (
+    tester,
+  ) async {
+    _setPhone(tester);
+    final repository = _CachedCustodyRepository(slowCache: true);
+    await tester.pumpWidget(_app(_custody(repository)));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('17,500'), findsWidgets);
+
+    repository.releaseCache();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('17,500'), findsWidgets);
+    expect(find.textContaining('99,999'), findsNothing);
+    expect(find.textContaining('آخر بيانات محفوظة'), findsNothing);
+  });
+
+  testWidgets('the saved copy paints while the balance is on the way', (
+    tester,
+  ) async {
+    _setPhone(tester);
+    final repository = _CachedCustodyRepository(slowCache: false);
+    await tester.pumpWidget(_app(_custody(repository)));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    expect(repository.balanceAsked, isTrue);
+    expect(find.textContaining('99,999'), findsWidgets);
+    expect(find.textContaining('آخر بيانات محفوظة'), findsOneWidget);
+
+    repository.releaseBalance();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('17,500'), findsWidgets);
+    expect(find.textContaining('99,999'), findsNothing);
+    expect(find.textContaining('آخر بيانات محفوظة'), findsNothing);
+  });
 }
 
-Widget _custody() => CustodyScreen(
-  repository: _FakeCustodyRepository(),
+Widget _custody([CustodyRepository? repository]) => CustodyScreen(
+  repository: repository ?? _FakeCustodyRepository(),
   ownerId: 'user-1',
   currentUserId: 'user-1',
   permissions: const {
@@ -687,6 +724,43 @@ class _FakeCustodyRepository extends CustodyRepository {
       receivedAt: null,
     ),
   ], 1);
+}
+
+/// A saved opening (balance 99,999) beside a fresh one (17,500); [slowCache]
+/// holds the saved copy back, otherwise the fresh balance waits.
+class _CachedCustodyRepository extends _FakeCustodyRepository {
+  _CachedCustodyRepository({required this.slowCache});
+
+  final bool slowCache;
+  final _cache = Completer<void>();
+  final _balance = Completer<void>();
+  bool balanceAsked = false;
+
+  void releaseCache() => _cache.complete();
+  void releaseBalance() => _balance.complete();
+
+  @override
+  Future<(CustodyBalance, PageData<LedgerItem>?, DateTime)?> cachedOpening(
+    String? ownerId,
+  ) async {
+    if (slowCache) await _cache.future;
+    return (
+      const CustodyBalance(
+        remaining: '99999.00',
+        pendingIncoming: '0',
+        pendingOutgoing: '0',
+      ),
+      null,
+      DateTime(2026, 12, 1, 9, 30),
+    );
+  }
+
+  @override
+  Future<CustodyBalance> balance([String? ownerId]) async {
+    balanceAsked = true;
+    if (!slowCache) await _balance.future;
+    return super.balance(ownerId);
+  }
 }
 
 class _FakeTreasuryRepository extends TreasuryRepository {

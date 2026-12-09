@@ -28,9 +28,14 @@ class CustodyRepository {
   Future<(CustodyBalance, PageData<LedgerItem>?, DateTime)?> cachedOpening(
     String? ownerId,
   ) async {
-    final balance = await _cache?.read('custody-balance::${ownerId ?? ''}');
+    final cache = _cache;
+    if (cache == null) return null;
+    // Both saved copies are read at once; each read is a keystore round trip.
+    final (balance, moves) = await (
+      cache.read('custody-balance::${ownerId ?? ''}'),
+      cache.read('custody-ledger::${ownerId ?? ''}'),
+    ).wait;
     if (balance?.data is! Map) return null;
-    final moves = await _cache?.read('custody-ledger::${ownerId ?? ''}');
     PageData<LedgerItem>? page;
     if (moves?.data case final Map json) {
       final items = (json['items'] as List? ?? const [])

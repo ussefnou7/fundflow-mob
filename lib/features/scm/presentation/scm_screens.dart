@@ -910,7 +910,12 @@ class _PurchaseDocumentSheetState extends State<_PurchaseDocumentSheet> {
   }
 
   Future<void> _pickImages() async {
-    final picked = await _picker.pickMultiImage(imageQuality: 85, limit: 5);
+    final picked = await _picker.pickMultiImage(
+      imageQuality: 85,
+      maxWidth: 2400,
+      maxHeight: 2400,
+      limit: 5,
+    );
     if (!mounted || picked.isEmpty) return;
     setState(() => _images = picked.take(5).toList(growable: false));
   }

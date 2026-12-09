@@ -83,7 +83,7 @@ class WorkspaceController extends ChangeNotifier {
       final loaded = await repository!.load();
       if (generation != _generation) return;
       context = loaded;
-      workflowApprovals = await _workflowApprovals();
+      _loadApprovals(generation);
     } catch (exception) {
       if (generation != _generation) return;
       error = exception.toString().replaceFirst('ApiError: ', '');
@@ -107,7 +107,9 @@ class WorkspaceController extends ChangeNotifier {
       final loaded = await source.selectCompany(companyId);
       if (generation != _generation) return false;
       context = loaded;
-      workflowApprovals = await _workflowApprovals();
+      // The previous company's count must not show against the new one.
+      workflowApprovals = const WorkflowInboxCount();
+      _loadApprovals(generation);
       return true;
     } catch (exception) {
       if (generation != _generation) return false;
@@ -130,6 +132,18 @@ class WorkspaceController extends ChangeNotifier {
   void setWorkflowApprovals(WorkflowInboxCount value) {
     workflowApprovals = value;
     notifyListeners();
+  }
+
+  /// The drawer's count follows the workspace without holding it up: the
+  /// shell opens first and the badge fills in when the count arrives, unless
+  /// the workspace has moved on (another company, a sign-out) by then.
+  void _loadApprovals(int generation) {
+    if (workflow == null) return;
+    _workflowApprovals().then((value) {
+      if (generation != _generation) return;
+      workflowApprovals = value;
+      notifyListeners();
+    });
   }
 
   Future<WorkflowInboxCount> _workflowApprovals() async {

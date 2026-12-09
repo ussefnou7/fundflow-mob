@@ -116,18 +116,16 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
     if (mounted) await _openMovement(movement);
   }
 
+  /// Loads the treasury list, then the active tab. The form options load
+  /// in the background (once per screen) so the movements show without
+  /// waiting for them; a sheet that needs them awaits [_ensureOptions].
   Future<void> _initialize() async {
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final fresh = Future.wait([
-        widget.repository.list(),
-        widget.custody.expenseOptions(),
-        widget.repository.expenseOptions(),
-        if (_canViewIntercompany) widget.repository.intercompanyOptions(),
-      ]);
+      final fresh = widget.repository.list();
       if (_treasuries.isEmpty) {
         final cached = await widget.repository.cachedList();
         if (cached != null && mounted) {
@@ -160,28 +158,77 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
           }
         }
       }
-      final results = await fresh;
+      final treasuries = await fresh;
       if (!mounted) return;
-      final treasuries = results[0] as List<TreasuryAccount>;
       setState(() {
         _treasuries = treasuries;
-        _custodyOptions = results[1] as ExpenseOptions;
-        _expenseOptions = results[2] as DirectExpenseOptions;
-        _intercompanyOptions = _canViewIntercompany
-            ? results[3] as IntercompanyOptions
-            : null;
         _cachedAt = null;
         _treasuryId ??=
             treasuries.where((item) => item.defaultTreasury).firstOrNull?.id ??
             treasuries.firstOrNull?.id;
       });
-      await _loadActive(showLoader: false);
+      final active = _loadActive(showLoader: false);
+      if (!_optionsReady) unawaited(_ensureOptions().catchError((_) {}));
+      await active;
     } catch (error) {
       if (mounted) setState(() => _error = error);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
+
+  bool get _optionsReady =>
+      _custodyOptions != null &&
+      _expenseOptions != null &&
+      (!_canViewIntercompany || _intercompanyOptions != null);
+
+  /// The movement and intercompany forms' options, fetched once for the
+  /// screen's lifetime. A sheet opened while they are still on the way
+  /// waits for the same request; a failed load is tried again next time.
+  Future<void> _ensureOptions() {
+    if (_optionsReady) return Future.value();
+    return _optionsLoad ??= _loadOptions().whenComplete(
+      () => _optionsLoad = null,
+    );
+  }
+
+  Future<void>? _optionsLoad;
+
+  Future<void> _loadOptions() async {
+    final results = await Future.wait([
+      widget.custody.expenseOptions(),
+      widget.repository.expenseOptions(),
+      if (_canViewIntercompany) widget.repository.intercompanyOptions(),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _custodyOptions = results[0] as ExpenseOptions;
+      _expenseOptions = results[1] as DirectExpenseOptions;
+      _intercompanyOptions = _canViewIntercompany
+          ? results[2] as IntercompanyOptions
+          : null;
+    });
+  }
+
+  /// Waits for the form options before a sheet opens; false (with the
+  /// error shown) when they could not be loaded.
+  Future<bool> _optionsForSheet() async {
+    if (_optionsReady) return true;
+    // A second tap while waiting must not open a second sheet.
+    if (_awaitingOptions) return false;
+    _awaitingOptions = true;
+    try {
+      await _ensureOptions();
+      return true;
+    } catch (error) {
+      if (mounted) showAppErrorToast(context, error);
+      return false;
+    } finally {
+      _awaitingOptions = false;
+    }
+  }
+
+  bool _awaitingOptions = false;
 
   Future<void> _loadActive({bool showLoader = true}) async {
     final id = _treasuryId;
@@ -285,6 +332,7 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
   }
 
   Future<void> _newMovement([String? initialType]) async {
+    if (_selected == null || !await _optionsForSheet() || !mounted) return;
     final selected = _selected;
     if (selected == null) return;
     final saved = await showAppSheet<bool>(
@@ -327,6 +375,7 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
     required String purpose,
     IntercompanyLoan? loan,
   }) async {
+    if (!await _optionsForSheet() || !mounted) return;
     final options = _intercompanyOptions;
     if (options == null) return;
     final saved = await showAppSheet<bool>(
@@ -381,6 +430,11 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
   }
 
   Future<void> _reverseOperation(TreasuryLedgerEntry entry) async {
+    // The server's date when the options are here; the device's otherwise.
+    try {
+      await _ensureOptions();
+    } catch (_) {}
+    if (!mounted) return;
     final saved = await showAppSheet<bool>(
       context,
       dismissible: false,

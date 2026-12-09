@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'package:crypto/crypto.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'request_keys.dart';
@@ -70,12 +71,7 @@ class ApiClient {
         'أعد تحميل بيانات الشركة قبل تسجيل العملية.',
       );
     }
-    final hashes = <String>[];
-    for (final path in files) {
-      hashes.add(
-        '${path.split(Platform.pathSeparator).last}:${await sha256.bind(File(path).openRead()).first}',
-      );
-    }
+    final hashes = files.isEmpty ? const <String>[] : await _hashOffMain(files);
     final identity = keys.identity(
       '${dio.options.baseUrl}:$scope:$company',
       path,
@@ -440,3 +436,14 @@ class ApiConnectionException implements Exception {
   @override
   String toString() => message;
 }
+
+/// The closure sees only [files] (no client state), so it can be sent.
+Future<List<String>> _hashOffMain(List<String> files) =>
+    Isolate.run(() => _fileHashes(files));
+
+/// «name:sha256» of each attached file, part of a financial write's
+/// idempotency identity. Runs off the UI isolate: photos are megabytes.
+Future<List<String>> _fileHashes(List<String> files) async => [
+  for (final path in files)
+    '${path.split(Platform.pathSeparator).last}:${await sha256.bind(File(path).openRead()).first}',
+];

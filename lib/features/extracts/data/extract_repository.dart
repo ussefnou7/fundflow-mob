@@ -29,7 +29,9 @@ class ExtractRepository {
     };
     final suffix = query.isEmpty ? '' : '?${Uri(queryParameters: query).query}';
     final json = requireList(await _client.get('/contractor-extracts$suffix'));
-    unawaited(_cache?.write('extracts::$suffix', json));
+    // Only the unfiltered list paints the screen's opening; it is kept whole
+    // because the rows show their items (waiting count, expanded lines).
+    if (query.isEmpty) unawaited(_cache?.write('extracts::$suffix', json));
     return json
         .whereType<Map>()
         .map(

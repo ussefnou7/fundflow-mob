@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -107,24 +109,34 @@ class _CustodyScreenState extends State<CustodyScreen> {
       _loading = true;
       _error = null;
     });
+    // The requests leave first; the saved copy only paints while they are
+    // on the way, and never over a balance or page that already arrived.
+    final fresh = Future.wait([
+      _loadBalance(),
+      _loadMoves(),
+      if (_canRequest) _loadRequests(),
+      if (_canTransfer) _loadTransfers(),
+    ]);
+    // Handled below; this only keeps an early failure from being reported
+    // as unhandled while the cache is still being read.
+    unawaited(fresh.then((_) {}, onError: (_) {}));
     if (_balance == null) {
       final owner = _owner;
-      final cached = await widget.repository.cachedOpening(owner);
-      if (cached != null && mounted && _balance == null && owner == _owner) {
-        setState(() {
-          _balance = cached.$1;
-          _moves ??= cached.$2;
-          _cachedAt = cached.$3;
-        });
+      try {
+        final cached = await widget.repository.cachedOpening(owner);
+        if (cached != null && mounted && _balance == null && owner == _owner) {
+          setState(() {
+            _balance = cached.$1;
+            _moves ??= cached.$2;
+            _cachedAt = cached.$3;
+          });
+        }
+      } catch (_) {
+        // A broken saved copy must never block the live data.
       }
     }
     try {
-      await Future.wait([
-        _loadBalance(),
-        _loadMoves(),
-        if (_canRequest) _loadRequests(),
-        if (_canTransfer) _loadTransfers(),
-      ]);
+      await fresh;
       if (mounted) setState(() => _cachedAt = null);
     } catch (error) {
       if (mounted) setState(() => _error = error);
