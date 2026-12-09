@@ -28,6 +28,10 @@ class SecureLastSeenCache implements LastSeenCache {
   final BiometricStorage _storage;
   String? _scope;
 
+  /// Opened files by storage name: opening one is a platform round trip, so
+  /// each is opened once and reused. A failed open is tried again next time.
+  final Map<String, Future<BiometricStorageFile>> _files = {};
+
   @override
   void setScope({required String? userId, required String? companyId}) {
     _scope = userId == null || companyId == null
@@ -45,12 +49,17 @@ class SecureLastSeenCache implements LastSeenCache {
   Future<BiometricStorageFile?> _file(String key) async {
     final name = _name(key);
     if (name == null) return null;
+    Future<BiometricStorageFile>? opening;
     try {
-      return await _storage.getStorage(
+      opening = _files[name] ??= _storage.getStorage(
         name,
         options: StorageFileInitOptions(authenticationRequired: false),
       );
+      return await opening;
     } catch (_) {
+      if (opening != null && identical(_files[name], opening)) {
+        _files.remove(name);
+      }
       return null;
     }
   }

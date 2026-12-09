@@ -67,7 +67,11 @@ class TreasuryRepository {
       },
     ).query;
     final json = requireMap(await _client.get('/treasuries/movements?$query'));
-    unawaited(_cache?.write('treasury-movements::$query', json));
+    // Only the plain opening page is read back (the screen's first paint);
+    // writing every page and filter only costs keystore round trips.
+    if (page == 0 && status.isEmpty) {
+      unawaited(_cache?.write('treasury-movements::$query', json));
+    }
     return TreasuryMovementPage.fromJson(json);
   }
 
