@@ -9,6 +9,7 @@ import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/app_buttons.dart';
 import '../application/face_liveness.dart';
 
 /// «التحقق من الوجه» for a punch, «تسجيل الوجه» for enrolment: the front
@@ -322,7 +323,6 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tokens;
     final camera = _camera;
     final frameColor = _confirmed || _aligned
         ? AppTokens.success
@@ -434,13 +434,11 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
                           ),
                         ),
                         const SizedBox(height: 14),
-                        FilledButton.icon(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: tokens.brand,
-                          ),
+                        AppPrimaryButton(
+                          label: 'إعادة المحاولة',
+                          icon: LucideIcons.refreshCw,
+                          expand: false,
                           onPressed: _retry,
-                          icon: const Icon(LucideIcons.refreshCw, size: 18),
-                          label: const Text('إعادة المحاولة'),
                         ),
                       ],
                     ),

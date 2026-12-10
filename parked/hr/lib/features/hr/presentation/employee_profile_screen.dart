@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/widgets/app_refresh_page.dart';
-import '../../custody/presentation/custody_widgets.dart';
+import '../../../core/widgets/app_screen.dart';
+import '../../../core/widgets/app_skeleton.dart';
+import '../../../core/widgets/app_table.dart';
 import '../data/hr_repository.dart';
 import '../domain/hr_models.dart';
 import 'hr_widgets.dart';
@@ -19,7 +20,7 @@ class EmployeeProfileScreen extends StatefulWidget {
 
 class _EmployeeProfileScreenState extends State<EmployeeProfileScreen> {
   HrEmployeeProfile? _profile;
-  String? _error;
+  Object? _error;
 
   @override
   void initState() {
@@ -33,37 +34,32 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen> {
       final profile = await widget.repository.profile();
       if (mounted) setState(() => _profile = profile);
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) setState(() => _error = error);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final p = _profile;
-    final tokens = context.tokens;
     String date(String? value) => value == null ? '—' : hrDate(value);
     String place(HrEmployeeProfile p) => switch (p.attendanceType) {
       'SINGLE' => p.location?.name ?? '—',
       'MULTI' => p.locationSet?.name ?? '—',
       _ => 'غير مقيد بموقع',
     };
-    return AppRefreshPage(
+    return AppScreen(
+      title: 'ملف الموظف',
+      subtitle: 'للاطلاع فقط',
       onRefresh: _load,
-      children: [
-        const PageHeader(title: 'ملف الموظف'),
-        const SizedBox(height: 14),
-        if (_error != null && p == null)
-          MessagePanel(message: _error!, onRetry: _load)
-        else if (p == null)
-          const Padding(
-            padding: EdgeInsets.all(40),
-            child: Center(child: CircularProgressIndicator()),
-          )
+      error: p == null ? _error : null,
+      onRetry: _load,
+      body: [
+        if (p == null)
+          const AppSkeletonList(rows: 3)
         else ...[
-          _ProfileHero(profile: p),
-          _Section(
-            title: 'البيانات الوظيفية',
-            icon: LucideIcons.briefcase,
+          _Identity(profile: p),
+          const AppSectionHeader('البيانات الوظيفية'),
+          HrFacts(
             rows: [
               ('كود الموظف', p.code),
               ('القسم', p.department?.name ?? '—'),
@@ -78,9 +74,8 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen> {
               ('الحالة', employeeStatusLabel(p.status)),
             ],
           ),
-          _Section(
-            title: 'الحضور',
-            icon: LucideIcons.fingerprint,
+          const AppSectionHeader('الحضور'),
+          HrFacts(
             rows: [
               ('الوردية', p.shift?.name ?? '—'),
               ('طريقة الحضور', attendanceTypeLabel(p.attendanceType)),
@@ -88,9 +83,8 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen> {
               ('مركز التكلفة', p.costCenter?.name ?? '—'),
             ],
           ),
-          _Section(
-            title: 'البيانات الشخصية',
-            icon: LucideIcons.idCard,
+          const AppSectionHeader('البيانات الشخصية'),
+          HrFacts(
             rows: [
               ('الرقم القومي / جواز السفر', p.nationalId ?? '—'),
               ('الهاتف', p.phone ?? '—'),
@@ -99,31 +93,21 @@ class _EmployeeProfileScreenState extends State<EmployeeProfileScreen> {
               if (p.username != null) ('اسم المستخدم', p.username!),
             ],
           ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Icon(LucideIcons.info, size: 15, color: tokens.muted),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  'لتعديل أي بيانات تواصل مع إدارة الموارد البشرية.',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: tokens.muted,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
+          const SizedBox(height: AppSpace.md),
+          const AppNotice(
+            message: 'لتعديل أي بيانات تواصل مع إدارة الموارد البشرية.',
           ),
+          const SizedBox(height: AppSpace.xl),
         ],
       ],
     );
   }
 }
 
-class _ProfileHero extends StatelessWidget {
-  const _ProfileHero({required this.profile});
+/// Who the file belongs to: initials, name, job and status, in a plain card
+/// (no figure here, so no hero).
+class _Identity extends StatelessWidget {
+  const _Identity({required this.profile});
   final HrEmployeeProfile profile;
 
   @override
@@ -136,170 +120,51 @@ class _ProfileHero extends StatelessWidget {
         .map((part) => part.characters.first)
         .join();
     return Container(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(AppSpace.sm),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(24),
-        gradient: LinearGradient(
-          begin: AlignmentDirectional.topStart,
-          end: AlignmentDirectional.bottomEnd,
-          colors: [tokens.brand, tokens.brandStrong, tokens.brandDeep],
-          stops: const [0, .55, 1],
-        ),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        border: Border.all(color: tokens.line),
       ),
       child: Row(
         children: [
           Container(
-            width: 60,
-            height: 60,
+            width: 52,
+            height: 52,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: .14),
+              color: tokens.wash,
               shape: BoxShape.circle,
-              border: Border.all(color: Colors.white.withValues(alpha: .25)),
             ),
             child: Text(
               initials,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 20,
-                fontWeight: FontWeight.w800,
-              ),
+              style: context.text.section.copyWith(color: tokens.brandStrong),
             ),
           ),
-          const SizedBox(width: 14),
+          const SizedBox(width: AppSpace.sm),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  profile.fullName,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
+                Text(profile.fullName, style: context.text.section),
                 if (profile.jobTitle != null)
                   Text(
                     profile.jobTitle!,
-                    style: const TextStyle(
-                      color: Color(0xDDFFFFFF),
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                    ),
+                    style: context.text.label.copyWith(color: tokens.ink),
                   ),
                 Text(
                   [
                     profile.code,
                     if (profile.department != null) profile.department!.name,
                   ].join(' · '),
-                  style: const TextStyle(
-                    color: Color(0xB8FFFFFF),
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
+                  style: context.text.caption,
                 ),
               ],
             ),
           ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
-            decoration: BoxDecoration(
-              color: profile.status == 'ACTIVE'
-                  ? Colors.white.withValues(alpha: .14)
-                  : AppTokens.dangerTint,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Text(
-              employeeStatusLabel(profile.status),
-              style: TextStyle(
-                color: profile.status == 'ACTIVE'
-                    ? Colors.white
-                    : AppTokens.danger,
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Section extends StatelessWidget {
-  const _Section({required this.title, required this.icon, required this.rows});
-  final String title;
-  final IconData icon;
-  final List<(String, String)> rows;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    return Padding(
-      padding: const EdgeInsets.only(top: 18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 16, color: tokens.brand),
-              const SizedBox(width: 7),
-              Text(
-                title,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                  color: tokens.ink,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: tokens.line),
-            ),
-            child: Column(
-              children: [
-                for (final (i, (label, value)) in rows.indexed)
-                  Container(
-                    padding: const EdgeInsets.symmetric(vertical: 11),
-                    decoration: BoxDecoration(
-                      border: i == 0
-                          ? null
-                          : Border(top: BorderSide(color: tokens.line)),
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          label,
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: tokens.muted,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            value,
-                            textAlign: TextAlign.left,
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
+          AppTag(
+            employeeStatusLabel(profile.status),
+            tone: profile.status == 'ACTIVE' ? AppTone.success : AppTone.danger,
           ),
         ],
       ),
