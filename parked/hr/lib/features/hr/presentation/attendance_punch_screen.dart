@@ -6,11 +6,17 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/format/app_value.dart';
+import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/widgets/app_refresh_page.dart';
+import '../../../core/widgets/app_buttons.dart';
+import '../../../core/widgets/app_hero.dart';
+import '../../../core/widgets/app_screen.dart';
 import '../../../core/widgets/app_sheet.dart';
+import '../../../core/widgets/app_stat_card.dart';
 import '../../../core/widgets/app_table.dart';
-import '../../custody/presentation/custody_widgets.dart';
+import '../../../core/widgets/app_text_field.dart';
+import '../../../core/widgets/app_toast.dart';
 import '../application/face_liveness.dart';
 import '../application/punch_sensors.dart';
 import '../application/site_watch.dart';
@@ -27,10 +33,14 @@ class AttendancePunchScreen extends StatefulWidget {
     required this.repository,
     required this.sensors,
     this.siteWatch,
+    this.onBack,
   });
 
   final HrRepository repository;
   final PunchSensors sensors;
+
+  /// Back to the screen that opened this one (the attendance log).
+  final VoidCallback? onBack;
 
   /// Runs the company's site watch from the punch-in to the punch-out; null
   /// where there is no native side (tests).
@@ -251,22 +261,16 @@ class _AttendancePunchScreenState extends State<AttendancePunchScreen> {
       final punch = await widget.repository.punch(input);
       if (!mounted) return;
       final label = punch.punchType == 'IN' ? 'الحضور' : 'الانصراف';
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            punch.status == 'PENDING'
-                ? 'تم تسجيل $label ${hrClock(punch.punchedAt)} · بانتظار موافقة مديرك'
-                : 'تم تسجيل $label ${hrClock(punch.punchedAt)}',
-          ),
-        ),
+      showAppToast(
+        context,
+        punch.status == 'PENDING'
+            ? 'تم تسجيل $label ${hrClock(punch.punchedAt)} · بانتظار موافقة مديرك'
+            : 'تم تسجيل $label ${hrClock(punch.punchedAt)}',
+        tone: punch.status == 'PENDING' ? AppTone.info : AppTone.success,
       );
       await _load();
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(_message(error))));
-      }
+      if (mounted) showAppToast(context, _message(error), tone: AppTone.danger);
     } finally {
       _punchInProgress = false;
       if (mounted) setState(() => _punching = false);
@@ -288,17 +292,11 @@ class _AttendancePunchScreenState extends State<AttendancePunchScreen> {
         livenessOk: face.livenessOk,
       );
       if (!mounted) return false;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('تم تسجيل الوجه بنجاح')));
+      showAppToast(context, 'تم تسجيل الوجه بنجاح');
       await _load();
       return mounted && _today?.faceEnrolled == true;
     } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(_message(error))));
-      }
+      if (mounted) showAppToast(context, _message(error), tone: AppTone.danger);
       return false;
     } finally {
       if (mounted) setState(() => _enrolling = false);
@@ -309,81 +307,97 @@ class _AttendancePunchScreenState extends State<AttendancePunchScreen> {
   Widget build(BuildContext context) {
     final today = _today;
     final now = widget.repository.clock.now();
-    return AppRefreshPage(
+    final notices = today == null
+        ? const <Widget>[]
+        : <Widget>[
+            ?_notice(today),
+            if (_watch != SiteWatchStatus.none)
+              SiteWatchCard(
+                status: _watch,
+                locationName: today.siteWatch?.locationName ?? '',
+                batteryRestricted: _batteryRestricted,
+                onEnable: _enableWatch,
+                onBattery: () async {
+                  await widget.siteWatch?.native.openBatterySettings();
+                  if (_today != null) await _syncWatch(_today!);
+                },
+              ),
+            if (today.mayEnrolFace)
+              AppNotice(
+                title: 'تسجيل الوجه',
+                message:
+                    'مرة واحدة: ثلاث صور لوجهك تُطابق عليها بصماتك على الخادم.',
+                icon: LucideIcons.scanFace,
+                tone: AppTone.brand,
+                action: Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: AppPrimaryButton(
+                    label: 'تسجيل',
+                    icon: LucideIcons.scanFace,
+                    expand: false,
+                    onPressed: _enrolling || _punching
+                        ? null
+                        : () async {
+                            await _enrol();
+                          },
+                  ),
+                ),
+              ),
+          ];
+    return AppScreen(
+      title: 'الحضور والانصراف',
+      subtitle: now == null
+          ? 'حسب توقيت الخادم'
+          : '${hrWeekday(now)} ${two(now.day)} ${hrMonths[now.month - 1]} ${now.year}',
+      onBack: widget.onBack,
       onRefresh: () async {
         _fix = null;
         await _load();
       },
-      children: [
-        PageHeader(
-          title: 'الحضور والانصراف',
-          subtitle: now == null
-              ? 'حسب توقيت الخادم'
-              : '${hrWeekday(now)} ${two(now.day)} ${hrMonths[now.month - 1]} ${now.year}',
-        ),
-        const SizedBox(height: 14),
-        if (_error != null && today == null)
-          MessagePanel(message: _error!, onRetry: _load)
-        else if (today == null)
-          const Padding(
-            padding: EdgeInsets.all(40),
-            child: Center(child: CircularProgressIndicator()),
-          )
-        else ...[
-          ..._notices(today),
-          SiteWatchCard(
-            status: _watch,
-            locationName: today.siteWatch?.locationName ?? '',
-            batteryRestricted: _batteryRestricted,
-            onEnable: _enableWatch,
-            onBattery: () async {
-              await widget.siteWatch?.native.openBatterySettings();
-              if (_today != null) await _syncWatch(_today!);
-            },
-          ),
-          if (today.mayEnrolFace) ...[
-            _FaceEnrolCard(
-              busy: _enrolling || _punching,
-              onEnrol: () async {
-                await _enrol();
-              },
+      error: today == null ? _error : null,
+      onRetry: _load,
+      notice: notices.isEmpty
+          ? null
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (i, notice) in notices.indexed) ...[
+                  if (i > 0) const SizedBox(height: AppSpace.xs),
+                  notice,
+                ],
+              ],
             ),
-            const SizedBox(height: 12),
-          ],
-          _PunchHero(
-            today: today,
-            now: now,
-            punchType: _punchType(today),
-            busy: _punching || _locating || _enrolling,
-            onPunch: _canPunch(today) && !_enrolling ? _punch : null,
-            onType: _canPunch(today) && !_punching && !_locating
-                ? (type) => setState(() => _type = type)
-                : null,
-          ),
-          const SizedBox(height: 12),
-          _LocationCard(
-            today: today,
-            fix: _fix,
-            range: _range(today, _fix),
-            locating: _locating,
-            onRefresh: _locating ? null : _locate,
-          ),
-          const SizedBox(height: 20),
-          Text(
-            'ملخص اليوم',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w800,
-              color: context.tokens.ink,
+      hero: today == null
+          ? (_error == null ? const AppHeroPlaceholder() : null)
+          : _PunchHero(
+              today: today,
+              now: now,
+              punchType: _punchType(today),
+              busy: _punching || _locating || _enrolling,
+              onPunch: _canPunch(today) && !_enrolling ? _punch : null,
+              onType: _canPunch(today) && !_punching && !_locating
+                  ? (type) => setState(() => _type = type)
+                  : null,
             ),
-          ),
-          const SizedBox(height: 10),
-          _DaySummary(
-            day: _day,
-            pending: today.punches.where((p) => p.status == 'PENDING').toList(),
-          ),
-        ],
-      ],
+      body: today == null
+          ? const []
+          : [
+              _LocationCard(
+                today: today,
+                fix: _fix,
+                range: _range(today, _fix),
+                locating: _locating,
+                onRefresh: _locating ? null : _locate,
+              ),
+              const AppSectionHeader('ملخص اليوم'),
+              _DaySummary(
+                day: _day,
+                pending: today.punches
+                    .where((p) => p.status == 'PENDING')
+                    .toList(),
+              ),
+              const SizedBox(height: AppSpace.xl),
+            ],
     );
   }
 
@@ -395,7 +409,8 @@ class _AttendancePunchScreenState extends State<AttendancePunchScreen> {
   bool _revokedHere(HrToday today) =>
       today.deviceStatus == 'REVOKED' && today.onBoundPhone == true;
 
-  List<Widget> _notices(HrToday today) {
+  /// What stops or holds this phone's punches, if anything.
+  Widget? _notice(HrToday today) {
     final (tone, icon, title, message) = switch (today) {
       _ when today.status != 'ACTIVE' => (
         AppTone.danger,
@@ -429,111 +444,8 @@ class _AttendancePunchScreenState extends State<AttendancePunchScreen> {
       ),
       _ => (null, null, null, null),
     };
-    if (tone == null) return const [];
-    final (fg, bg) = switch (tone) {
-      AppTone.danger => (AppTokens.danger, AppTokens.dangerTint),
-      AppTone.warning => (AppTokens.warning, AppTokens.warningTint),
-      _ => (AppTokens.info, AppTokens.infoTint),
-    };
-    return [
-      Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, size: 19, color: fg),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title!,
-                    style: TextStyle(
-                      color: fg,
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  Text(
-                    message!,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      height: 1.7,
-                      color: context.tokens.ink,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-      const SizedBox(height: 12),
-    ];
-  }
-}
-
-/// Asks the employee to enrol their face once, from their approved phone.
-class _FaceEnrolCard extends StatelessWidget {
-  const _FaceEnrolCard({required this.busy, required this.onEnrol});
-  final bool busy;
-  final VoidCallback onEnrol;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: tokens.line),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: tokens.brand.withValues(alpha: .1),
-              borderRadius: BorderRadius.circular(13),
-            ),
-            child: Icon(LucideIcons.scanFace, size: 19, color: tokens.brand),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'تسجيل الوجه',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
-                ),
-                Text(
-                  'مرة واحدة: ثلاث صور لوجهك تُطابق عليها بصماتك على الخادم.',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    height: 1.6,
-                    color: tokens.muted,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          FilledButton(
-            onPressed: busy ? null : onEnrol,
-            child: Text(busy ? 'جارٍ الإرسال…' : 'تسجيل'),
-          ),
-        ],
-      ),
-    );
+    if (tone == null) return null;
+    return AppNotice(title: title, message: message!, icon: icon!, tone: tone);
   }
 }
 
@@ -1153,14 +1065,14 @@ class _DaySummary extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     final day = this.day;
-    final decoration = BoxDecoration(
+    final card = BoxDecoration(
       color: Colors.white,
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(AppRadius.lg),
       border: Border.all(color: tokens.line),
     );
     if (day == null && pending.isEmpty) {
       return Container(
-        decoration: decoration,
+        decoration: card,
         child: const AppEmptyState(
           icon: LucideIcons.fingerprint,
           title: 'لم تُسجَّل بصمات اليوم',
@@ -1169,141 +1081,115 @@ class _DaySummary extends StatelessWidget {
       );
     }
     final figures = day == null
-        ? const <(String, String, Color?)>[]
+        ? const <(String, String, AppTone)>[]
         : [
-            ('الحضور', hrClock(day.checkIn), null),
-            ('الانصراف', hrClock(day.checkOut), null),
+            ('الحضور', hrClock(day.checkIn), AppTone.brand),
+            ('الانصراف', hrClock(day.checkOut), AppTone.brand),
             (
               'ساعات العمل',
               day.checkIn == null || day.checkOut == null
                   ? '—'
                   : hrDuration(day.workedMinutes),
-              null,
+              AppTone.brand,
             ),
             if (day.lateMinutes > 0)
-              ('التأخير', hrDuration(day.lateMinutes), AppTokens.warning),
+              ('التأخير', hrDuration(day.lateMinutes), AppTone.warning),
             if (day.earlyLeaveMinutes > 0)
               (
                 'الانصراف المبكر',
                 hrDuration(day.earlyLeaveMinutes),
-                AppTokens.warning,
+                AppTone.warning,
               ),
             if (day.permissionMinutes > 0)
-              ('الإذن', hrDuration(day.permissionMinutes), AppTokens.info),
+              ('الإذن', hrDuration(day.permissionMinutes), AppTone.info),
             if (day.overtimeMinutes > 0)
-              ('الإضافي', hrDuration(day.overtimeMinutes), AppTokens.success),
+              ('الإضافي', hrDuration(day.overtimeMinutes), AppTone.success),
           ];
-    return Container(
-      decoration: decoration,
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (day != null) ...[
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    day.shift?.name ?? 'الوردية',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: tokens.muted,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (day != null) ...[
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  day.shift?.name ?? 'الوردية',
+                  style: context.text.label,
                 ),
-                dayStatusTag(day),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final (label, value, color) in figures)
-                  _Figure(label: label, value: value, color: color),
-              ],
-            ),
-            if (day.overtimeMinutes > day.approvedOvertimeMinutes &&
-                day.lines.any(
-                  (l) => l.lineType == 'OVERTIME' && l.status == 'DRAFT',
-                )) ...[
-              const SizedBox(height: 8),
-              Text(
-                'الوقت الإضافي بانتظار موافقة المدير',
-                style: TextStyle(fontSize: 11.5, color: tokens.muted),
               ),
+              dayStatusTag(day),
             ],
-          ],
-          for (final punch in pending) ...[
-            if (day != null || punch != pending.first)
-              Divider(height: 20, color: tokens.line),
-            Row(
-              children: [
-                Icon(
-                  punch.punchType == 'IN'
-                      ? LucideIcons.logIn
-                      : LucideIcons.logOut,
-                  size: 17,
-                  color: AppTokens.info,
+          ),
+          const SizedBox(height: AppSpace.xs),
+          AppStatGrid(
+            columns: 3,
+            children: [
+              for (final (label, value, tone) in figures)
+                AppStatCard(
+                  label: label,
+                  value: AppValue.text(value),
+                  tone: tone,
+                  tintValue: tone != AppTone.brand,
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    '${punch.punchType == 'IN' ? 'حضور' : 'انصراف'} ${hrClock(punch.punchedAt)}',
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                const AppTag(
-                  'معلّقة للمراجعة',
-                  tone: AppTone.info,
-                  icon: LucideIcons.hourglass,
-                ),
-              ],
+            ],
+          ),
+          if (day.overtimeMinutes > day.approvedOvertimeMinutes &&
+              day.lines.any(
+                (l) => l.lineType == 'OVERTIME' && l.status == 'DRAFT',
+              )) ...[
+            const SizedBox(height: AppSpace.xs),
+            Text(
+              'الوقت الإضافي بانتظار موافقة المدير',
+              style: context.text.caption,
             ),
           ],
         ],
-      ),
-    );
-  }
-}
-
-class _Figure extends StatelessWidget {
-  const _Figure({required this.label, required this.value, this.color});
-  final String label;
-  final String value;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    return Container(
-      width: 104,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: tokens.wash,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: TextStyle(fontSize: 11, color: tokens.muted)),
-          const SizedBox(height: 2),
-          Text(
-            value,
-            textDirection: TextDirection.ltr,
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w800,
-              color: color ?? tokens.ink,
-              fontFeatures: const [FontFeature.tabularFigures()],
+        if (pending.isNotEmpty) ...[
+          if (day != null) const SizedBox(height: AppSpace.sm),
+          Container(
+            decoration: card,
+            padding: const EdgeInsets.symmetric(horizontal: AppSpace.sm),
+            child: Column(
+              children: [
+                for (final (i, punch) in pending.indexed)
+                  Container(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    decoration: BoxDecoration(
+                      border: i == 0
+                          ? null
+                          : Border(top: BorderSide(color: tokens.line)),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          punch.punchType == 'IN'
+                              ? LucideIcons.logIn
+                              : LucideIcons.logOut,
+                          size: 17,
+                          color: AppTokens.info,
+                        ),
+                        const SizedBox(width: AppSpace.xs),
+                        Expanded(
+                          child: Text(
+                            '${punchTypeLabel(punch.punchType)} ${hrClock(punch.punchedAt)}',
+                            style: context.text.label.copyWith(
+                              color: tokens.ink,
+                            ),
+                          ),
+                        ),
+                        const AppTag(
+                          'معلّقة للمراجعة',
+                          tone: AppTone.info,
+                          icon: LucideIcons.hourglass,
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
             ),
           ),
         ],
-      ),
+      ],
     );
   }
 }
@@ -1359,42 +1245,21 @@ class _ConfirmSheetState extends State<_ConfirmSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: AppTokens.warningTint,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Icon(
-                  LucideIcons.triangleAlert,
-                  size: 18,
-                  color: AppTokens.warning,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    reason,
-                    style: const TextStyle(fontSize: 13, height: 1.7),
-                  ),
-                ),
-              ],
-            ),
+          AppNotice(
+            message: reason,
+            icon: LucideIcons.triangleAlert,
+            tone: AppTone.warning,
           ),
-          const SizedBox(height: 14),
-          TextField(
+          const SizedBox(height: AppSpace.sm),
+          AppTextField(
+            label: 'ملاحظة',
+            hint: 'اختياري',
+            helper: 'مثال: في موقع العميل بتكليف من المدير',
             controller: _note,
             maxLength: 500,
-            maxLines: 3,
+            showCounter: false,
             minLines: 2,
-            decoration: const InputDecoration(
-              labelText: 'ملاحظة (اختياري)',
-              hintText: 'مثال: في موقع العميل بتكليف من المدير',
-              alignLabelWithHint: true,
-              counterText: '',
-            ),
+            maxLines: 3,
           ),
         ],
       ),

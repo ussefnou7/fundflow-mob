@@ -1,26 +1,36 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/format/app_value.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_filter.dart';
-import '../../../core/widgets/app_refresh_page.dart';
+import '../../../core/widgets/app_pagination.dart';
+import '../../../core/widgets/app_screen.dart';
+import '../../../core/widgets/app_select.dart';
 import '../../../core/widgets/app_sheet.dart';
+import '../../../core/widgets/app_stat_card.dart';
 import '../../../core/widgets/app_table.dart';
-import '../../custody/presentation/custody_widgets.dart';
+import '../../../core/widgets/app_toast.dart';
+import '../application/punch_sensors.dart';
+import '../application/site_watch.dart';
 import '../data/hr_repository.dart';
 import '../domain/hr_models.dart';
-import '../application/punch_sensors.dart';
 import 'attendance_punch_screen.dart';
 import 'hr_approvals_screen.dart';
 import 'hr_request_form.dart';
 import 'hr_widgets.dart';
 
-/// «سجل الحضور»: the employee's days for one month.
+enum _LogTab { mine, team, approvals }
+
+/// «سجل الحضور»: the employee's days for one month; for a manager, the
+/// team's days and «موافقات الحضور» in their own tabs.
 class AttendanceLogScreen extends StatefulWidget {
   const AttendanceLogScreen({
     super.key,
     required this.repository,
     this.sensors,
+    this.siteWatch,
     this.showTeam = false,
     this.companyWide = false,
     this.showApprovals = false,
@@ -29,6 +39,9 @@ class AttendanceLogScreen extends StatefulWidget {
 
   final HrRepository repository;
   final PunchSensors? sensors;
+
+  /// Handed to the punch screen; see parked/hr/README.md.
+  final SiteWatchCoordinator? siteWatch;
   final bool showTeam;
   final bool companyWide;
   final bool showApprovals;
@@ -44,8 +57,19 @@ class _AttendanceLogScreenState extends State<AttendanceLogScreen> {
   DateTime? _now;
   List<HrTimesheetDay> _days = const [];
   List<HrTimesheetDay> _teamDays = const [];
+  bool _loaded = false;
   bool _loading = true;
-  String? _error;
+  Object? _error;
+  _LogTab _tab = _LogTab.mine;
+  int _teamPage = 0;
+  int _teamPageSize = 20;
+  int _waiting = 0;
+
+  /// Renewed on every refresh so the approvals tab loads again too.
+  int _refreshes = 0;
+
+  /// The punch screen, opened in place of the log (a page in the shell).
+  bool _punchOpen = false;
 
   @override
   void initState() {
@@ -73,6 +97,7 @@ class _AttendanceLogScreenState extends State<AttendanceLogScreen> {
       ]);
       if (!mounted) return;
       setState(() {
+        _loaded = true;
         _days = results.first..sort((a, b) => b.workDate.compareTo(a.workDate));
         _teamDays = widget.showTeam
             ? (results.last..sort((a, b) {
@@ -86,17 +111,77 @@ class _AttendanceLogScreenState extends State<AttendanceLogScreen> {
             : const [];
       });
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) setState(() => _error = error);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
-  void _shift(int months) {
-    final month = _month;
-    if (month == null) return;
-    setState(() => _month = DateTime(month.year, month.month + months));
+  Future<void> _refresh() async {
+    setState(() => _refreshes++);
+    await _load();
+  }
+
+  void _setMonth(DateTime month) {
+    setState(() {
+      _month = month;
+      _teamPage = 0;
+    });
     _load();
+  }
+
+  String _monthLabel(DateTime month) =>
+      '${hrMonths[month.month - 1]} ${month.year}';
+
+  bool get _currentMonth {
+    final (month, now) = (_month, _now);
+    return month == null ||
+        now == null ||
+        (month.year == now.year && month.month == now.month);
+  }
+
+  /// The month (the last twelve, on the server's calendar) and the team's
+  /// rows per page.
+  Future<void> _openFilters() async {
+    final now = _now;
+    final month = _month;
+    if (now == null || month == null) return;
+    final months = [
+      for (var i = 0; i < 12; i++) DateTime(now.year, now.month - i),
+    ];
+    final result = await showAppFilterSheet<(DateTime, int)>(
+      context: context,
+      subtitle: 'سجل الحضور',
+      initial: (month, _teamPageSize),
+      empty: (months.first, _teamPageSize),
+      isActive: (draft) => draft.$1 != months.first,
+      fields: (context, draft, update) => AppFilterGrid(
+        children: [
+          AppSelect<DateTime>(
+            compact: true,
+            label: 'الشهر',
+            value: draft.$1,
+            options: [
+              for (final option in months)
+                AppSelectOption(value: option, label: _monthLabel(option)),
+            ],
+            onChanged: (value) => update((value ?? draft.$1, draft.$2)),
+          ),
+          if (widget.showTeam)
+            appPageSizeField(
+              value: draft.$2,
+              onChanged: (size) => update((draft.$1, size)),
+            ),
+        ],
+      ),
+    );
+    if (result == null || !mounted) return;
+    _teamPageSize = result.$2;
+    if (result.$1 != month) {
+      _setMonth(result.$1);
+    } else {
+      setState(() => _teamPage = 0);
+    }
   }
 
   Future<void> _openDay(HrTimesheetDay day) async {
@@ -111,22 +196,91 @@ class _AttendanceLogScreenState extends State<AttendanceLogScreen> {
       type: 'ATTENDANCE_CORRECTION',
       date: DateTime.tryParse(day.workDate),
     );
-    if (filed && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تم إرسال طلب تصحيح الحضور')),
-      );
-    }
+    if (filed && mounted) showAppToast(context, 'تم إرسال طلب تصحيح الحضور');
   }
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    final now = _now;
+    final sensors = widget.sensors;
+    if (_punchOpen && sensors != null) {
+      return AttendancePunchScreen(
+        repository: widget.repository,
+        sensors: sensors,
+        siteWatch: widget.siteWatch,
+        onBack: () {
+          setState(() => _punchOpen = false);
+          _load();
+        },
+      );
+    }
+    final tabs = [
+      const AppTab(_LogTab.mine, 'الحضور الشخصي'),
+      if (widget.showTeam) const AppTab(_LogTab.team, 'حضور الفريق'),
+      if (widget.showApprovals)
+        AppTab(_LogTab.approvals, 'موافقات الحضور', count: _waiting),
+    ];
     final month = _month;
-    final current =
-        month == null ||
-        now == null ||
-        (month.year == now.year && month.month == now.month);
+    return AppScreen(
+      title: 'سجل الحضور',
+      actions: [
+        if (sensors != null)
+          AppAddButton(
+            label: 'تسجيل بصمة',
+            icon: LucideIcons.fingerprint,
+            onPressed: () => setState(() => _punchOpen = true),
+          ),
+      ],
+      onRefresh: _refresh,
+      tabs: tabs.length < 2
+          ? null
+          : AppTabs<_LogTab>(
+              value: _tab,
+              tabs: tabs,
+              onChanged: (tab) => setState(() => _tab = tab),
+            ),
+      body: [
+        if (_tab != _LogTab.approvals) ...[
+          AppFilterBar(
+            onOpen: _openFilters,
+            activeCount: _currentMonth ? 0 : 1,
+            summary: month == null ? '' : _monthLabel(month),
+            onClear: _currentMonth || _now == null
+                ? null
+                : () => _setMonth(DateTime(_now!.year, _now!.month)),
+          ),
+          const SizedBox(height: 10),
+        ],
+        if (_error != null && _tab != _LogTab.approvals)
+          AppErrorPanel(error: _error, onRetry: _load)
+        else
+          switch (_tab) {
+            _LogTab.mine => _mine(context),
+            _LogTab.team => _team(context),
+            _LogTab.approvals => HrApprovalsScreen(
+              key: ValueKey('approvals-$_refreshes'),
+              repository: widget.repository,
+              companyWide: widget.companyWide,
+              embedded: true,
+              onChanged: widget.onApprovalsChanged,
+              onCountChanged: (count) {
+                if (mounted && count != _waiting) {
+                  setState(() => _waiting = count);
+                }
+              },
+            ),
+          },
+        const SizedBox(height: AppSpace.xl),
+      ],
+    );
+  }
+
+  Color? _rowColor(HrTimesheetDay day) => day.status == 'ABSENT'
+      ? AppTokens.dangerTint
+      : day.missingPunch
+      ? AppTokens.warningTint
+      : null;
+
+  Widget _mine(BuildContext context) {
     final present = _days
         .where(
           (d) => const {'PRESENT', 'MISSION', 'PERMISSION'}.contains(d.status),
@@ -138,303 +292,136 @@ class _AttendanceLogScreenState extends State<AttendanceLogScreen> {
       (sum, d) => sum + d.lateMinutes + d.earlyLeaveMinutes,
     );
     final overtime = _days.fold<int>(0, (sum, d) => sum + d.overtimeMinutes);
-    return AppRefreshPage(
-      onRefresh: _load,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        PageHeader(
-          title: 'سجل الحضور',
-          subtitle: 'حضوري ثم حضور الفريق في شاشة واحدة',
-          action: widget.sensors == null
-              ? null
-              : FilledButton.icon(
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => Scaffold(
-                        body: SafeArea(
-                          child: AttendancePunchScreen(
-                            repository: widget.repository,
-                            sensors: widget.sensors!,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  icon: const Icon(LucideIcons.fingerprint, size: 18),
-                  label: const Text('تسجيل بصمة'),
-                ),
-        ),
-        const SizedBox(height: 14),
-        const _SectionHeading(
-          title: 'حضوري',
-          subtitle: 'ملخص وسجل الحضور الشخصي',
-          icon: LucideIcons.userRound,
-        ),
-        const SizedBox(height: 10),
-        Container(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: tokens.line),
-          ),
-          child: Row(
-            children: [
-              IconButton(
-                tooltip: 'الشهر السابق',
-                onPressed: _loading ? null : () => _shift(-1),
-                icon: const Icon(LucideIcons.chevronRight, size: 19),
-              ),
-              Expanded(
-                child: Text(
-                  month == null
-                      ? '—'
-                      : '${hrMonths[month.month - 1]} ${month.year}',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-              IconButton(
-                tooltip: 'الشهر التالي',
-                onPressed: _loading || current ? null : () => _shift(1),
-                icon: const Icon(LucideIcons.chevronLeft, size: 19),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        AppFilterGrid(
+        AppStatGrid(
           children: [
-            _Stat(
+            AppStatCard(
               label: 'أيام الحضور',
-              value: '$present',
+              value: AppValue.count(present),
               icon: LucideIcons.userCheck,
+              figureFirst: true,
             ),
-            _Stat(
+            AppStatCard(
               label: 'أيام الغياب',
-              value: '$absent',
+              value: AppValue.count(absent),
               icon: LucideIcons.userX,
-              color: absent > 0 ? AppTokens.danger : null,
+              tone: absent > 0 ? AppTone.danger : AppTone.brand,
+              figureFirst: true,
             ),
-            _Stat(
+            AppStatCard(
               label: 'التأخير والانصراف المبكر',
-              value: hrDuration(late),
+              value: AppValue.text(hrDuration(late)),
               icon: LucideIcons.clockAlert,
-              color: late > 0 ? AppTokens.warning : null,
+              tone: late > 0 ? AppTone.warning : AppTone.brand,
+              figureFirst: true,
             ),
-            _Stat(
+            AppStatCard(
               label: 'الوقت الإضافي',
-              value: hrDuration(overtime),
+              value: AppValue.text(hrDuration(overtime)),
               icon: LucideIcons.clockArrowUp,
-              color: overtime > 0 ? AppTokens.success : null,
+              tone: overtime > 0 ? AppTone.success : AppTone.brand,
+              figureFirst: true,
             ),
           ],
         ),
-        const SizedBox(height: 12),
-        if (_error != null)
-          MessagePanel(message: _error!, onRetry: _load)
-        else
-          AppDataTable<HrTimesheetDay>(
-            columns: const [
-              AppTableColumn('اليوم', 130),
-              AppTableColumn('الحالة', 110),
-              AppTableColumn('الحضور', 76),
-              AppTableColumn('الانصراف', 76),
-              AppTableColumn('ساعات العمل', 92),
-              AppTableColumn('التأخير', 76),
-              AppTableColumn('الإضافي', 76),
-            ],
-            rows: _days,
-            loading: _loading,
-            rowColor: (day) => day.status == 'ABSENT'
-                ? AppTokens.dangerTint
-                : day.missingPunch
-                ? AppTokens.warningTint
-                : null,
-            onTap: _openDay,
-            cells: (day) => [
-              AppTableTitle(
-                title: hrDayLabel(day.workDate),
-                subtitle: day.shift?.name,
-              ),
-              dayStatusTag(day),
-              _Time(day.checkIn),
-              _Time(day.checkOut),
-              _Minutes(day.workedMinutes, asDuration: true),
-              _Minutes(
-                day.lateMinutes + day.earlyLeaveMinutes,
-                color: AppTokens.warning,
-              ),
-              _Minutes(day.overtimeMinutes, color: AppTokens.success),
-            ],
-            empty: const AppEmptyState(
-              icon: LucideIcons.calendarX2,
-              title: 'لا توجد أيام مسجلة لهذا الشهر',
+        const SizedBox(height: AppSpace.sm),
+        // A calendar month is the page: at most 31 rows.
+        AppTableHeader(title: 'أيام الشهر', count: _loaded ? _days.length : null),
+        AppDataTable<HrTimesheetDay>(
+          columns: const [
+            AppTableColumn('اليوم', 130),
+            AppTableColumn('الحالة', 110),
+            AppTableColumn('الحضور', 76),
+            AppTableColumn('الانصراف', 76),
+            AppTableColumn('ساعات العمل', 92),
+            AppTableColumn('التأخير', 76),
+            AppTableColumn('الإضافي', 76),
+          ],
+          rows: _days,
+          loading: _loading,
+          rowColor: _rowColor,
+          onTap: _openDay,
+          cells: (day) => [
+            AppTableTitle(
+              title: hrDayLabel(day.workDate),
+              subtitle: day.shift?.name,
             ),
-          ),
-        if (widget.showTeam) ...[
-          const SizedBox(height: 18),
-          _SectionHeading(
-            title: 'حضور الفريق',
-            subtitle: _teamDays.isEmpty
-                ? 'لا توجد بيانات للفريق في هذه الفترة'
-                : '${_teamDays.map((day) => day.employee?.id).whereType<String>().toSet().length} موظف',
-            icon: LucideIcons.users,
-          ),
-          const SizedBox(height: 10),
-          AppDataTable<HrTimesheetDay>(
-            columns: const [
-              AppTableColumn('الموظف', 150),
-              AppTableColumn('اليوم', 110),
-              AppTableColumn('الحالة', 110),
-              AppTableColumn('الحضور', 76),
-              AppTableColumn('الانصراف', 76),
-              AppTableColumn('ساعات العمل', 92),
-            ],
-            rows: _teamDays,
-            loading: _loading,
-            rowColor: (day) => day.status == 'ABSENT'
-                ? AppTokens.dangerTint
-                : day.missingPunch
-                ? AppTokens.warningTint
-                : null,
-            cells: (day) => [
-              AppTableTitle(
-                title: day.employee?.name ?? '—',
-                subtitle: day.employee?.code,
-              ),
-              Text(hrDayLabel(day.workDate)),
-              dayStatusTag(day),
-              _Time(day.checkIn),
-              _Time(day.checkOut),
-              _Minutes(day.workedMinutes, asDuration: true),
-            ],
-            empty: const AppEmptyState(
-              icon: LucideIcons.users,
-              title: 'لا توجد بيانات حضور للفريق',
+            dayStatusTag(day),
+            _Time(day.checkIn),
+            _Time(day.checkOut),
+            _Minutes(day.workedMinutes, asDuration: true),
+            _Minutes(
+              day.lateMinutes + day.earlyLeaveMinutes,
+              color: AppTokens.warning,
             ),
+            _Minutes(day.overtimeMinutes, color: AppTokens.success),
+          ],
+          empty: const AppEmptyState(
+            icon: LucideIcons.calendarX2,
+            title: 'لا توجد أيام مسجلة لهذا الشهر',
           ),
-        ],
-        if (widget.showApprovals) ...[
-          const SizedBox(height: 18),
-          const _SectionHeading(
-            title: 'موافقات الحضور',
-            subtitle: 'ربط الأجهزة والبصمات المعلقة',
-            icon: LucideIcons.clipboardCheck,
-          ),
-          const SizedBox(height: 10),
-          HrApprovalsScreen(
-            repository: widget.repository,
-            onChanged: widget.onApprovalsChanged,
-            embedded: true,
-          ),
-        ],
+        ),
       ],
     );
   }
-}
 
-class _SectionHeading extends StatelessWidget {
-  const _SectionHeading({
-    required this.title,
-    required this.subtitle,
-    required this.icon,
-  });
-  final String title;
-  final String subtitle;
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      Container(
-        width: 38,
-        height: 38,
-        decoration: BoxDecoration(
-          color: context.tokens.wash,
-          borderRadius: BorderRadius.circular(12),
+  Widget _team(BuildContext context) {
+    final people = _teamDays
+        .map((day) => day.employee?.id)
+        .whereType<String>()
+        .toSet()
+        .length;
+    final visible = _teamDays
+        .skip(_teamPage * _teamPageSize)
+        .take(_teamPageSize)
+        .toList(growable: false);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppTableHeader(
+          title: 'حضور الفريق',
+          count: _loaded ? people : null,
         ),
-        child: Icon(icon, size: 18, color: context.tokens.brandStrong),
-      ),
-      const SizedBox(width: 10),
-      Expanded(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              title,
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-            ),
-            Text(
-              subtitle,
-              style: TextStyle(fontSize: 11, color: context.tokens.muted),
-            ),
+        AppDataTable<HrTimesheetDay>(
+          columns: const [
+            AppTableColumn('الموظف', 150),
+            AppTableColumn('اليوم', 100),
+            AppTableColumn('الحالة', 104),
+            AppTableColumn('الحضور', 76),
+            AppTableColumn('الانصراف', 76),
+            AppTableColumn('ساعات العمل', 92),
           ],
-        ),
-      ),
-    ],
-  );
-}
-
-class _Stat extends StatelessWidget {
-  const _Stat({
-    required this.label,
-    required this.value,
-    required this.icon,
-    this.color,
-  });
-
-  final String label;
-  final String value;
-  final IconData icon;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    return Container(
-      height: 80,
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: tokens.line),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 15, color: color ?? tokens.brand),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: tokens.muted,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          Text(
-            value,
-            textDirection: TextDirection.ltr,
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w800,
-              color: color ?? tokens.ink,
-              fontFeatures: const [FontFeature.tabularFigures()],
+          rows: visible,
+          loading: _loading,
+          rowColor: _rowColor,
+          cells: (day) => [
+            AppTableTitle(
+              title: day.employee?.name ?? '—',
+              subtitle: day.employee?.code,
             ),
+            Text(hrDayLabel(day.workDate)),
+            dayStatusTag(day),
+            _Time(day.checkIn),
+            _Time(day.checkOut),
+            _Minutes(day.workedMinutes, asDuration: true),
+          ],
+          empty: const AppEmptyState(
+            icon: LucideIcons.users,
+            title: 'لا توجد بيانات حضور للفريق',
+          ),
+        ),
+        if (_teamDays.length > _teamPageSize) ...[
+          const SizedBox(height: AppSpace.sm),
+          AppPagination(
+            page: _teamPage,
+            size: _teamPageSize,
+            total: _teamDays.length,
+            onChanged: (page) => setState(() => _teamPage = page),
           ),
         ],
-      ),
+      ],
     );
   }
 }
@@ -531,52 +518,35 @@ class _DaySheetState extends State<_DaySheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Center(child: dayStatusTag(day)),
-          const SizedBox(height: 14),
-          _Box(rows: rows),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: dayStatusTag(day),
+          ),
+          const SizedBox(height: AppSpace.sm),
+          HrFacts(rows: rows, sunken: true),
           if (day.lines.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            _Heading('التأثير على المرتب'),
+            const HrSheetHeading('التأثير على المرتب'),
             for (final line in day.lines)
-              Container(
-                margin: const EdgeInsets.only(bottom: 6),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: line.lineType == 'OVERTIME'
-                      ? AppTokens.successTint
-                      : AppTokens.warningTint,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        [
-                          lineTypeLabel(line.lineType),
-                          if (line.minutes != null) '${line.minutes} دقيقة',
-                          if (line.occurrence != null)
-                            'المرة ${line.occurrence}',
-                        ].join(' · '),
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    AppTag(
-                      lineStatusLabel(line.status),
-                      tone: line.status == 'APPLIED'
-                          ? AppTone.neutral
-                          : line.status == 'DRAFT'
-                          ? AppTone.info
-                          : AppTone.danger,
-                    ),
-                  ],
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: AppNotice(
+                  message: lineText(line),
+                  icon: line.lineType == 'OVERTIME'
+                      ? LucideIcons.clockArrowUp
+                      : LucideIcons.clockAlert,
+                  tone: switch (line.status) {
+                    'REJECTED' => AppTone.neutral,
+                    'DRAFT' => AppTone.info,
+                    _ =>
+                      line.lineType == 'OVERTIME'
+                          ? AppTone.success
+                          : AppTone.warning,
+                  },
+                  title: lineStatusLabel(line.status),
                 ),
               ),
           ],
-          const SizedBox(height: 16),
-          _Heading('بصمات اليوم'),
+          const HrSheetHeading('بصمات اليوم'),
           FutureBuilder<List<HrPunch>>(
             future: _punches,
             builder: (context, snapshot) {
@@ -593,11 +563,12 @@ class _DaySheetState extends State<_DaySheet> {
                   style: TextStyle(color: tokens.muted, fontSize: 13),
                 );
               }
-              return _Box(
+              return HrFacts(
+                sunken: true,
                 rows: [
                   for (final punch in punches)
                     (
-                      punch.punchType == 'IN' ? 'حضور' : 'انصراف',
+                      punchTypeLabel(punch.punchType),
                       [
                         hrClock(punch.punchedAt),
                         if (punch.location != null) punch.location!.name,
@@ -609,78 +580,6 @@ class _DaySheetState extends State<_DaySheet> {
               );
             },
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Heading extends StatelessWidget {
-  const _Heading(this.text);
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 8),
-    child: Text(
-      text,
-      style: TextStyle(
-        fontSize: 12,
-        fontWeight: FontWeight.w800,
-        color: context.tokens.muted,
-      ),
-    ),
-  );
-}
-
-class _Box extends StatelessWidget {
-  const _Box({required this.rows});
-  final List<(String, String)> rows;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      decoration: BoxDecoration(
-        color: tokens.sunken,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: tokens.line),
-      ),
-      child: Column(
-        children: [
-          for (final (i, (label, value)) in rows.indexed)
-            Container(
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              decoration: BoxDecoration(
-                border: i == 0
-                    ? null
-                    : Border(top: BorderSide(color: tokens.line)),
-              ),
-              child: Row(
-                children: [
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: tokens.muted,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      value,
-                      textAlign: TextAlign.left,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
         ],
       ),
     );

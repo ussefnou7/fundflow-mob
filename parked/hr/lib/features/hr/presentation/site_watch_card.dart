@@ -3,7 +3,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/app_text.dart';
+import '../../../core/widgets/app_buttons.dart';
+import '../../../core/widgets/app_screen.dart';
 import '../../../core/widgets/app_sheet.dart';
 import '../application/site_watch.dart';
 
@@ -29,91 +31,46 @@ class SiteWatchCard extends StatelessWidget {
   Widget build(BuildContext context) {
     if (status == SiteWatchStatus.none) return const SizedBox.shrink();
     final running = status == SiteWatchStatus.running;
-    final (fg, bg, icon, title, body) = switch (status) {
+    final (tone, icon, title, body) = switch (status) {
       SiteWatchStatus.running => (
-        AppTokens.info,
-        AppTokens.infoTint,
+        AppTone.info,
         LucideIcons.mapPinCheck,
         'مراقبة الموقع مفعّلة حتى الانصراف',
         'يصل لمديرك إشعار لو غادرت $locationName أثناء الدوام أو أوقفت خدمة الموقع.',
       ),
       SiteWatchStatus.servicesOff => (
-        AppTokens.danger,
-        AppTokens.dangerTint,
+        AppTone.danger,
         LucideIcons.mapPinOff,
         'خدمة الموقع مغلقة',
         'شغّل خدمة الموقع على الهاتف. إغلاقها أثناء الدوام يُبلَّغ لمديرك.',
       ),
       _ => (
-        AppTokens.warning,
-        AppTokens.warningTint,
+        AppTone.warning,
         LucideIcons.mapPin,
         'مطلوب السماح بالموقع طوال الوقت',
         'شركتك تراقب مغادرة موقع العمل أثناء الدوام. بدون هذا الإذن يظهر لمديرك أن الاتصال انقطع.',
       ),
     };
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(icon, size: 19, color: fg),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: TextStyle(
-                        color: fg,
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    Text(
-                      body,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        height: 1.7,
-                        color: context.tokens.ink,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          if (!running) ...[
-            const SizedBox(height: 10),
-            FilledButton.icon(
-              onPressed: onEnable,
-              icon: const Icon(LucideIcons.settings, size: 18),
-              label: Text(
-                status == SiteWatchStatus.servicesOff
-                    ? 'فتح إعدادات الموقع'
-                    : 'السماح بالموقع طوال الوقت',
-              ),
-            ),
-          ],
-          if (running && batteryRestricted) ...[
-            const SizedBox(height: 10),
-            OutlinedButton.icon(
-              onPressed: onBattery,
-              icon: const Icon(LucideIcons.batteryWarning, size: 18),
-              label: const Text('إيقاف توفير البطارية للتطبيق'),
-            ),
-          ],
-        ],
-      ),
+    return AppNotice(
+      title: title,
+      message: body,
+      icon: icon,
+      tone: tone,
+      action: !running
+          ? AppPrimaryButton(
+              label: status == SiteWatchStatus.servicesOff
+                  ? 'فتح إعدادات الموقع'
+                  : 'السماح بالموقع طوال الوقت',
+              icon: LucideIcons.settings,
+              onPressed: () async => onEnable(),
+            )
+          : batteryRestricted
+          ? AppPrimaryButton(
+              label: 'إيقاف توفير البطارية للتطبيق',
+              icon: LucideIcons.batteryWarning,
+              onPressed: () async => onBattery(),
+            )
+          : null,
     );
   }
 }
@@ -140,11 +97,7 @@ Future<bool> showSiteWatchDisclosure(BuildContext context) async =>
           'إذا غادرت الموقع أو أوقفت خدمة الموقع أثناء الدوام، يصل إشعار '
           'لمديرك.\n\n'
           '${Platform.isAndroid ? 'في الشاشة التالية اختر «السماح طوال الوقت».' : 'في الرسالة التالية اختر «السماح دائمًا».'}',
-          style: TextStyle(
-            fontSize: 13.5,
-            height: 1.8,
-            color: context.tokens.ink,
-          ),
+          style: context.text.body.copyWith(height: 1.8),
         ),
       ),
     ) ??
