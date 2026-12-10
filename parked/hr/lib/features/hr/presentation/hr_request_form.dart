@@ -3,12 +3,15 @@ import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/media/invoice_picker.dart';
+import '../../../core/network/app_error_text.dart';
+import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_date_picker.dart';
 import '../../../core/widgets/app_filter.dart';
+import '../../../core/widgets/app_screen.dart';
 import '../../../core/widgets/app_select.dart';
 import '../../../core/widgets/app_sheet.dart';
-import '../../custody/presentation/custody_widgets.dart';
+import '../../../core/widgets/app_text_field.dart';
 import '../data/hr_repository.dart';
 import '../domain/hr_models.dart';
 import 'hr_widgets.dart';
@@ -59,8 +62,11 @@ class _RequestFormState extends State<_RequestForm> {
   XFile? _attachment;
   bool _loading = true;
   bool _busy = false;
-  String? _error;
+  Object? _error;
   bool _picked = false;
+
+  /// Set by the first «إرسال»: the time fields say what is missing.
+  bool _checked = false;
 
   /// The server's date. The phone's stands in only until any HR answer has
   /// synced the clock, and the options request does that on opening.
@@ -83,7 +89,7 @@ class _RequestFormState extends State<_RequestForm> {
           });
         })
         .catchError((Object error) {
-          if (mounted) setState(() => _error = error.toString());
+          if (mounted) setState(() => _error = error);
         })
         .whenComplete(() {
           if (mounted) setState(() => _loading = false);
@@ -110,8 +116,14 @@ class _RequestFormState extends State<_RequestForm> {
   String _clock(TimeOfDay value) =>
       '${two(value.hour)}:${two(value.minute)}:00';
 
+  bool get _timesMissing =>
+      !_wholeDays &&
+      (_fromTime == null ||
+          (_type != 'ATTENDANCE_CORRECTION' && _toTime == null));
+
   Future<void> _submit() async {
-    if (!_form.currentState!.validate()) return;
+    setState(() => _checked = true);
+    if (!_form.currentState!.validate() || _timesMissing) return;
     if (_needsAttachment && _attachment == null) {
       setState(() => _error = 'هذا النوع من الإجازات يتطلب مرفقًا');
       return;
@@ -141,19 +153,14 @@ class _RequestFormState extends State<_RequestForm> {
       }
       if (mounted) Navigator.pop(context, true);
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) setState(() => _error = error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> _pickDate({required bool end}) async {
-    final picked = await showAppDatePicker(
-      context: context,
-      initialDate: end ? (_to ?? _from) : _from,
-      firstDate: DateTime(2020),
-      lastDate: _today.add(const Duration(days: 365)),
-    );
+  void _setDate(String iso, {required bool end}) {
+    final picked = DateTime.tryParse(iso);
     if (picked == null) return;
     setState(() {
       _picked = true;
@@ -166,27 +173,14 @@ class _RequestFormState extends State<_RequestForm> {
     });
   }
 
-  Future<void> _pickTime({required bool end}) async {
-    final picked = await showTimePicker(
-      context: context,
-      initialTime:
-          (end ? _toTime : _fromTime) ??
-          TimeOfDay.fromDateTime(widget.repository.clock.now() ?? _today),
-    );
-    if (picked == null) return;
-    setState(() {
-      if (end) {
-        _toTime = picked;
-      } else {
-        _fromTime = picked;
-      }
-    });
-  }
+  /// An empty time field opens on the server's time, never the phone's.
+  TimeOfDay get _serverTime =>
+      TimeOfDay.fromDateTime(widget.repository.clock.now() ?? _today);
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tokens;
     final options = _options;
+    final lastDate = _today.add(const Duration(days: 365));
     return AppSheetScaffold(
       title: 'طلب جديد',
       subtitle: 'يُرسل إلى المدير المباشر أو الموارد البشرية للقرار',
@@ -205,32 +199,34 @@ class _RequestFormState extends State<_RequestForm> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (_error != null) ...[
-              MessagePanel(message: _error!),
+              AppNotice(
+                message: appErrorText(_error),
+                icon: LucideIcons.circleAlert,
+                tone: AppTone.danger,
+              ),
               const SizedBox(height: 12),
             ],
-            const _Label('نوع الطلب'),
-            GridView.count(
-              crossAxisCount: 2,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              mainAxisSpacing: 8,
-              crossAxisSpacing: 8,
-              childAspectRatio: 2.9,
-              children: [
+            AppSelect<String>(
+              label: 'نوع الطلب',
+              value: _type,
+              enabled: !_busy,
+              options: [
                 for (final type in const [
                   'LEAVE',
                   'PERMISSION',
                   'MISSION',
                   'ATTENDANCE_CORRECTION',
                 ])
-                  _TypeTile(
-                    type: type,
-                    selected: type == _type,
-                    onTap: _busy ? null : () => setState(() => _type = type),
+                  AppSelectOption(
+                    value: type,
+                    label: requestTypeLabel(type),
+                    icon: requestTypeIcon(type),
                   ),
               ],
+              onChanged: (value) =>
+                  setState(() => _type = value ?? _type),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
             if (_type == 'LEAVE') ...[
               AppSelect<String>(
                 label: 'نوع الإجازة *',
@@ -266,7 +262,10 @@ class _RequestFormState extends State<_RequestForm> {
               const SizedBox(height: 12),
             ],
             if (_type == 'ATTENDANCE_CORRECTION') ...[
-              const _Label('البصمة المنسية'),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text('البصمة المنسية', style: context.text.label),
+              ),
               AppSegmented<String>(
                 value: _punchType,
                 options: const [
@@ -282,21 +281,26 @@ class _RequestFormState extends State<_RequestForm> {
             Row(
               children: [
                 Expanded(
-                  child: _PickerField(
-                    label: _wholeDays ? 'من تاريخ *' : 'التاريخ *',
-                    value: hrDate(_iso(_from)),
-                    icon: LucideIcons.calendarDays,
-                    onTap: _busy ? null : () => _pickDate(end: false),
+                  child: AppDateField(
+                    label: _wholeDays ? 'من تاريخ' : 'التاريخ',
+                    required: true,
+                    value: _iso(_from),
+                    enabled: !_busy,
+                    lastDate: lastDate,
+                    onChanged: (iso) => _setDate(iso, end: false),
                   ),
                 ),
                 if (_wholeDays) ...[
                   const SizedBox(width: 10),
                   Expanded(
-                    child: _PickerField(
-                      label: 'إلى تاريخ *',
-                      value: hrDate(_iso(_to ?? _from)),
-                      icon: LucideIcons.calendarDays,
-                      onTap: _busy ? null : () => _pickDate(end: true),
+                    child: AppDateField(
+                      label: 'إلى تاريخ',
+                      required: true,
+                      value: _iso(_to ?? _from),
+                      enabled: !_busy,
+                      firstDate: _from,
+                      lastDate: lastDate,
+                      onChanged: (iso) => _setDate(iso, end: true),
                     ),
                   ),
                 ],
@@ -307,25 +311,33 @@ class _RequestFormState extends State<_RequestForm> {
               Row(
                 children: [
                   Expanded(
-                    child: _PickerField(
+                    child: AppTimeField(
                       label: _type == 'ATTENDANCE_CORRECTION'
-                          ? 'وقت البصمة *'
-                          : 'من الساعة *',
-                      value: _fromTime == null ? null : _clock(_fromTime!),
-                      icon: LucideIcons.clock,
-                      onTap: _busy ? null : () => _pickTime(end: false),
-                      validator: () => _fromTime == null ? 'اختر الوقت' : null,
+                          ? 'وقت البصمة'
+                          : 'من الساعة',
+                      required: true,
+                      value: _fromTime,
+                      enabled: !_busy,
+                      initialTime: _serverTime,
+                      errorText: _checked && _fromTime == null
+                          ? 'اختر الوقت'
+                          : null,
+                      onChanged: (time) => setState(() => _fromTime = time),
                     ),
                   ),
                   if (_type != 'ATTENDANCE_CORRECTION') ...[
                     const SizedBox(width: 10),
                     Expanded(
-                      child: _PickerField(
-                        label: 'إلى الساعة *',
-                        value: _toTime == null ? null : _clock(_toTime!),
-                        icon: LucideIcons.clock,
-                        onTap: _busy ? null : () => _pickTime(end: true),
-                        validator: () => _toTime == null ? 'اختر الوقت' : null,
+                      child: AppTimeField(
+                        label: 'إلى الساعة',
+                        required: true,
+                        value: _toTime,
+                        enabled: !_busy,
+                        initialTime: _serverTime,
+                        errorText: _checked && _toTime == null
+                            ? 'اختر الوقت'
+                            : null,
+                        onChanged: (time) => setState(() => _toTime = time),
                       ),
                     ),
                   ],
@@ -337,19 +349,16 @@ class _RequestFormState extends State<_RequestForm> {
               _PermissionNote(usage: options!.permissions!),
             ],
             const SizedBox(height: 12),
-            TextFormField(
+            AppTextField(
+              label: 'السبب',
+              required: _type == 'ATTENDANCE_CORRECTION',
+              hint: _type == 'ATTENDANCE_CORRECTION' ? null : 'اختياري',
               controller: _reason,
               enabled: !_busy,
               maxLength: 1000,
+              showCounter: false,
               minLines: 2,
               maxLines: 4,
-              decoration: InputDecoration(
-                labelText: _type == 'ATTENDANCE_CORRECTION'
-                    ? 'السبب *'
-                    : 'السبب (اختياري)',
-                alignLabelWithHint: true,
-                counterText: '',
-              ),
               validator: (value) =>
                   _type == 'ATTENDANCE_CORRECTION' &&
                       (value == null || value.trim().isEmpty)
@@ -380,7 +389,7 @@ class _RequestFormState extends State<_RequestForm> {
             const SizedBox(height: 8),
             Text(
               'يمكنك إلغاء الطلب ما دام قيد المراجعة.',
-              style: TextStyle(fontSize: 11.5, color: tokens.muted),
+              style: context.text.caption,
             ),
           ],
         ),
@@ -397,153 +406,19 @@ class _RequestFormState extends State<_RequestForm> {
   }
 }
 
-class _Label extends StatelessWidget {
-  const _Label(this.text);
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 6),
-    child: Text(
-      text,
-      style: TextStyle(
-        fontSize: 12.5,
-        fontWeight: FontWeight.w700,
-        color: context.tokens.ink,
-      ),
-    ),
-  );
-}
-
-class _TypeTile extends StatelessWidget {
-  const _TypeTile({
-    required this.type,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String type;
-  final bool selected;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    return Material(
-      color: selected ? tokens.wash : Colors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: selected ? tokens.brand : tokens.line,
-          width: selected ? 1.5 : 1,
-        ),
-      ),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          child: Row(
-            children: [
-              Icon(
-                requestTypeIcon(type),
-                size: 18,
-                color: selected ? tokens.brandStrong : tokens.muted,
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  requestTypeLabel(type),
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: selected ? tokens.brandStrong : tokens.ink,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PickerField extends StatelessWidget {
-  const _PickerField({
-    required this.label,
-    required this.value,
-    required this.icon,
-    required this.onTap,
-    this.validator,
-  });
-
-  final String label;
-  final String? value;
-  final IconData icon;
-  final VoidCallback? onTap;
-  final String? Function()? validator;
-
-  @override
-  Widget build(BuildContext context) => FormField<String>(
-    validator: (_) => validator?.call(),
-    builder: (state) => InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(AppRadius.md),
-      child: InputDecorator(
-        isEmpty: value == null,
-        decoration: InputDecoration(
-          labelText: label,
-          errorText: state.errorText,
-          suffixIcon: Icon(icon, size: 18),
-        ),
-        child: Text(
-          value == null
-              ? ''
-              : (value!.length == 8 ? value!.substring(0, 5) : value!),
-          textDirection: TextDirection.ltr,
-          textAlign: TextAlign.right,
-        ),
-      ),
-    ),
-  );
-}
-
 class _PermissionNote extends StatelessWidget {
   const _PermissionNote({required this.usage});
   final HrPermissionUsage usage;
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tokens;
     final parts = [
       'المستخدم ${usage.usedMinutes}${usage.maxMinutes == null ? '' : ' من ${usage.maxMinutes}'} دقيقة',
       '${usage.usedCount}${usage.maxCount == null ? '' : ' من ${usage.maxCount}'} مرة',
     ];
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: tokens.sunken,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: tokens.line),
-      ),
-      child: Row(
-        children: [
-          const Icon(LucideIcons.info, size: 16, color: AppTokens.info),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              'أذونات الفترة (${hrRange(hrDate(usage.fromDate), hrDate(usage.toDate))}): ${parts.join(' · ')}',
-              style: TextStyle(
-                fontSize: 12,
-                height: 1.7,
-                color: tokens.muted,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ],
-      ),
+    return AppNotice(
+      message:
+          'أذونات الفترة (${hrRange(hrDate(usage.fromDate), hrDate(usage.toDate))}): ${parts.join(' · ')}',
     );
   }
 }
@@ -585,8 +460,7 @@ class _AttachmentField extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  file?.name ??
-                      (required ? 'إرفاق مستند *' : 'إرفاق مستند (اختياري)'),
+                  file?.name ?? (required ? 'إرفاق مستند *' : 'إرفاق مستند'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -598,6 +472,11 @@ class _AttachmentField extends StatelessWidget {
                   ),
                 ),
               ),
+              if (file == null && !required)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 8),
+                  child: Text('اختياري', style: context.text.caption),
+                ),
               if (file != null)
                 IconButton(
                   tooltip: 'حذف المرفق',

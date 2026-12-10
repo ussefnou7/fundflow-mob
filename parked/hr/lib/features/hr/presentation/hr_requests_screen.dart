@@ -1,14 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/format/app_value.dart';
+import '../../../core/network/app_error_text.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_filter.dart';
 import '../../../core/widgets/app_pagination.dart';
-import '../../../core/widgets/app_refresh_page.dart';
+import '../../../core/widgets/app_screen.dart';
 import '../../../core/widgets/app_select.dart';
 import '../../../core/widgets/app_sheet.dart';
+import '../../../core/widgets/app_skeleton.dart';
+import '../../../core/widgets/app_stat_card.dart';
 import '../../../core/widgets/app_table.dart';
-import '../../custody/presentation/custody_widgets.dart';
+import '../../../core/widgets/app_toast.dart';
 import '../data/hr_repository.dart';
 import '../domain/hr_models.dart';
 import 'hr_request_form.dart';
@@ -16,8 +20,8 @@ import 'hr_widgets.dart';
 
 enum _RequestsTab { mine, team, balances }
 
-/// Every request flow in one place: mine, the team's approval queue and my
-/// balances. Tabs appear only when they are useful to the signed-in user.
+/// Every request flow in one place: the employee's own requests, the team's
+/// approval queue and the employee's balances. Tabs appear only when they are useful to the signed-in user.
 class HrRequestsScreen extends StatefulWidget {
   const HrRequestsScreen({
     super.key,
@@ -43,9 +47,11 @@ class _HrRequestsScreenState extends State<HrRequestsScreen> {
   String _type = '';
   String _status = '';
   int _page = 0;
+  int _teamPage = 0;
   int _pageSize = 10;
+  bool _loaded = false;
   bool _loading = true;
-  String? _error;
+  Object? _error;
 
   @override
   void initState() {
@@ -73,6 +79,7 @@ class _HrRequestsScreenState extends State<HrRequestsScreen> {
       ]);
       if (!mounted) return;
       setState(() {
+        _loaded = true;
         _requests = (results.first as List<HrRequest>)
           ..sort(
             (a, b) => (b.createdAt ?? DateTime(0)).compareTo(
@@ -95,19 +102,14 @@ class _HrRequestsScreenState extends State<HrRequestsScreen> {
         }
       });
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) setState(() => _error = error);
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
-  List<HrRequest> get _filtered => _requests
-      .where(
-        (r) =>
-            (_type.isEmpty || r.requestType == _type) &&
-            (_status.isEmpty || r.status == _status),
-      )
-      .toList(growable: false);
+  List<HrRequest> get _filtered =>
+      _requests.where(_matches).toList(growable: false);
 
   Future<void> _create() async {
     final filed = await showHrRequestForm(
@@ -115,9 +117,7 @@ class _HrRequestsScreenState extends State<HrRequestsScreen> {
       repository: widget.repository,
     );
     if (!filed || !mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('تم إرسال الطلب')));
+    showAppToast(context, 'تم إرسال الطلب');
     setState(() => _page = 0);
     await _load();
   }
@@ -129,9 +129,7 @@ class _HrRequestsScreenState extends State<HrRequestsScreen> {
           _RequestDetail(request: request, repository: widget.repository),
     );
     if (cancelled == true && mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('تم إلغاء الطلب')));
+      showAppToast(context, 'تم إلغاء الطلب');
       await _load();
     }
   }
@@ -145,7 +143,10 @@ class _HrRequestsScreenState extends State<HrRequestsScreen> {
         allowDecision: request.decidable,
       ),
     );
-    if (changed == true && mounted) await _load();
+    if (changed == true && mounted) {
+      showAppToast(context, 'تم حفظ القرار');
+      await _load();
+    }
   }
 
   Future<void> _openFilters() async {
@@ -199,92 +200,40 @@ class _HrRequestsScreenState extends State<HrRequestsScreen> {
       _status = result.$2;
       _pageSize = result.$3;
       _page = 0;
+      _teamPage = 0;
     });
   }
 
+  String get _summary => [
+    if (_type.isNotEmpty) requestTypeLabel(_type),
+    if (_status.isNotEmpty) requestStatusLabel(_status),
+  ].join(' · ');
+
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    final filtered = _filtered;
-    final visible = filtered
-        .skip(_page * _pageSize)
-        .take(_pageSize)
-        .toList(growable: false);
-    final summary = [
-      if (_type.isNotEmpty) requestTypeLabel(_type),
-      if (_status.isNotEmpty)
-        switch (_status) {
-          'PENDING' => 'قيد المراجعة',
-          'APPROVED' => 'مقبول',
-          'REJECTED' => 'مرفوض',
-          _ => 'ملغى',
-        },
-    ].join(' · ');
-    return AppRefreshPage(
+    final summary = _summary;
+    final pending = _teamRequests
+        .where((item) => item.status == 'PENDING')
+        .length;
+    final tabs = [
+      if (widget.canCreate) const AppTab(_RequestsTab.mine, 'الطلبات المقدمة'),
+      if (widget.showTeam)
+        AppTab(_RequestsTab.team, 'موافقات الفريق', count: pending),
+      if (widget.canCreate) const AppTab(_RequestsTab.balances, 'الأرصدة'),
+    ];
+    return AppScreen(
+      title: 'الطلبات',
+      subtitle: 'الطلبات المقدمة وموافقات الفريق والأرصدة',
       onRefresh: _load,
-      children: [
-        PageHeader(
-          title: 'الطلبات',
-          subtitle: 'طلباتي وموافقات الفريق والأرصدة',
-          action: widget.canCreate && _tab == _RequestsTab.mine
-              ? FilledButton.icon(
-                  onPressed: _create,
-                  icon: const Icon(LucideIcons.plus, size: 18),
-                  label: const Text('طلب جديد'),
-                )
-              : null,
-        ),
-        const SizedBox(height: 14),
-        LedgerTabs<_RequestsTab>(
-          value: _tab,
-          tabs: [
-            if (widget.canCreate)
-              (_RequestsTab.mine, 'طلباتي', _requests.length),
-            if (widget.showTeam)
-              (
-                _RequestsTab.team,
-                'موافقات الفريق',
-                _teamRequests.where((item) => item.status == 'PENDING').length,
-              ),
-            if (widget.canCreate)
-              (
-                _RequestsTab.balances,
-                'الأرصدة',
-                _options?.balances.length ?? 0,
-              ),
-          ],
-          onChanged: (tab) => setState(() {
-            _tab = tab;
-            _page = 0;
-          }),
-        ),
-        const SizedBox(height: 14),
-        if (_tab == _RequestsTab.balances && _options != null) ...[
-          _Balances(options: _options!),
-        ] else if (_tab == _RequestsTab.team) ...[
-          if (_error != null)
-            MessagePanel(message: _error!, onRetry: _load)
-          else if (_loading && _teamRequests.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(40),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (_teamRequests.isEmpty)
-            const AppEmptyState(
-              icon: LucideIcons.clipboardCheck,
-              title: 'لا توجد طلبات للفريق',
-              message: 'ستظهر هنا الطلبات التي تحتاج قرارك.',
-            )
-          else
-            for (final request in _teamRequests) ...[
-              _RequestCard(
-                request: request,
-                showEmployee: true,
-                onTap: () => _openTeam(request),
-              ),
-              const SizedBox(height: 10),
-            ],
-        ] else if (_tab == _RequestsTab.mine) ...[
+      tabs: tabs.length < 2
+          ? null
+          : AppTabs<_RequestsTab>(
+              value: _tab,
+              tabs: tabs,
+              onChanged: (tab) => setState(() => _tab = tab),
+            ),
+      body: [
+        if (_tab != _RequestsTab.balances) ...[
           AppFilterBar(
             activeCount: summary.isEmpty ? 0 : 1,
             summary: summary,
@@ -293,49 +242,155 @@ class _HrRequestsScreenState extends State<HrRequestsScreen> {
               _type = '';
               _status = '';
               _page = 0;
+              _teamPage = 0;
             }),
           ),
-          const SizedBox(height: 14),
-          if (_error != null)
-            MessagePanel(message: _error!, onRetry: _load)
-          else if (_loading && _requests.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(40),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (visible.isEmpty)
-            Container(
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: tokens.line),
-              ),
-              child: AppEmptyState(
-                icon: LucideIcons.fileText,
-                title: summary.isEmpty
-                    ? 'لا توجد طلبات حتى الآن'
-                    : 'لا توجد طلبات مطابقة',
-                message: summary.isEmpty
-                    ? 'قدّم طلب إجازة أو إذن أو مأمورية وتابع قراره من هنا.'
-                    : null,
-              ),
-            )
-          else ...[
-            for (final request in visible) ...[
-              _RequestCard(request: request, onTap: () => _open(request)),
-              const SizedBox(height: 10),
-            ],
-            AppPagination(
-              page: _page,
-              size: _pageSize,
-              total: filtered.length,
-              onChanged: (page) => setState(() => _page = page),
-            ),
+          const SizedBox(height: 10),
+        ],
+        if (_error != null)
+          AppErrorPanel(error: _error, onRetry: _load)
+        else if (!_loaded)
+          const AppSkeletonList(rows: 3)
+        else
+          switch (_tab) {
+            _RequestsTab.mine => _mine(summary),
+            _RequestsTab.team => _team(summary),
+            _RequestsTab.balances =>
+              _options == null
+                  ? const SizedBox.shrink()
+                  : _Balances(options: _options!),
+          },
+        const SizedBox(height: AppSpace.xl),
+      ],
+    );
+  }
+
+  bool _matches(HrRequest r) =>
+      (_type.isEmpty || r.requestType == _type) &&
+      (_status.isEmpty || r.status == _status);
+
+  Widget _mine(String summary) {
+    final filtered = _filtered;
+    final visible = filtered
+        .skip(_page * _pageSize)
+        .take(_pageSize)
+        .toList(growable: false);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppTableHeader(
+          title: 'الطلبات المقدمة',
+          count: filtered.length,
+          addLabel: 'طلب جديد',
+          onAdd: widget.canCreate ? _create : null,
+        ),
+        AppDataTable<HrRequest>(
+          columns: const [
+            AppTableColumn('الطلب', 140),
+            AppTableColumn('الحالة', 116),
+            AppTableColumn('المدة', 90),
+            AppTableColumn('تاريخ التقديم', 110),
+            AppTableColumn('السبب', 180),
           ],
+          rows: visible,
+          loading: _loading,
+          onTap: _open,
+          cells: (request) => [
+            _requestTitle(request),
+            requestStatusTag(request.status),
+            Text(requestExtent(request) ?? '—'),
+            Text(
+              request.createdAt == null
+                  ? '—'
+                  : hrDate(request.createdAt!.toIso8601String()),
+            ),
+            Text(request.reason?.isNotEmpty == true ? request.reason! : '—'),
+          ],
+          empty: AppEmptyState(
+            icon: summary.isEmpty ? LucideIcons.fileText : LucideIcons.searchX,
+            title: summary.isEmpty
+                ? 'لا توجد طلبات حتى الآن'
+                : 'لا توجد طلبات مطابقة',
+            message: summary.isEmpty
+                ? 'قدّم طلب إجازة أو إذن أو مأمورية وتابع قراره من هنا.'
+                : 'غيّر الفلاتر أو امسحها لعرض كل الطلبات.',
+          ),
+        ),
+        if (filtered.length > _pageSize) ...[
+          const SizedBox(height: AppSpace.sm),
+          AppPagination(
+            page: _page,
+            size: _pageSize,
+            total: filtered.length,
+            onChanged: (page) => setState(() => _page = page),
+          ),
         ],
       ],
     );
   }
+
+  Widget _team(String summary) {
+    final filtered = _teamRequests.where(_matches).toList(growable: false);
+    final visible = filtered
+        .skip(_teamPage * _pageSize)
+        .take(_pageSize)
+        .toList(growable: false);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AppTableHeader(title: 'موافقات الفريق', count: filtered.length),
+        AppDataTable<HrRequest>(
+          columns: const [
+            AppTableColumn('الموظف', 140),
+            AppTableColumn('الطلب', 120),
+            AppTableColumn('الحالة', 116),
+            AppTableColumn('المدة', 90),
+            AppTableColumn('تاريخ التقديم', 110),
+          ],
+          rows: visible,
+          loading: _loading,
+          onTap: _openTeam,
+          cells: (request) => [
+            AppTableTitle(
+              title: request.employee?.name ?? '—',
+              subtitle: request.employee?.code,
+            ),
+            _requestTitle(request),
+            requestStatusTag(request.status),
+            Text(requestExtent(request) ?? '—'),
+            Text(
+              request.createdAt == null
+                  ? '—'
+                  : hrDate(request.createdAt!.toIso8601String()),
+            ),
+          ],
+          empty: AppEmptyState(
+            icon: LucideIcons.clipboardCheck,
+            title: summary.isEmpty
+                ? 'لا توجد طلبات للفريق'
+                : 'لا توجد طلبات مطابقة',
+            message: summary.isEmpty
+                ? 'ستظهر هنا الطلبات التي تحتاج قرارك.'
+                : 'غيّر الفلاتر أو امسحها لعرض كل الطلبات.',
+          ),
+        ),
+        if (filtered.length > _pageSize) ...[
+          const SizedBox(height: AppSpace.sm),
+          AppPagination(
+            page: _teamPage,
+            size: _pageSize,
+            total: filtered.length,
+            onChanged: (page) => setState(() => _teamPage = page),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _requestTitle(HrRequest request) => AppTableTitle(
+    title: request.leaveType?.name ?? requestTypeLabel(request.requestType),
+    subtitle: requestPeriod(request),
+  );
 }
 
 String requestPeriod(HrRequest r) {
@@ -355,291 +410,45 @@ String? requestExtent(HrRequest r) {
   return null;
 }
 
+/// The employee's balances: one card per leave type, then the period's
+/// permissions.
 class _Balances extends StatelessWidget {
   const _Balances({required this.options});
   final HrRequestOptions options;
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tokens;
     final permissions = options.permissions;
     final cards = <Widget>[
       for (final balance in options.balances)
-        _BalanceCard(
-          title: balance.leaveType?.name ?? 'إجازة',
-          value: balance.availableDays,
-          unit: 'يوم متاح',
-          detail:
+        AppStatCard(
+          label: balance.leaveType?.name ?? 'إجازة',
+          value: AppValue.text('${balance.availableDays} يوم متاح'),
+          icon: LucideIcons.palmtree,
+          caption:
               'مستحق ${balance.entitledDays} · مستخدم ${balance.usedDays} · معلّق ${balance.pendingDays}',
         ),
       if (permissions != null)
-        _BalanceCard(
-          title: 'الأذونات',
-          value: '${permissions.usedMinutes}',
-          unit: permissions.maxMinutes == null
-              ? 'دقيقة مستخدمة'
-              : 'من ${permissions.maxMinutes} دقيقة',
-          detail:
+        AppStatCard(
+          label: 'الأذونات',
+          value: AppValue.text(
+            permissions.maxMinutes == null
+                ? '${permissions.usedMinutes} دقيقة مستخدمة'
+                : '${permissions.usedMinutes} من ${permissions.maxMinutes} دقيقة',
+          ),
+          icon: LucideIcons.clock,
+          tone: AppTone.info,
+          caption:
               '${permissions.usedCount}${permissions.maxCount == null ? '' : ' من ${permissions.maxCount}'} مرة في الفترة',
-          muted: true,
         ),
     ];
-    if (cards.isEmpty) return const SizedBox.shrink();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'الأرصدة',
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w800,
-            color: tokens.muted,
-          ),
-        ),
-        const SizedBox(height: 8),
-        SizedBox(
-          height: 112,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: cards.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 10),
-            itemBuilder: (_, index) => cards[index],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _BalanceCard extends StatelessWidget {
-  const _BalanceCard({
-    required this.title,
-    required this.value,
-    required this.unit,
-    required this.detail,
-    this.muted = false,
-  });
-
-  final String title;
-  final String value;
-  final String unit;
-  final String detail;
-  final bool muted;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    return Container(
-      width: 176,
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-      decoration: BoxDecoration(
-        color: muted ? Colors.white : tokens.wash,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: muted ? tokens.line : tokens.brand.withValues(alpha: .25),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w800,
-              color: tokens.ink,
-            ),
-          ),
-          const Spacer(),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Text(
-                value,
-                textDirection: TextDirection.ltr,
-                style: TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.w800,
-                  color: tokens.brandStrong,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  unit,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: tokens.muted,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          Text(
-            detail,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 10.5,
-              color: tokens.muted,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _RequestCard extends StatelessWidget {
-  const _RequestCard({
-    required this.request,
-    required this.onTap,
-    this.showEmployee = false,
-  });
-  final HrRequest request;
-  final VoidCallback onTap;
-  final bool showEmployee;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    final extent = requestExtent(request);
-    return Material(
-      color: Colors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: BorderSide(
-          color: request.status == 'REJECTED'
-              ? AppTokens.danger.withValues(alpha: .25)
-              : tokens.line,
-        ),
-      ),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: tokens.wash,
-                      borderRadius: BorderRadius.circular(13),
-                    ),
-                    child: Icon(
-                      requestTypeIcon(request.requestType),
-                      size: 19,
-                      color: tokens.brandStrong,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          request.leaveType?.name ??
-                              requestTypeLabel(request.requestType),
-                          style: const TextStyle(
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        if (showEmployee && request.employee != null)
-                          Text(
-                            '${request.employee!.name} · ${request.employee!.code}',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: tokens.brandStrong,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        Text(
-                          requestPeriod(request),
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: tokens.muted,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  requestStatusTag(request.status),
-                ],
-              ),
-              if (extent != null ||
-                  request.punchType != null ||
-                  request.attachmentName != null) ...[
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    if (request.leaveType != null)
-                      AppTag(requestTypeLabel(request.requestType)),
-                    if (extent != null)
-                      AppTag(extent, icon: LucideIcons.hourglass),
-                    if (request.punchType != null)
-                      AppTag(
-                        request.punchType == 'IN' ? 'بصمة حضور' : 'بصمة انصراف',
-                        icon: LucideIcons.fingerprint,
-                      ),
-                    if (request.attachmentName != null)
-                      const AppTag('مرفق', icon: LucideIcons.paperclip),
-                  ],
-                ),
-              ],
-              if (request.reason?.isNotEmpty == true) ...[
-                const SizedBox(height: 8),
-                Text(
-                  request.reason!,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    height: 1.7,
-                    color: tokens.muted,
-                  ),
-                ),
-              ],
-              if (request.status == 'REJECTED' &&
-                  request.reviewNote?.isNotEmpty == true) ...[
-                const SizedBox(height: 8),
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: AppTokens.dangerTint,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    request.reviewNote!,
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      color: Color(0xFF7A1A12),
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
+    if (cards.isEmpty) {
+      return const AppEmptyState(
+        icon: LucideIcons.palmtree,
+        title: 'لا توجد أرصدة',
+      );
+    }
+    return AppStatGrid(columns: 1, children: cards);
   }
 }
 
@@ -659,33 +468,18 @@ class _RequestDetail extends StatefulWidget {
 
 class _RequestDetailState extends State<_RequestDetail> {
   bool _busy = false;
-  String? _error;
+  Object? _error;
 
-  Future<void> _cancel() async {
+  Future<void> _send(Future<void> Function() action) async {
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      await widget.repository.cancel(widget.request);
+      await action();
       if (mounted) Navigator.pop(context, true);
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _decide(bool approve) async {
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await widget.repository.decideRequest(widget.request, approve: approve);
-      if (mounted) Navigator.pop(context, true);
-    } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) setState(() => _error = error);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -694,14 +488,14 @@ class _RequestDetailState extends State<_RequestDetail> {
   @override
   Widget build(BuildContext context) {
     final r = widget.request;
-    final tokens = context.tokens;
     final rows = <(String, String)>[
+      if (widget.allowDecision && r.employee != null)
+        ('الموظف', '${r.employee!.name} · ${r.employee!.code}'),
       ('نوع الطلب', requestTypeLabel(r.requestType)),
       if (r.leaveType != null) ('نوع الإجازة', r.leaveType!.name),
       ('الفترة', requestPeriod(r)),
       if (requestExtent(r) != null) ('المدة', requestExtent(r)!),
-      if (r.punchType != null)
-        ('البصمة', r.punchType == 'IN' ? 'حضور' : 'انصراف'),
+      if (r.punchType != null) ('البصمة', punchTypeLabel(r.punchType!)),
       ('السبب', r.reason?.isNotEmpty == true ? r.reason! : '—'),
       if (r.attachmentName != null) ('المرفق', r.attachmentName!),
       if (r.createdAt != null)
@@ -726,9 +520,14 @@ class _RequestDetailState extends State<_RequestDetail> {
               primaryIcon: LucideIcons.check,
               busy: _busy,
               busyLabel: 'جارٍ الحفظ…',
-              onPrimary: () => _decide(true),
+              onPrimary: () => _send(
+                () => widget.repository.decideRequest(r, approve: true),
+              ),
               secondaryLabel: 'رفض',
-              onSecondary: () => _decide(false),
+              secondaryDestructive: true,
+              onSecondary: () => _send(
+                () => widget.repository.decideRequest(r, approve: false),
+              ),
             )
           : r.cancellable
           ? AppSheetActions(
@@ -737,78 +536,33 @@ class _RequestDetailState extends State<_RequestDetail> {
               destructive: true,
               busy: _busy,
               busyLabel: 'جارٍ الإلغاء…',
-              onPrimary: _cancel,
+              onPrimary: () => _send(() => widget.repository.cancel(r)),
             )
           : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Center(child: requestStatusTag(r.status)),
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            decoration: BoxDecoration(
-              color: tokens.sunken,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: tokens.line),
-            ),
-            child: Column(
-              children: [
-                for (final (i, (label, value)) in rows.indexed)
-                  Container(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    decoration: BoxDecoration(
-                      border: i == 0
-                          ? null
-                          : Border(top: BorderSide(color: tokens.line)),
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          label,
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: tokens.muted,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            value,
-                            textAlign: TextAlign.left,
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: requestStatusTag(r.status),
           ),
+          const SizedBox(height: AppSpace.sm),
+          HrFacts(rows: rows, sunken: true),
           if (r.reviewNote?.isNotEmpty == true) ...[
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: r.status == 'REJECTED'
-                    ? AppTokens.dangerTint
-                    : AppTokens.infoTint,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(
-                'ملاحظة القرار: ${r.reviewNote}',
-                style: const TextStyle(fontSize: 13, height: 1.7),
-              ),
+            const SizedBox(height: AppSpace.sm),
+            AppNotice(
+              title: 'ملاحظة القرار',
+              message: r.reviewNote!,
+              tone: r.status == 'REJECTED' ? AppTone.danger : AppTone.info,
             ),
           ],
           if (_error != null) ...[
-            const SizedBox(height: 10),
-            Text(_error!, style: const TextStyle(color: AppTokens.danger)),
+            const SizedBox(height: AppSpace.sm),
+            AppNotice(
+              message: appErrorText(_error),
+              icon: LucideIcons.circleAlert,
+              tone: AppTone.danger,
+            ),
           ],
         ],
       ),
