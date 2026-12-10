@@ -78,6 +78,8 @@ object SiteWatchApi {
                 401, 403, 404 -> Result.Rejected
                 // A refused body is a bug on this side; resending it would never pass.
                 400 -> Result.Answered(true)
+                // Too many requests: kept like an outage, so the reading waits in the queue.
+                429 -> Result.Offline
                 else -> if (code >= 500) Result.Offline else Result.Answered(true)
             }
         } catch (e: IOException) {

@@ -313,7 +313,8 @@ final class SiteWatch: NSObject, CLLocationManagerDelegate {
           let json = data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
           outcome = .answered(open: json?["open"] as? Bool ?? true)
         case 401, 403, 404: outcome = .rejected
-        case 500...: outcome = .offline
+        // Too many requests: kept like an outage, so the reading waits in the queue.
+        case 429, 500...: outcome = .offline
         default: outcome = .answered(open: true)
         }
       } else {

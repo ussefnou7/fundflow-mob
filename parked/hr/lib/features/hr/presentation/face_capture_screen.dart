@@ -12,7 +12,7 @@ import '../../../core/theme/app_theme.dart';
 import '../application/face_liveness.dart';
 
 /// «التحقق من الوجه» for a punch, «تسجيل الوجه» for enrolment: the front
-/// camera behind an oval frame, one step at a time ([FaceLiveness]). Each
+/// camera behind a face-shaped frame, one step at a time ([FaceLiveness]). Each
 /// photo is checked on the phone as soon as it is taken and retaken on the
 /// spot when it is not clear, so the whole capture ends in one go. Pops with a
 /// [FaceCapture], or null when the employee closed it.
@@ -452,30 +452,52 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
   }
 }
 
-/// The oval the face goes in, the rest of the preview dimmed. White while the
-/// face is out of place, green once it fits. It matches where [FaceLiveness]
-/// wants the face: centred, about half the frame wide.
-/// A head outline the face goes in: forehead, ears, jaw and chin. The dark
-/// mask around it leaves only the face lit.
+/// A face-shaped template the face goes in, like a passport photo guide: a
+/// rounded forehead, the cheeks and a tapered chin, no ears. Faint dashed
+/// lines mark where the eyes and the middle of the face go. The dark mask
+/// around it leaves only the face lit. White while the face is out of place,
+/// green once it fits; it sits where [FaceLiveness] wants the face: centred,
+/// about half the frame wide.
 class _FaceFramePainter extends CustomPainter {
   const _FaceFramePainter(this.color);
 
   final Color color;
 
+  /// Where the eyes sit in the template, from its top.
+  static const _eyeLine = .45;
+
   @override
   void paint(Canvas canvas, Size size) {
-    final face = _outline(
-      Rect.fromCenter(
-        center: size.center(Offset.zero),
-        width: size.width * .74,
-        height: size.height * .68,
-      ),
+    final box = Rect.fromCenter(
+      center: size.center(Offset.zero),
+      width: size.width * .62,
+      height: size.height * .66,
     );
+    final face = _outline(box);
     final mask = Path()
       ..addRect(Offset.zero & size)
       ..addPath(face, Offset.zero)
       ..fillType = PathFillType.evenOdd;
     canvas.drawPath(mask, Paint()..color = const Color(0x99000000));
+
+    final guide = Paint()
+      ..color = const Color(0x73FFFFFF)
+      ..strokeWidth = 1.2
+      ..strokeCap = StrokeCap.round;
+    final eyes = box.top + box.height * _eyeLine;
+    _dashed(
+      canvas,
+      Offset(box.left + box.width * .14, eyes),
+      Offset(box.right - box.width * .14, eyes),
+      guide,
+    );
+    _dashed(
+      canvas,
+      Offset(box.center.dx, box.top + box.height * .14),
+      Offset(box.center.dx, box.bottom - box.height * .14),
+      guide,
+    );
+
     canvas.drawPath(
       face,
       Paint()
@@ -486,7 +508,7 @@ class _FaceFramePainter extends CustomPainter {
     );
   }
 
-  /// The outline inside [box], drawn clockwise from the top of the head; the
+  /// The template inside [box], drawn clockwise from the top of the head; the
   /// left half mirrors the right.
   static Path _outline(Rect box) {
     Offset at(double x, double y) =>
@@ -498,14 +520,22 @@ class _FaceFramePainter extends CustomPainter {
 
     final start = at(.5, 0);
     final path = Path()..moveTo(start.dx, start.dy);
-    curve(path, [.80, 0, .93, .14, .93, .36]); // forehead to temple
-    curve(path, [1, .36, 1, .58, .92, .58]); // ear
-    curve(path, [.91, .74, .80, .88, .66, .96]); // jaw
-    curve(path, [.58, 1, .42, 1, .34, .96]); // chin
-    curve(path, [.20, .88, .09, .74, .08, .58]);
-    curve(path, [0, .58, 0, .36, .07, .36]);
-    curve(path, [.07, .14, .20, 0, .5, 0]);
+    curve(path, [.84, 0, 1, .18, 1, .42]); // forehead to cheekbone
+    curve(path, [1, .70, .78, 1, .5, 1]); // cheek and jaw to the chin
+    curve(path, [.22, 1, 0, .70, 0, .42]);
+    curve(path, [0, .18, .16, 0, .5, 0]);
     return path..close();
+  }
+
+  /// A straight line drawn as short dashes.
+  static void _dashed(Canvas canvas, Offset from, Offset to, Paint paint) {
+    const dash = 4.0, gap = 5.0;
+    final length = (to - from).distance;
+    final step = (to - from) / length;
+    for (var d = 0.0; d < length; d += dash + gap) {
+      final end = math.min(d + dash, length);
+      canvas.drawLine(from + step * d, from + step * end, paint);
+    }
   }
 
   @override
