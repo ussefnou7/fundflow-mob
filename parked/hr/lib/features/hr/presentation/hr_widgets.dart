@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/theme/app_text.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_table.dart';
 import '../domain/hr_models.dart';
 
@@ -75,6 +77,13 @@ IconData requestTypeIcon(String type) => switch (type) {
   _ => LucideIcons.fileText,
 };
 
+String requestStatusLabel(String status) => switch (status) {
+  'APPROVED' => 'مقبول',
+  'REJECTED' => 'مرفوض',
+  'CANCELLED' => 'ملغى',
+  _ => 'قيد المراجعة',
+};
+
 AppTag requestStatusTag(String status) => switch (status) {
   'APPROVED' => const AppTag(
     'مقبول',
@@ -118,6 +127,15 @@ String lineTypeLabel(String type) => switch (type) {
   'OVERTIME' => 'وقت إضافي',
   _ => type,
 };
+
+/// «وقت إضافي · 90 دقيقة · المرة 2».
+String lineText(HrTimesheetLine line) => [
+  lineTypeLabel(line.lineType),
+  if (line.minutes != null) '${line.minutes} دقيقة',
+  if (line.occurrence != null) 'المرة ${line.occurrence}',
+].join(' · ');
+
+String punchTypeLabel(String type) => type == 'IN' ? 'حضور' : 'انصراف';
 
 String lineStatusLabel(String status) => switch (status) {
   'APPLIED' => 'مطبّق',
@@ -166,3 +184,63 @@ String employeeStatusLabel(String status) => switch (status) {
   'TERMINATED' => 'منتهي الخدمة',
   _ => status,
 };
+
+/// A record's facts, label beside value, one per row: a day, a request, a
+/// section of the employee's file. [sunken] for inside a sheet.
+class HrFacts extends StatelessWidget {
+  const HrFacts({super.key, required this.rows, this.sunken = false});
+  final List<(String, String)> rows;
+  final bool sunken;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpace.sm),
+      decoration: BoxDecoration(
+        color: sunken ? tokens.sunken : Colors.white,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        border: Border.all(color: tokens.line),
+      ),
+      child: Column(
+        children: [
+          for (final (i, (label, value)) in rows.indexed)
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              decoration: BoxDecoration(
+                border: i == 0
+                    ? null
+                    : Border(top: BorderSide(color: tokens.line)),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(label, style: context.text.caption),
+                  const SizedBox(width: AppSpace.sm),
+                  Expanded(
+                    child: Text(
+                      value,
+                      textAlign: TextAlign.left,
+                      style: context.text.label.copyWith(color: tokens.ink),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A small heading over a block inside a sheet.
+class HrSheetHeading extends StatelessWidget {
+  const HrSheetHeading(this.text, {super.key});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: AppSpace.md, bottom: AppSpace.xs),
+    child: Text(text, style: context.text.label),
+  );
+}

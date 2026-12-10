@@ -1,33 +1,50 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/theme/app_theme.dart';
-import '../../../core/widgets/app_refresh_page.dart';
+import '../../../core/widgets/app_decision.dart';
+import '../../../core/widgets/app_dialogs.dart';
+import '../../../core/widgets/app_screen.dart';
 import '../../../core/widgets/app_sheet.dart';
+import '../../../core/widgets/app_skeleton.dart';
 import '../../../core/widgets/app_table.dart';
-import '../../custody/presentation/custody_widgets.dart';
+import '../../../core/widgets/app_text_field.dart';
+import '../../../core/widgets/app_toast.dart';
 import '../data/hr_repository.dart';
 import '../domain/hr_models.dart';
 import 'hr_widgets.dart';
 
-enum _Tab { devices, punches }
+enum _Tab { devices, punches, lines }
 
 /// «موافقات الحضور»: what waits for the direct manager, or HR without one:
-/// requests to bind a phone, and punches from a phone that is not the
-/// employee's.
+/// requests to bind a phone, punches from a phone that is not the
+/// employee's, and the team's overtime (with penalties for HR's reviewers)
+/// awaiting approval.
 class HrApprovalsScreen extends StatefulWidget {
   const HrApprovalsScreen({
     super.key,
     required this.repository,
     this.onChanged,
+    this.onCountChanged,
     this.embedded = false,
+    this.companyWide = false,
   });
 
   final HrRepository repository;
 
   /// After a decision, so the drawer's count follows.
   final VoidCallback? onChanged;
+
+  /// How many items wait, each time they load.
+  final ValueChanged<int>? onCountChanged;
+
+  /// Inside another screen's tab: the three tables one under the other.
   final bool embedded;
+
+  /// HR's reviewers: penalties awaiting approval too, company-wide.
+  final bool companyWide;
 
   @override
   State<HrApprovalsScreen> createState() => _HrApprovalsScreenState();
@@ -37,8 +54,10 @@ class _HrApprovalsScreenState extends State<HrApprovalsScreen> {
   _Tab _tab = _Tab.devices;
   List<HrDeviceRequest> _requests = const [];
   List<HrPunch> _punches = const [];
+  List<HrPendingLine> _lines = const [];
+  bool _loaded = false;
   bool _loading = true;
-  String? _error;
+  Object? _error;
   final Set<String> _busy = {};
 
   @override
@@ -53,24 +72,70 @@ class _HrApprovalsScreenState extends State<HrApprovalsScreen> {
       _error = null;
     });
     try {
-      final (requests, punches) = await (
+      final (requests, punches, lines) = await (
         widget.repository.deviceRequests(),
         widget.repository.heldPunches(),
+        widget.repository.awaitingLines(companyWide: widget.companyWide),
       ).wait;
       if (!mounted) return;
       setState(() {
         _requests = requests;
         _punches = punches;
-        // Open on whatever waits when the phones are done.
-        if (requests.isEmpty && punches.isNotEmpty) _tab = _Tab.punches;
+        _lines = lines;
+        _loaded = true;
+        // Open on whatever waits when the current table is done.
+        if (_rowsOf(_tab) == 0) {
+          _tab = _Tab.values.firstWhere(
+            (tab) => _rowsOf(tab) > 0,
+            orElse: () => _tab,
+          );
+        }
       });
+      widget.onCountChanged?.call(
+        requests.length + punches.length + lines.length,
+      );
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      final cause = error is ParallelWaitError ? error.errors : error;
+      if (mounted) setState(() => _error = _firstError(cause));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
+  static Object? _firstError(Object? cause) => switch (cause) {
+    (final Object? a, final Object? b, final Object? c) =>
+      (a as AsyncError?)?.error ??
+          (b as AsyncError?)?.error ??
+          (c as AsyncError?)?.error,
+    _ => cause,
+  };
+
+  int _rowsOf(_Tab tab) => switch (tab) {
+    _Tab.devices => _requests.length,
+    _Tab.punches => _punches.length,
+    _Tab.lines => _lines.length,
+  };
+
+  Future<void> _run({
+    required String id,
+    required Future<void> Function() send,
+    required String done,
+  }) async {
+    setState(() => _busy.add(id));
+    try {
+      await send();
+      if (!mounted) return;
+      showAppToast(context, done);
+      widget.onChanged?.call();
+      await _load();
+    } catch (error) {
+      if (mounted) showAppErrorToast(context, error);
+    } finally {
+      if (mounted) setState(() => _busy.remove(id));
+    }
+  }
+
+  /// A phone or a punch: the effect, an optional note, then the answer.
   Future<void> _decide({
     required String id,
     required bool approve,
@@ -84,22 +149,7 @@ class _HrApprovalsScreenState extends State<HrApprovalsScreen> {
           _DecisionSheet(decision: decision, approve: approve),
     );
     if (note == null || !mounted) return;
-    setState(() => _busy.add(id));
-    try {
-      await send(note);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(done)));
-      widget.onChanged?.call();
-      await _load();
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(error.toString())));
-      }
-    } finally {
-      if (mounted) setState(() => _busy.remove(id));
-    }
+    await _run(id: id, send: () => send(note), done: done);
   }
 
   void _decideRequest(HrDeviceRequest request, {required bool approve}) =>
@@ -126,276 +176,330 @@ class _HrApprovalsScreenState extends State<HrApprovalsScreen> {
     done: approve ? 'تم اعتماد البصمة' : 'تم رفض البصمة',
   );
 
+  /// A timesheet line takes no note on the server: a plain confirmation.
+  Future<void> _decideLine(HrPendingLine item, {required bool approve}) async {
+    final (day, line) = (item.day, item.line);
+    final overtime = line.lineType == 'OVERTIME';
+    final who = day.employee?.name ?? 'الموظف';
+    final confirmed = await showAppConfirm(
+      context,
+      title: approve
+          ? (overtime ? 'اعتماد الوقت الإضافي' : 'اعتماد الجزاء')
+          : (overtime ? 'رفض الوقت الإضافي' : 'رفض الجزاء'),
+      message: [
+        '$who · ${hrDayLabel(day.workDate)} · ${lineText(line)}',
+        approve
+            ? (overtime
+                  ? 'يُحتسب الوقت الإضافي في مرتب الموظف.'
+                  : 'يُخصم الجزاء من مرتب الموظف.')
+            : (overtime
+                  ? 'لا يُحتسب الوقت الإضافي في المرتب.'
+                  : 'لا يُطبَّق الجزاء على الموظف.'),
+      ].join('\n'),
+      confirmLabel: approve ? 'تأكيد الاعتماد' : 'تأكيد الرفض',
+      icon: approve ? LucideIcons.check : LucideIcons.x,
+      danger: !approve,
+    );
+    if (!confirmed || !mounted) return;
+    await _run(
+      id: line.id,
+      send: () =>
+          widget.repository.decideTimesheetLine(line, approve: approve),
+      done: approve ? 'تم الاعتماد' : 'تم الرفض',
+    );
+  }
+
+  /// The record at a glance; its two answers lead to the same decision.
+  Future<void> _openRecord({
+    required String title,
+    required String subtitle,
+    required List<(String, String)> facts,
+    List<Widget> tags = const [],
+    required void Function(bool approve) decide,
+  }) async {
+    final approve = await showAppSheet<bool>(
+      context,
+      builder: (context) => AppSheetScaffold(
+        title: title,
+        subtitle: subtitle,
+        footer: AppSheetActions(
+          primaryLabel: 'موافقة',
+          primaryIcon: LucideIcons.check,
+          onPrimary: () => Navigator.pop(context, true),
+          secondaryLabel: 'رفض',
+          secondaryDestructive: true,
+          onSecondary: () => Navigator.pop(context, false),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            HrFacts(rows: facts, sunken: true),
+            if (tags.isNotEmpty) ...[
+              const SizedBox(height: AppSpace.sm),
+              Wrap(spacing: 6, runSpacing: 6, children: tags),
+            ],
+          ],
+        ),
+      ),
+    );
+    if (approve != null && mounted) decide(approve);
+  }
+
+  void _openRequest(HrDeviceRequest request) => _openRecord(
+    title: 'طلب ربط جهاز',
+    subtitle: '${request.employee.name} · ${request.employee.code}',
+    facts: [
+      ('الجهاز', request.model ?? request.deviceName),
+      ('النظام', _platform(request.platform)),
+      if (request.appVersion != null) ('إصدار التطبيق', request.appVersion!),
+      if (request.requestedAt != null)
+        ('تاريخ الطلب', _moment(request.requestedAt!)),
+      if (request.replacesPhone != null)
+        ('يحل محل', request.replacesPhone!),
+    ],
+    tags: _requestTags(request),
+    decide: (approve) => _decideRequest(request, approve: approve),
+  );
+
+  void _openPunch(HrPunch punch) => _openRecord(
+    title: 'بصمة من جهاز غير مربوط',
+    subtitle: '${punch.employee?.name ?? '—'} · ${punch.employee?.code ?? ''}',
+    facts: [
+      ('البصمة', punchTypeLabel(punch.punchType)),
+      ('الوقت', '${hrDayLabel(punch.dateTrx)} · ${hrClock(punch.punchedAt)}'),
+      if (punch.location != null) ('الموقع', punch.location!.name),
+      if (punch.distanceM != null) ('المسافة', '${punch.distanceM} م'),
+      if (punch.note != null) ('ملاحظة الموظف', punch.note!),
+    ],
+    tags: _flagTags(punch),
+    decide: (approve) => _decidePunch(punch, approve: approve),
+  );
+
+  void _openLine(HrPendingLine item) => _openRecord(
+    title: lineTypeLabel(item.line.lineType),
+    subtitle:
+        '${item.day.employee?.name ?? '—'} · ${hrDayLabel(item.day.workDate)}',
+    facts: [
+      ('البند', lineText(item.line)),
+      if (item.day.shift != null) ('الوردية', item.day.shift!.name),
+      ('الحضور', hrClock(item.day.checkIn)),
+      ('الانصراف', hrClock(item.day.checkOut)),
+      ('ساعات العمل', hrDuration(item.day.workedMinutes)),
+    ],
+    decide: (approve) => _decideLine(item, approve: approve),
+  );
+
+  List<Widget> _requestTags(HrDeviceRequest request) => [
+    if (request.takenByOther)
+      const AppTag(
+        'مربوط بحساب آخر',
+        tone: AppTone.warning,
+        icon: LucideIcons.userX,
+      ),
+    if (request.replacesPhone != null)
+      AppTag('بدل ${request.replacesPhone}', icon: LucideIcons.repeat),
+  ];
+
+  List<Widget> _flagTags(HrPunch punch) => [
+    for (final flag in punch.trustFlags)
+      AppTag(trustFlagLabel(flag), tone: AppTone.warning),
+  ];
+
+  Widget _employee(HrRef? employee) => AppTableTitle(
+    title: employee?.name ?? '—',
+    subtitle: employee?.code,
+  );
+
+  Widget _decision(String id, void Function(bool approve) decide) =>
+      AppRowDecision(
+        enabled: !_busy.contains(id),
+        onApprove: () => decide(true),
+        onReject: () => decide(false),
+      );
+
+  Widget _table(_Tab tab) => switch (tab) {
+    _Tab.devices => AppDataTable<HrDeviceRequest>(
+      columns: const [
+        AppTableColumn('الموظف', 150),
+        AppTableColumn('القرار', 104),
+        AppTableColumn('الجهاز', 150),
+        AppTableColumn('تاريخ الطلب', 120),
+        AppTableColumn('ملاحظات', 170),
+      ],
+      rows: _requests,
+      loading: _loading,
+      onTap: _openRequest,
+      cells: (request) => [
+        _employee(request.employee),
+        _decision(
+          request.id,
+          (approve) => _decideRequest(request, approve: approve),
+        ),
+        AppTableTitle(
+          title: request.model ?? request.deviceName,
+          subtitle: [
+            _platform(request.platform),
+            if (request.appVersion != null) 'إصدار ${request.appVersion}',
+          ].join(' · '),
+        ),
+        Text(
+          request.requestedAt == null ? '—' : _moment(request.requestedAt!),
+        ),
+        _tagsCell(_requestTags(request)),
+      ],
+      empty: const AppEmptyState(
+        icon: LucideIcons.smartphone,
+        title: 'لا توجد طلبات ربط',
+        message: 'تظهر هنا طلبات ربط الأجهزة من فريقك.',
+      ),
+    ),
+    _Tab.punches => AppDataTable<HrPunch>(
+      columns: const [
+        AppTableColumn('الموظف', 150),
+        AppTableColumn('القرار', 104),
+        AppTableColumn('البصمة', 110),
+        AppTableColumn('الموقع', 160),
+        AppTableColumn('التنبيهات', 150),
+        AppTableColumn('ملاحظة', 170),
+      ],
+      rows: _punches,
+      loading: _loading,
+      onTap: _openPunch,
+      cells: (punch) => [
+        _employee(punch.employee),
+        _decision(punch.id, (approve) => _decidePunch(punch, approve: approve)),
+        AppTableTitle(
+          title:
+              '${punchTypeLabel(punch.punchType)} ${hrClock(punch.punchedAt)}',
+          subtitle: hrDayLabel(punch.dateTrx),
+        ),
+        AppTableTitle(
+          title: punch.location?.name ?? '—',
+          subtitle: punch.distanceM == null
+              ? null
+              : 'على بعد ${punch.distanceM} م',
+        ),
+        _tagsCell(_flagTags(punch)),
+        Text(punch.note ?? '—'),
+      ],
+      empty: const AppEmptyState(
+        icon: LucideIcons.fingerprint,
+        title: 'لا توجد بصمات معلّقة',
+        message: 'تظهر هنا البصمات من أجهزة غير مربوطة بحسابات أصحابها.',
+      ),
+    ),
+    _Tab.lines => AppDataTable<HrPendingLine>(
+      columns: const [
+        AppTableColumn('الموظف', 150),
+        AppTableColumn('القرار', 104),
+        AppTableColumn('البند', 130),
+        AppTableColumn('اليوم', 110),
+        AppTableColumn('الحضور والانصراف', 130),
+      ],
+      rows: _lines,
+      loading: _loading,
+      onTap: _openLine,
+      cells: (item) => [
+        _employee(item.day.employee),
+        _decision(
+          item.line.id,
+          (approve) => _decideLine(item, approve: approve),
+        ),
+        AppTableTitle(
+          title: lineTypeLabel(item.line.lineType),
+          subtitle: [
+            if (item.line.minutes != null) '${item.line.minutes} دقيقة',
+            if (item.line.occurrence != null) 'المرة ${item.line.occurrence}',
+          ].join(' · '),
+        ),
+        Text(hrDayLabel(item.day.workDate)),
+        Text(
+          hrRange(hrClock(item.day.checkIn), hrClock(item.day.checkOut)),
+        ),
+      ],
+      empty: AppEmptyState(
+        icon: LucideIcons.clockArrowUp,
+        title: widget.companyWide
+            ? 'لا يوجد إضافي أو جزاءات معلّقة'
+            : 'لا يوجد وقت إضافي معلّق',
+        message: widget.companyWide
+            ? 'يظهر هنا الوقت الإضافي والجزاءات التي تنتظر الاعتماد.'
+            : 'يظهر هنا الوقت الإضافي لفريقك الذي ينتظر اعتمادك.',
+      ),
+    ),
+  };
+
+  /// One line in a fixed-height row: the first tag, and how many more.
+  Widget _tagsCell(List<Widget> tags) => tags.isEmpty
+      ? const Text('—')
+      : Row(
+          children: [
+            Flexible(child: tags.first),
+            if (tags.length > 1) Text('  +${tags.length - 1}'),
+          ],
+        );
+
+  String _title(_Tab tab) => switch (tab) {
+    _Tab.devices => 'ربط الأجهزة',
+    _Tab.punches => 'البصمات',
+    _Tab.lines => widget.companyWide ? 'الإضافي والجزاءات' : 'الوقت الإضافي',
+  };
+
+  Widget _section(_Tab tab) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      AppTableHeader(title: _title(tab), count: _loaded ? _rowsOf(tab) : null),
+      _table(tab),
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
-    final devices = _tab == _Tab.devices;
-    final empty = devices ? _requests.isEmpty : _punches.isEmpty;
-    final children = <Widget>[
-      if (!widget.embedded) ...[
-        const PageHeader(
-          title: 'موافقات الحضور',
-          subtitle: 'طلبات ربط الأجهزة والبصمات من أجهزة غير مربوطة',
-        ),
-        const SizedBox(height: 14),
-      ],
-      LedgerTabs<_Tab>(
-        value: _tab,
-        tabs: [
-          (_Tab.devices, 'ربط الأجهزة', _requests.length),
-          (_Tab.punches, 'البصمات', _punches.length),
-        ],
-        onChanged: (tab) => setState(() => _tab = tab),
-      ),
-      const SizedBox(height: 12),
+    final content = <Widget>[
       if (_error != null)
-        MessagePanel(message: _error!, onRetry: _load)
-      else if (_loading && empty)
-        const Padding(
-          padding: EdgeInsets.all(40),
-          child: Center(child: CircularProgressIndicator()),
-        )
-      else if (empty)
-        Container(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: context.tokens.line),
-          ),
-          child: devices
-              ? const AppEmptyState(
-                  icon: LucideIcons.smartphone,
-                  title: 'لا توجد طلبات ربط',
-                  message: 'تظهر هنا طلبات ربط الأجهزة من فريقك.',
-                )
-              : const AppEmptyState(
-                  icon: LucideIcons.fingerprint,
-                  title: 'لا توجد بصمات معلّقة',
-                  message:
-                      'تظهر هنا البصمات من أجهزة غير مربوطة بحسابات أصحابها.',
-                ),
-        )
-      else if (devices)
-        for (final request in _requests) ...[
-          _ApprovalCard(
-            name: request.employee.name,
-            detail:
-                '${request.employee.code} · ${request.requestedAt == null ? '' : '${hrDayLabel(_iso(request.requestedAt!))} ${hrClock(request.requestedAt)}'}',
-            icon: LucideIcons.smartphone,
-            lines: [
-              [
-                request.model ?? request.deviceName,
-                request.platform == 'IOS' ? 'iOS' : 'Android',
-                if (request.appVersion != null) 'إصدار ${request.appVersion}',
-              ].join(' · '),
-            ],
-            tags: [
-              if (request.takenByOther)
-                const AppTag(
-                  'مربوط بحساب آخر',
-                  tone: AppTone.warning,
-                  icon: LucideIcons.userX,
-                ),
-              if (request.replacesPhone != null)
-                AppTag(
-                  'بدل ${request.replacesPhone}',
-                  icon: LucideIcons.repeat,
-                ),
-            ],
-            busy: _busy.contains(request.id),
-            onApprove: () => _decideRequest(request, approve: true),
-            onReject: () => _decideRequest(request, approve: false),
-          ),
-          const SizedBox(height: 10),
+        AppErrorPanel(error: _error, onRetry: _load)
+      else if (!_loaded)
+        const AppSkeletonList(rows: 3)
+      else if (widget.embedded)
+        for (final tab in _Tab.values) ...[
+          _section(tab),
+          const SizedBox(height: AppSpace.md),
         ]
       else
-        for (final punch in _punches) ...[
-          _ApprovalCard(
-            name: punch.employee?.name ?? '—',
-            detail:
-                '${punch.employee?.code ?? ''} · ${hrDayLabel(punch.dateTrx)}',
-            icon: punch.punchType == 'IN'
-                ? LucideIcons.logIn
-                : LucideIcons.logOut,
-            trailing: hrClock(punch.punchedAt),
-            lines: [
-              [
-                punch.punchType == 'IN' ? 'حضور' : 'انصراف',
-                if (punch.location != null) punch.location!.name,
-                if (punch.distanceM != null) 'على بعد ${punch.distanceM} م',
-              ].join(' · '),
-              if (punch.note != null) 'ملاحظة: ${punch.note}',
-            ],
-            tags: [
-              for (final flag in punch.trustFlags)
-                AppTag(trustFlagLabel(flag), tone: AppTone.warning),
-            ],
-            busy: _busy.contains(punch.id),
-            onApprove: () => _decidePunch(punch, approve: true),
-            onReject: () => _decidePunch(punch, approve: false),
-          ),
-          const SizedBox(height: 10),
-        ],
+        _section(_tab),
+      const SizedBox(height: AppSpace.xl),
     ];
     if (widget.embedded) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: children,
+        children: content,
       );
     }
-    return AppRefreshPage(onRefresh: _load, children: children);
-  }
-}
-
-String _iso(DateTime day) =>
-    '${day.year.toString().padLeft(4, '0')}-${two(day.month)}-${two(day.day)}';
-
-class _ApprovalCard extends StatelessWidget {
-  const _ApprovalCard({
-    required this.name,
-    required this.detail,
-    required this.icon,
-    required this.lines,
-    required this.tags,
-    required this.busy,
-    required this.onApprove,
-    required this.onReject,
-    this.trailing,
-  });
-
-  final String name;
-  final String detail;
-  final IconData icon;
-  final List<String> lines;
-  final List<Widget> tags;
-  final bool busy;
-  final VoidCallback onApprove;
-  final VoidCallback onReject;
-
-  /// A time shown large at the card's end.
-  final String? trailing;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: tokens.line),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: tokens.washStrong,
-                  borderRadius: BorderRadius.circular(13),
-                ),
-                child: Icon(icon, size: 19, color: tokens.brandStrong),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    Text(
-                      detail,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: tokens.muted,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (trailing != null)
-                Text(
-                  trailing!,
-                  textDirection: TextDirection.ltr,
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    fontFeatures: [FontFeature.tabularFigures()],
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          for (final line in lines)
-            Text(
-              line,
-              style: TextStyle(
-                fontSize: 12.5,
-                height: 1.7,
-                color: tokens.ink,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          if (tags.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Wrap(spacing: 6, runSpacing: 6, children: tags),
-          ],
-          Divider(height: 22, color: tokens.line),
-          if (busy)
-            const Center(
-              child: SizedBox.square(
-                dimension: 22,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-            )
-          else
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: onReject,
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppTokens.danger,
-                      side: BorderSide(
-                        color: AppTokens.danger.withValues(alpha: .4),
-                      ),
-                      minimumSize: const Size.fromHeight(44),
-                    ),
-                    icon: const Icon(LucideIcons.x, size: 17),
-                    label: const Text('رفض'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  flex: 2,
-                  child: FilledButton.icon(
-                    onPressed: onApprove,
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size.fromHeight(44),
-                    ),
-                    icon: const Icon(LucideIcons.check, size: 17),
-                    label: const Text('موافقة'),
-                  ),
-                ),
-              ],
-            ),
+    return AppScreen(
+      title: 'موافقات الحضور',
+      subtitle: 'ربط الأجهزة والبصمات المعلّقة والوقت الإضافي',
+      onRefresh: _load,
+      tabs: AppTabs<_Tab>(
+        value: _tab,
+        tabs: [
+          for (final tab in _Tab.values)
+            AppTab(tab, _title(tab), count: _rowsOf(tab)),
         ],
+        onChanged: (tab) => setState(() => _tab = tab),
       ),
+      body: content,
     );
   }
 }
+
+String _platform(String platform) => platform == 'IOS' ? 'iOS' : 'Android';
+
+/// «الأربعاء 28/10 · 08:12», on the server's clock as the API sent it.
+String _moment(DateTime value) =>
+    '${hrDayLabel(_iso(value))} · ${hrClock(value)}';
+
+String _iso(DateTime day) =>
+    '${day.year.toString().padLeft(4, '0')}-${two(day.month)}-${two(day.day)}';
 
 /// What the decision sheet says about the item and what deciding does.
 class _Decision {
@@ -427,7 +531,7 @@ class _Decision {
 
   factory _Decision.punch(HrPunch punch) => _Decision(
     subtitle:
-        '${punch.employee?.name ?? ''} · ${punch.punchType == 'IN' ? 'حضور' : 'انصراف'} ${hrClock(punch.punchedAt)}',
+        '${punch.employee?.name ?? ''} · ${punchTypeLabel(punch.punchType)} ${hrClock(punch.punchedAt)}',
     approveTitle: 'اعتماد البصمة',
     rejectTitle: 'رفض البصمة',
     approveEffect: 'تُحتسب البصمة في يوم الموظف ويصله إشعار بالاعتماد.',
@@ -479,28 +583,20 @@ class _DecisionSheetState extends State<_DecisionSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: approve ? context.tokens.wash : AppTokens.dangerTint,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Text(
-              approve ? decision.approveEffect : decision.rejectEffect,
-              style: const TextStyle(fontSize: 13, height: 1.8),
-            ),
+          AppNotice(
+            message: approve ? decision.approveEffect : decision.rejectEffect,
+            icon: approve ? LucideIcons.info : LucideIcons.triangleAlert,
+            tone: approve ? AppTone.info : AppTone.danger,
           ),
-          const SizedBox(height: 14),
-          TextField(
+          const SizedBox(height: AppSpace.sm),
+          AppTextField(
+            label: 'ملاحظة للموظف',
+            hint: 'اختياري',
             controller: _note,
             maxLength: 500,
-            maxLines: 3,
+            showCounter: false,
             minLines: 2,
-            decoration: const InputDecoration(
-              labelText: 'ملاحظة للموظف (اختياري)',
-              alignLabelWithHint: true,
-              counterText: '',
-            ),
+            maxLines: 3,
           ),
         ],
       ),

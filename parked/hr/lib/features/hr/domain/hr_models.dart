@@ -458,6 +458,9 @@ class HrTimesheetLine {
   final HrRef? payItem;
 }
 
+/// A line waiting on a decision, with the day it belongs to.
+typedef HrPendingLine = ({HrTimesheetDay day, HrTimesheetLine line});
+
 class HrTimesheetDay {
   const HrTimesheetDay({
     this.id = '',

@@ -351,6 +351,46 @@ class HrRepository {
     ),
   );
 
+  /// What the team's days wait on, from the last 30 days as on the web: the
+  /// direct manager decides overtime; HR's reviewers ([companyWide]) also
+  /// decide penalties awaiting approval. Closed days are left out, as the
+  /// server refuses them.
+  Future<List<HrPendingLine>> awaitingLines({bool companyWide = false}) async {
+    final now = await serverNow();
+    final today = DateTime(now.year, now.month, now.day);
+    final days = await teamTimesheet(
+      from: today.subtract(const Duration(days: 30)),
+      to: today,
+      companyWide: companyWide,
+    );
+    return [
+      for (final day in days)
+        if (!day.locked)
+          for (final line in day.lines)
+            if (line.status == 'DRAFT' &&
+                (companyWide || line.lineType == 'OVERTIME'))
+              (day: day, line: line),
+    ]..sort((a, b) {
+      final byDate = b.day.workDate.compareTo(a.day.workDate);
+      return byDate != 0
+          ? byDate
+          : (a.day.employee?.name ?? '').compareTo(b.day.employee?.name ?? '');
+    });
+  }
+
+  /// Applies or rejects one line of a day; the server answers with the day.
+  Future<HrTimesheetDay> decideTimesheetLine(
+    HrTimesheetLine line, {
+    required bool approve,
+  }) async => HrTimesheetDay.fromJson(
+    requireMap(
+      await _client.postJson(
+        '/hr/timesheet-lines/${line.id}/${approve ? 'approve' : 'reject'}',
+        {'version': line.version},
+      ),
+    ),
+  );
+
   static String? _note(String? note) =>
       note == null || note.trim().isEmpty ? null : note.trim();
 
