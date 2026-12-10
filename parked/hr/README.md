@@ -23,6 +23,11 @@ build. The code is kept here, with the same paths it had, so it can come back.
    `workspace_shell.dart` (HR pages, drawer group, push routing).
    Remove the `HR_` filter in `notification_models.dart` and add the HR
    titles back.
+   «موافقات الحضور» is a tab of «سجل الحضور» (`showApprovals: true`); give it
+   `companyWide: true` for holders of `HR_ATTENDANCE_REVIEW`, so penalties
+   awaiting approval show beside the overtime. It reads
+   `/api/hr/timesheets/team` (last 30 days) and decides lines through
+   `/api/hr/timesheet-lines/{id}/approve|reject`.
 
 ## Site watch (مراقبة مغادرة الموقع)
 
@@ -49,9 +54,11 @@ token (`X-Site-Watch-Token`), since the app's session lives only in memory.
 
 ### Bringing the site watch back (after HR itself, above)
 
-1. Dart: pass the coordinator to the punch screen where it is built:
+1. Dart: pass the coordinator to «سجل الحضور» where the shell builds it; it
+   hands it on to the punch screen, which now opens inside the log (the
+   «تسجيل بصمة» button), not as its own route:
    ```dart
-   AttendancePunchScreen(
+   AttendanceLogScreen(
      repository: hr,
      sensors: punchSensors,
      siteWatch: SiteWatchCoordinator(

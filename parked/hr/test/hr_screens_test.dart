@@ -175,7 +175,8 @@ void main() {
       matchesGoldenFile('goldens/hr_approvals_390x844.png'),
     );
 
-    await tester.tap(find.text('موافقة'));
+    // The table row's own answer opens the decision.
+    await tester.tap(find.byTooltip('اعتماد'));
     await tester.pumpAndSettle();
     expect(find.text('الموافقة على ربط الجهاز'), findsOneWidget);
     expect(
@@ -193,7 +194,14 @@ void main() {
 
     // The phone is done, so the screen moves on to the held punch.
     expect(find.text('محمود سعيد'), findsOneWidget);
-    await tester.tap(find.text('رفض'));
+    // A tap on the row shows the punch at a glance, with both answers.
+    await tester.tap(find.text('محمود سعيد'));
+    await tester.pumpAndSettle();
+    expect(find.text('بصمة من جهاز غير مربوط'), findsOneWidget);
+    expect(find.text('الموبايل فصل شحن'), findsWidgets);
+    await tester.tap(
+      find.descendant(of: find.byType(BottomSheet), matching: find.text('رفض')),
+    );
     await tester.pumpAndSettle();
     await tester.enterText(
       find.descendant(
@@ -291,7 +299,7 @@ void main() {
         _app(AttendancePunchScreen(repository: repository, sensors: sensors)),
       );
       await tester.pumpAndSettle();
-      await _holdToPunch(tester, find.text('تسجيل الانصراف'));
+      await _holdToPunch(tester, find.text('تسجيل الانصراف'), settle: false);
       expect(repository.punched, isNull);
       expect(
         find.text('خدمة بصمة الوجه غير متاحة حاليًا؛ تواصل مع الموارد البشرية'),
@@ -402,7 +410,7 @@ void main() {
       _app(AttendancePunchScreen(repository: repository, sensors: sensors)),
     );
     await tester.pumpAndSettle();
-    await _holdToPunch(tester, find.text('تسجيل الانصراف'));
+    await _holdToPunch(tester, find.text('تسجيل الانصراف'), settle: false);
     expect(repository.enrolled, isNull);
     expect(repository.punched, isNull);
     expect(find.textContaining('تعذر تشغيل الكاميرا'), findsOneWidget);
@@ -528,19 +536,10 @@ void main() {
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/hr_request_form_390x844.png'),
     );
-    await tester.tap(
-      find.descendant(of: find.byType(BottomSheet), matching: find.text('إذن')),
-    );
-    await tester.pumpAndSettle();
+    await _chooseType(tester, from: 'إجازة', to: 'إذن');
     expect(find.text('من الساعة *'), findsOneWidget);
     expect(find.text('نوع الإجازة *'), findsNothing);
-    await tester.tap(
-      find.descendant(
-        of: find.byType(BottomSheet),
-        matching: find.text('تصحيح حضور'),
-      ),
-    );
-    await tester.pumpAndSettle();
+    await _chooseType(tester, from: 'إذن', to: 'تصحيح حضور');
     expect(find.text('وقت البصمة *'), findsOneWidget);
     expect(find.text('السبب *'), findsOneWidget);
   });
@@ -577,27 +576,164 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('بصمات وجه الفريق'), findsOneWidget);
+    expect(find.textContaining('بصمات وجه الفريق'), findsOneWidget);
     expect(find.text('مسجلة'), findsOneWidget);
     expect(find.text('غير مسجلة'), findsOneWidget);
     // Only an enrolled face can be reset.
-    expect(find.text('إعادة ضبط'), findsOneWidget);
+    expect(find.byTooltip('إعادة ضبط'), findsOneWidget);
 
-    await tester.ensureVisible(find.text('إعادة ضبط'));
-    await tester.tap(find.text('إعادة ضبط'));
+    await tester.ensureVisible(find.byTooltip('إعادة ضبط'));
+    await tester.tap(find.byTooltip('إعادة ضبط'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('إلغاء'));
     await tester.pumpAndSettle();
     expect(repository.reset, isNull);
 
-    await tester.tap(find.text('إعادة ضبط'));
+    await tester.tap(find.byTooltip('إعادة ضبط'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'إعادة الضبط'));
-    await tester.pumpAndSettle();
+    await tester.tap(find.text('إعادة الضبط'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     expect(repository.reset, 'e2');
     expect(find.text('مسجلة'), findsNothing);
     expect(find.text('غير مسجلة'), findsNWidgets(2));
     expect(find.text('تمت إعادة ضبط بصمة وجه كريم عادل'), findsOneWidget);
+  });
+
+  testWidgets('the manager approves and rejects the team\'s overtime', (
+    tester,
+  ) async {
+    _setPhone(tester);
+    final repository = _LinesRepository();
+    var changed = 0;
+    await tester.pumpWidget(
+      _app(
+        HrApprovalsScreen(repository: repository, onChanged: () => changed++),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // Nothing else waits: the screen opens on the overtime, last 30 days.
+    expect(repository.asked, [('2026-09-28', '2026-10-28', false)]);
+    expect(find.text('كريم عادل'), findsOneWidget);
+    expect(find.text('محمود سعيد'), findsOneWidget);
+    expect(find.text('وقت إضافي'), findsNWidgets(2));
+    // A penalty is HR's to decide, and a closed day is not offered.
+    expect(find.text('تأخير'), findsNothing);
+    expect(find.text('سامح فؤاد'), findsNothing);
+
+    await tester.tap(find.byTooltip('اعتماد').first);
+    await tester.pumpAndSettle();
+    expect(find.text('اعتماد الوقت الإضافي'), findsOneWidget);
+    expect(find.textContaining('90 دقيقة'), findsWidgets);
+    await tester.tap(find.text('تأكيد الاعتماد'));
+    await tester.pumpAndSettle();
+    expect(repository.decided, [('ot1', true, 3)]);
+    expect(changed, 1);
+    expect(find.text('كريم عادل'), findsNothing);
+
+    await tester.tap(find.byTooltip('رفض'));
+    await tester.pumpAndSettle();
+    expect(find.text('رفض الوقت الإضافي'), findsOneWidget);
+    await tester.tap(find.text('تأكيد الرفض'));
+    await tester.pumpAndSettle();
+    expect(repository.decided.last, ('ot2', false, 0));
+    expect(find.text('لا يوجد وقت إضافي معلّق'), findsOneWidget);
+  });
+
+  testWidgets('HR\'s reviewer also decides penalties awaiting approval', (
+    tester,
+  ) async {
+    _setPhone(tester);
+    final repository = _LinesRepository();
+    await tester.pumpWidget(
+      _app(HrApprovalsScreen(repository: repository, companyWide: true)),
+    );
+    await tester.pumpAndSettle();
+    expect(repository.asked.single.$3, isTrue);
+    expect(find.text('الإضافي والجزاءات'), findsOneWidget);
+    expect(find.text('تأخير'), findsOneWidget);
+    // The row opens the line at a glance; its answers lead to the decision.
+    await tester.tap(find.text('تأخير'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.text('موافقة'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('اعتماد الجزاء'), findsOneWidget);
+    await tester.tap(find.text('تأكيد الاعتماد'));
+    await tester.pumpAndSettle();
+    expect(repository.decided, [('late1', true, 1)]);
+  });
+
+  testWidgets('the attendance log shows the approvals in their own tab', (
+    tester,
+  ) async {
+    _setPhone(tester);
+    await tester.pumpWidget(
+      _app(
+        AttendanceLogScreen(
+          repository: _LinesRepository(),
+          showTeam: true,
+          showApprovals: true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('موافقات الحضور'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('ربط الأجهزة'), findsWidgets);
+    expect(find.textContaining('الوقت الإضافي'), findsWidgets);
+    expect(find.text('كريم عادل'), findsOneWidget);
+  });
+
+  test('a line decision sends its version to the line\'s endpoint', () async {
+    final sent = <(String, String, Object?)>[];
+    final dio = Dio(BaseOptions(baseUrl: 'http://localhost'));
+    final client = ApiClient(dio: dio, cookieJar: CookieJar());
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          sent.add((options.method, options.uri.toString(), options.data));
+          handler.resolve(
+            Response<dynamic>(
+              requestOptions: options,
+              statusCode: 200,
+              data: options.path.endsWith('/auth/csrf')
+                  ? {'headerName': 'X-XSRF-TOKEN', 'token': 't'}
+                  : options.path.contains('/timesheets/team')
+                  ? [_dayJson('2026-10-26', 'OVERTIME', 'DRAFT', 'ot1', 3)]
+                  : _dayJson('2026-10-26', 'OVERTIME', 'APPLIED', 'ot1', 4),
+            ),
+          );
+        },
+      ),
+    );
+    final repository = HrRepository(
+      client,
+      clock: ServerClock()..sync('2026-10-28T09:41:00+03:00'),
+    );
+    final waiting = await repository.awaitingLines();
+    expect(waiting.single.line.id, 'ot1');
+    expect(
+      sent.single.$2,
+      'http://localhost/api/hr/timesheets/team?from=2026-09-28&to=2026-10-28',
+    );
+    final day = await repository.decideTimesheetLine(
+      waiting.single.line,
+      approve: true,
+    );
+    expect(day.lines.single.status, 'APPLIED');
+    expect(sent.last.$1, 'POST');
+    expect(
+      sent.last.$2,
+      'http://localhost/api/hr/timesheet-lines/ot1/approve',
+    );
+    expect(sent.last.$3, {'version': 3});
+    await repository.decideTimesheetLine(waiting.single.line, approve: false);
+    expect(sent.last.$2, endsWith('/hr/timesheet-lines/ot1/reject'));
   });
 }
 
@@ -634,6 +770,155 @@ class _DashboardRepository extends _FakeHrRepository {
 
   @override
   Future<void> resetFace(String employeeId) async => reset = employeeId;
+}
+
+Map<String, dynamic> _dayJson(
+  String date,
+  String lineType,
+  String status,
+  String lineId,
+  int version,
+) => {
+  'id': 'd-$date',
+  'employee': {'id': 'e2', 'code': 'EMP-021', 'name': 'كريم عادل'},
+  'workDate': date,
+  'dayType': 'WORKDAY',
+  'status': 'PRESENT',
+  'plannedMinutes': 480,
+  'workedMinutes': 570,
+  'lateMinutes': 0,
+  'earlyLeaveMinutes': 0,
+  'permissionMinutes': 0,
+  'overtimeMinutes': 90,
+  'approvedOvertimeMinutes': 0,
+  'missingPunch': false,
+  'locked': false,
+  'lines': [
+    {
+      'id': lineId,
+      'lineType': lineType,
+      'status': status,
+      'minutes': 90,
+      'version': version,
+    },
+  ],
+  'version': 0,
+};
+
+/// A manager's team with overtime waiting, a penalty only HR decides and a
+/// closed day; nothing else waits.
+class _LinesRepository extends _FakeHrRepository {
+  final asked = <(String, String, bool)>[];
+  final decided = <(String, bool, int)>[];
+
+  @override
+  Future<List<HrDeviceRequest>> deviceRequests() async => const [];
+
+  @override
+  Future<List<HrPunch>> heldPunches() async => const [];
+
+  HrTimesheetDay _teamDay(
+    String id,
+    String date,
+    HrRef employee,
+    List<HrTimesheetLine> lines, {
+    bool locked = false,
+  }) => HrTimesheetDay(
+    id: id,
+    employee: employee,
+    workDate: date,
+    dayType: 'WORKDAY',
+    status: 'PRESENT',
+    checkIn: DateTime.parse('${date}T07:58:00'),
+    checkOut: DateTime.parse('${date}T17:30:00'),
+    plannedMinutes: 480,
+    workedMinutes: 570,
+    lateMinutes: 0,
+    earlyLeaveMinutes: 0,
+    permissionMinutes: 0,
+    overtimeMinutes: 90,
+    approvedOvertimeMinutes: 0,
+    missingPunch: false,
+    locked: locked,
+    lines: [
+      for (final line in lines)
+        if (!decided.any((d) => d.$1 == line.id)) line,
+    ],
+  );
+
+  @override
+  Future<List<HrTimesheetDay>> teamTimesheet({
+    required DateTime from,
+    required DateTime to,
+    bool companyWide = false,
+  }) async {
+    String iso(DateTime d) =>
+        '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    asked.add((iso(from), iso(to), companyWide));
+    return [
+      _teamDay(
+        'd1',
+        '2026-10-26',
+        const HrRef(id: 'e2', code: 'EMP-021', name: 'كريم عادل'),
+        const [
+          HrTimesheetLine(
+            id: 'ot1',
+            lineType: 'OVERTIME',
+            status: 'DRAFT',
+            minutes: 90,
+            version: 3,
+          ),
+        ],
+      ),
+      _teamDay(
+        'd2',
+        '2026-10-25',
+        const HrRef(id: 'e3', code: 'EMP-033', name: 'محمود سعيد'),
+        const [
+          HrTimesheetLine(
+            id: 'ot2',
+            lineType: 'OVERTIME',
+            status: 'DRAFT',
+            minutes: 45,
+          ),
+          HrTimesheetLine(
+            id: 'late1',
+            lineType: 'LATE',
+            status: 'DRAFT',
+            minutes: 20,
+            occurrence: 1,
+            version: 1,
+          ),
+        ],
+      ),
+      _teamDay(
+        'd3',
+        '2026-10-01',
+        const HrRef(id: 'e4', code: 'EMP-044', name: 'سامح فؤاد'),
+        const [
+          HrTimesheetLine(
+            id: 'ot3',
+            lineType: 'OVERTIME',
+            status: 'DRAFT',
+            minutes: 60,
+          ),
+        ],
+        locked: true,
+      ),
+    ];
+  }
+
+  @override
+  Future<HrTimesheetDay> decideTimesheetLine(
+    HrTimesheetLine line, {
+    required bool approve,
+  }) async {
+    decided.add((line.id, approve, line.version));
+    return (await teamTimesheet(
+      from: DateTime(2026, 10, 1),
+      to: DateTime(2026, 10, 28),
+    )).first;
+  }
 }
 
 Widget _app(Widget screen) => MaterialApp(
@@ -804,6 +1089,14 @@ class _FakeHrRepository extends HrRepository {
     askedFrom = installationId;
     return _today;
   }
+
+  /// No team lines wait unless a test says so.
+  @override
+  Future<List<HrTimesheetDay>> teamTimesheet({
+    required DateTime from,
+    required DateTime to,
+    bool companyWide = false,
+  }) async => const [];
 
   HrToday get _today => HrToday(
     employee: const HrRef(id: 'e1', code: 'EMP-014', name: 'أحمد محمد علي'),
@@ -1088,11 +1381,36 @@ class _FakeHrRepository extends HrRepository {
   );
 }
 
-/// Presses the fingerprint until it fills and punches.
-Future<void> _holdToPunch(WidgetTester tester, Finder target) async {
+/// Presses the fingerprint until it fills and punches. Without [settle] it
+/// stops while a toast is still on screen, to read it.
+Future<void> _holdToPunch(
+  WidgetTester tester,
+  Finder target, {
+  bool settle = true,
+}) async {
   final gesture = await tester.startGesture(tester.getCenter(target));
   await tester.pump(const Duration(milliseconds: 200));
   await tester.pump(const Duration(milliseconds: 900));
   await gesture.up();
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+}
+
+/// Opens the request form's type select and picks another type.
+Future<void> _chooseType(
+  WidgetTester tester, {
+  required String from,
+  required String to,
+}) async {
+  await tester.tap(
+    find.descendant(of: find.byType(BottomSheet), matching: find.text(from)),
+  );
+  await tester.pumpAndSettle();
+  // The open list floats over the sheet, after everything else.
+  await tester.tap(find.text(to).last);
   await tester.pumpAndSettle();
 }
