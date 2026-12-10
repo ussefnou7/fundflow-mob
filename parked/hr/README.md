@@ -52,6 +52,22 @@ Code kept here:
 The native side runs with the app closed and reports with the watch's own
 token (`X-Site-Watch-Token`), since the app's session lives only in memory.
 
+Location sets: the server's watch carries `sites` (the punch site first, then
+every other open site of the employee's location set, each with its id,
+lat/lng and watched radius; `HrSiteWatch.sites`). The Dart side hands them to
+the native side in `start` as `sites: [{id, name, lat, lng, radiusM}]`. The
+phone registers a circle per site (geofence id = location id on Android, up
+to 100; region `site:<id>` on iOS, up to 20, the punch site always first),
+measures its distance from every site, and is inside while inside any of
+them (`SiteWatchRules` in `SiteWatchSites.kt`, `decisive` in
+`SiteWatch.swift`: a reading blurred beyond the widest circle decides
+nothing, as on the server). Heartbeats and events send the nearest distance
+as `distanceM` plus `sites: [{locationId, distanceM}]` (nearest 50); an exit
+from one circle while still inside another is not sent. Radii, the minimum
+radius and the grace stay the server's. With no `sites` (an older server, or
+a watch saved before) the single circle is watched as before and reports
+carry `distanceM` alone. Server side: FundFlow `hr/complete` 5f9a254.
+
 ### Bringing the site watch back (after HR itself, above)
 
 1. Dart: pass the coordinator to «سجل الحضور» where the shell builds it; it

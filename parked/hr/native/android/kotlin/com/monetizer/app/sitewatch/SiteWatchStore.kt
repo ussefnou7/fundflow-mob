@@ -20,6 +20,8 @@ class SiteWatchStore(context: Context) {
         val radiusM: Int,
         val heartbeatMin: Int,
         val locationName: String,
+        /** Every circle to watch, the punch site first; never empty. */
+        val sites: List<WatchSite>,
     )
 
     fun save(config: Config) {
@@ -32,6 +34,7 @@ class SiteWatchStore(context: Context) {
             .putInt("radiusM", config.radiusM)
             .putInt("heartbeatMin", config.heartbeatMin)
             .putString("locationName", config.locationName)
+            .putString("sites", sitesJson(config.sites))
             .remove("lastInside")
             .remove("lastLocationOn")
             .putString("queue", "[]")
@@ -40,21 +43,55 @@ class SiteWatchStore(context: Context) {
 
     fun config(): Config? {
         val id = prefs.getString("watchId", null) ?: return null
+        val lat = prefs.getString("lat", null)?.toDoubleOrNull() ?: return null
+        val lng = prefs.getString("lng", null)?.toDoubleOrNull() ?: return null
+        val radiusM = prefs.getInt("radiusM", 150)
         return Config(
             baseUrl = prefs.getString("baseUrl", null) ?: return null,
             watchId = id,
             token = prefs.getString("token", null) ?: return null,
-            lat = prefs.getString("lat", null)?.toDoubleOrNull() ?: return null,
-            lng = prefs.getString("lng", null)?.toDoubleOrNull() ?: return null,
-            radiusM = prefs.getInt("radiusM", 150),
+            lat = lat,
+            lng = lng,
+            radiusM = radiusM,
             heartbeatMin = prefs.getInt("heartbeatMin", 10).coerceAtLeast(5),
             locationName = prefs.getString("locationName", "") ?: "",
+            // A watch saved before location sets, or sent by an older server: its single circle.
+            sites = sites(prefs.getString("sites", null)).ifEmpty { listOf(WatchSite(null, lat, lng, radiusM)) },
         )
+    }
+
+    private fun sitesJson(sites: List<WatchSite>): String {
+        val all = JSONArray()
+        for (site in sites) {
+            if (site.id == null) continue
+            all.put(
+                JSONObject()
+                    .put("id", site.id)
+                    .put("lat", site.lat)
+                    .put("lng", site.lng)
+                    .put("radiusM", site.radiusM),
+            )
+        }
+        return all.toString()
+    }
+
+    private fun sites(json: String?): List<WatchSite> {
+        if (json == null) return emptyList()
+        val all = runCatching { JSONArray(json) }.getOrNull() ?: return emptyList()
+        return (0 until all.length()).mapNotNull { i ->
+            val site = all.optJSONObject(i) ?: return@mapNotNull null
+            WatchSite(
+                id = site.optString("id").ifEmpty { return@mapNotNull null },
+                lat = site.optDouble("lat").takeUnless { it.isNaN() } ?: return@mapNotNull null,
+                lng = site.optDouble("lng").takeUnless { it.isNaN() } ?: return@mapNotNull null,
+                radiusM = site.optInt("radiusM").takeIf { it > 0 } ?: return@mapNotNull null,
+            )
+        }
     }
 
     fun clear() = prefs.edit().clear().apply()
 
-    /** The last decisive reading: inside the circle or not; null before the first. */
+    /** The last decisive reading: inside any circle or not; null before the first. */
     var lastInside: Boolean?
         get() = if (prefs.contains("lastInside")) prefs.getBoolean("lastInside", true) else null
         set(value) {

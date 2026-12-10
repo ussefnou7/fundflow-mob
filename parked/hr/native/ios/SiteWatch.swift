@@ -2,11 +2,12 @@ import CoreLocation
 import Flutter
 import UIKit
 
-/// The site watch from punch-in to punch-out. iOS watches the circle itself (region monitoring)
+/// The site watch from punch-in to punch-out. iOS watches the circles itself (region monitoring)
 /// and relaunches the app for a crossing even after it was closed. While the watch runs, a coarse
 /// location request (about 3 km, cell towers only) keeps the app alive in the background, so
-/// every few minutes it can take one fine reading and report the distance from the site.
-/// Reports carry the watch's own token, never the user's session.
+/// every few minutes it can take one fine reading and report the distance from each site.
+/// The phone is inside while inside any of the watch's sites (an employee on a location set may
+/// move between them). Reports carry the watch's own token, never the user's session.
 final class SiteWatch: NSObject, CLLocationManagerDelegate {
   static let shared = SiteWatch()
 
@@ -17,7 +18,21 @@ final class SiteWatch: NSObject, CLLocationManagerDelegate {
   /// A fine reading was asked for; the next good fix is the heartbeat's.
   private var wantFix = false
   private var fixDeadline: DispatchWorkItem?
+  /// The region of an old single-circle watch; each site's own is `site:<location id>`.
   private let regionId = "site"
+  /// iOS monitors at most 20 regions per app; the punch site comes first, so it is always one.
+  private let maxRegions = 20
+  /// The most distances one report carries; the server takes no more.
+  private let maxReported = 50
+
+  /// One circle of the watch at the radius it is watched at. `id` is nil only for a watch from a
+  /// server older than location sets, whose single circle is the whole watch.
+  struct Site: Codable {
+    let id: String?
+    let lat: Double
+    let lng: Double
+    let radiusM: Int
+  }
 
   struct Config: Codable {
     let baseUrl: String
@@ -28,6 +43,21 @@ final class SiteWatch: NSObject, CLLocationManagerDelegate {
     let radiusM: Int
     let heartbeatMin: Int
     let locationName: String
+    /// Every open site of the employee's location set, the punch site first; nil or empty from an
+    /// older server (or a watch saved before location sets).
+    let sites: [Site]?
+
+    /// The circles to watch; never empty.
+    var circles: [Site] {
+      if let sites, !sites.isEmpty { return sites }
+      return [Site(id: nil, lat: lat, lng: lng, radiusM: radiusM)]
+    }
+  }
+
+  /// The phone's distance from one circle's centre.
+  struct SiteDistance {
+    let site: Site
+    let distanceM: Int
   }
 
   private override init() {
@@ -74,7 +104,8 @@ final class SiteWatch: NSObject, CLLocationManagerDelegate {
       let config = Config(
         baseUrl: baseUrl.hasSuffix("/") ? String(baseUrl.dropLast()) : baseUrl,
         watchId: watchId, token: token, lat: lat, lng: lng, radiusM: radiusM,
-        heartbeatMin: max(heartbeatMin, 5), locationName: args["locationName"] as? String ?? "")
+        heartbeatMin: max(heartbeatMin, 5), locationName: args["locationName"] as? String ?? "",
+        sites: sites(args["sites"]))
       save(config)
       start(config)
       result(nil)
@@ -145,7 +176,7 @@ final class SiteWatch: NSObject, CLLocationManagerDelegate {
     }
     // Taken away, or location turned off, while the watch runs: say so at once.
     if let config = config(), permission() != "always" {
-      enqueue(event("LOCATION_OFF", distance: nil, accuracy: nil, mock: false))
+      enqueue(event("LOCATION_OFF", distances: [], accuracy: nil, mock: false))
       defaults.set(false, forKey: "siteWatch.lastLocationOn")
       flush(config)
     }
@@ -154,13 +185,21 @@ final class SiteWatch: NSObject, CLLocationManagerDelegate {
   // MARK: - Running
 
   private func start(_ config: Config) {
-    let region = CLCircularRegion(
-      center: CLLocationCoordinate2D(latitude: config.lat, longitude: config.lng),
-      radius: min(CLLocationDistance(config.radiusM), manager.maximumRegionMonitoringDistance),
-      identifier: regionId)
-    region.notifyOnExit = true
-    region.notifyOnEntry = true
-    manager.startMonitoring(for: region)
+    let circles = Array(config.circles.prefix(maxRegions))
+    let wanted = Set(circles.map(identifier))
+    // A region left from an earlier watch whose site is not in this one.
+    for region in manager.monitoredRegions where isOurs(region) && !wanted.contains(region.identifier) {
+      manager.stopMonitoring(for: region)
+    }
+    for site in circles {
+      let region = CLCircularRegion(
+        center: CLLocationCoordinate2D(latitude: site.lat, longitude: site.lng),
+        radius: min(CLLocationDistance(site.radiusM), manager.maximumRegionMonitoringDistance),
+        identifier: identifier(site))
+      region.notifyOnExit = true
+      region.notifyOnEntry = true
+      manager.startMonitoring(for: region)
+    }
     manager.allowsBackgroundLocationUpdates = true
     manager.desiredAccuracy = kCLLocationAccuracyThreeKilometers
     manager.startUpdatingLocation()
@@ -170,7 +209,7 @@ final class SiteWatch: NSObject, CLLocationManagerDelegate {
   private func stop() {
     timer?.cancel()
     timer = nil
-    for region in manager.monitoredRegions where region.identifier == regionId {
+    for region in manager.monitoredRegions where isOurs(region) {
       manager.stopMonitoring(for: region)
     }
     manager.stopUpdatingLocation()
@@ -229,34 +268,43 @@ final class SiteWatch: NSObject, CLLocationManagerDelegate {
   }
 
   private func crossed(_ region: CLRegion, type: String, inside: Bool) {
-    guard region.identifier == regionId, let config = config() else { return }
+    guard isOurs(region), let config = config() else { return }
     let fix = manager.location
+    let found = fix.map { distances(config, $0) } ?? []
+    let accuracy = fix.map { Int($0.horizontalAccuracy) }
+    let mock = fix.map(isMock) ?? false
+    // Out of one site but still inside another of the set: no exit.
+    if !inside, decisive(found, accuracy, mock) == true {
+      defaults.set(true, forKey: "siteWatch.lastInside")
+      return
+    }
     defaults.set(inside, forKey: "siteWatch.lastInside")
-    enqueue(event(type, distance: fix.map { distance(config, $0) }, accuracy: fix.map { Int($0.horizontalAccuracy) },
-                  mock: fix.map(isMock) ?? false))
+    enqueue(event(type, distances: found, accuracy: accuracy, mock: mock))
     flush(config)
   }
 
   // MARK: - Reports
 
   private func heartbeat(_ config: Config, location: CLLocation?, locationOn: Bool) {
-    let distanceM = location.map { distance(config, $0) }
+    let found = location.map { distances(config, $0) } ?? []
+    let distanceM = nearest(found)
     let accuracyM = location.map { Int($0.horizontalAccuracy) }
     let mock = location.map(isMock) ?? false
-    let body: [String: Any] = [
+    var body: [String: Any] = [
       "deviceTime": now(), "locationOn": locationOn,
       "distanceM": distanceM as Any? ?? NSNull(), "accuracyM": accuracyM as Any? ?? NSNull(),
       "mockLocation": mock,
     ]
-    let inside = decisive(config, distanceM, accuracyM, mock)
+    if let sites = reported(found) { body["sites"] = sites }
+    let inside = decisive(found, accuracyM, mock)
     let lastOn = defaults.object(forKey: "siteWatch.lastLocationOn") as? Bool ?? true
     let lastInside = defaults.object(forKey: "siteWatch.lastInside") as? Bool
     post(config, "heartbeat", body) { [weak self] outcome in
       guard let self else { return }
       if case .offline = outcome {
-        if !locationOn && lastOn { self.enqueue(self.event("LOCATION_OFF", distance: nil, accuracy: nil, mock: false)) }
+        if !locationOn && lastOn { self.enqueue(self.event("LOCATION_OFF", distances: [], accuracy: nil, mock: false)) }
         if let inside, inside != lastInside {
-          self.enqueue(self.event(inside ? "ENTER" : "EXIT", distance: distanceM, accuracy: accuracyM, mock: mock))
+          self.enqueue(self.event(inside ? "ENTER" : "EXIT", distances: found, accuracy: accuracyM, mock: mock))
         }
       }
       self.defaults.set(locationOn, forKey: "siteWatch.lastLocationOn")
@@ -330,15 +378,53 @@ final class SiteWatch: NSObject, CLLocationManagerDelegate {
   // MARK: - Helpers
 
   /// Kept in UserDefaults, which takes no null: a missing reading is left out.
-  private func event(_ type: String, distance: Int?, accuracy: Int?, mock: Bool) -> [String: Any] {
+  private func event(_ type: String, distances: [SiteDistance], accuracy: Int?, mock: Bool) -> [String: Any] {
     var event: [String: Any] = ["eventType": type, "deviceTime": now(), "mockLocation": mock]
-    if let distance { event["distanceM"] = distance }
+    if let distance = nearest(distances) { event["distanceM"] = distance }
     if let accuracy { event["accuracyM"] = accuracy }
+    if let sites = reported(distances) { event["sites"] = sites }
     return event
   }
 
-  private func distance(_ config: Config, _ fix: CLLocation) -> Int {
-    Int(fix.distance(from: CLLocation(latitude: config.lat, longitude: config.lng)))
+  /// The fix's distance from each of the watch's circles.
+  private func distances(_ config: Config, _ fix: CLLocation) -> [SiteDistance] {
+    config.circles.map { site in
+      SiteDistance(
+        site: site, distanceM: Int(fix.distance(from: CLLocation(latitude: site.lat, longitude: site.lng))))
+    }
+  }
+
+  /// The nearest circle's distance: the single distance every report still carries.
+  private func nearest(_ distances: [SiteDistance]) -> Int? {
+    distances.map(\.distanceM).min()
+  }
+
+  /// `[{locationId, distanceM}]`, nearest first; nil for an old single-circle watch.
+  private func reported(_ distances: [SiteDistance]) -> [[String: Any]]? {
+    let sites = distances.filter { $0.site.id != nil }.sorted { $0.distanceM < $1.distanceM }.prefix(maxReported)
+    guard !sites.isEmpty else { return nil }
+    return sites.map { ["locationId": $0.site.id!, "distanceM": $0.distanceM] as [String: Any] }
+  }
+
+  /// The circles the Dart side sent: `[{id, lat, lng, radiusM}]`; empty from an older server.
+  private func sites(_ raw: Any?) -> [Site] {
+    (raw as? [Any] ?? []).compactMap { item in
+      guard let site = item as? [String: Any],
+        let id = site["id"] as? String, !id.isEmpty,
+        let lat = (site["lat"] as? NSNumber)?.doubleValue,
+        let lng = (site["lng"] as? NSNumber)?.doubleValue,
+        let radiusM = (site["radiusM"] as? NSNumber)?.intValue, radiusM > 0
+      else { return nil }
+      return Site(id: id, lat: lat, lng: lng, radiusM: radiusM)
+    }
+  }
+
+  private func identifier(_ site: Site) -> String {
+    site.id.map { "\(regionId):\($0)" } ?? regionId
+  }
+
+  private func isOurs(_ region: CLRegion) -> Bool {
+    region.identifier == regionId || region.identifier.hasPrefix("\(regionId):")
   }
 
   private func isMock(_ fix: CLLocation) -> Bool {
@@ -346,11 +432,12 @@ final class SiteWatch: NSObject, CLLocationManagerDelegate {
     return false
   }
 
-  /// Inside or outside when the reading can say; the server applies the same rule.
-  private func decisive(_ config: Config, _ distanceM: Int?, _ accuracyM: Int?, _ mock: Bool) -> Bool? {
-    guard !mock, let distanceM else { return nil }
-    if let accuracyM, accuracyM > config.radiusM { return nil }
-    return distanceM <= config.radiusM
+  /// Inside or outside when the reading can say; the server applies the same rule: inside while
+  /// inside any circle, and no answer from a reading too blurred for the widest one.
+  private func decisive(_ distances: [SiteDistance], _ accuracyM: Int?, _ mock: Bool) -> Bool? {
+    guard !mock, let widest = distances.map(\.site.radiusM).max() else { return nil }
+    if let accuracyM, accuracyM > widest { return nil }
+    return distances.contains { $0.distanceM <= $0.site.radiusM }
   }
 
   private func now() -> String {

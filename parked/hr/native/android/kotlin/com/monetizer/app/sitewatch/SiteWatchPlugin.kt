@@ -43,16 +43,21 @@ class SiteWatchPlugin(private val activity: Activity, messenger: BinaryMessenger
             }
             "runningWatchId" -> result.success(SiteWatchStore(activity).config()?.watchId)
             "start" -> {
+                val lat = call.argument<Double>("lat")!!
+                val lng = call.argument<Double>("lng")!!
+                val radiusM = call.argument<Int>("radiusM")!!
                 SiteWatchStore(activity).save(
                     SiteWatchStore.Config(
                         baseUrl = call.argument<String>("baseUrl")!!.trimEnd('/'),
                         watchId = call.argument<String>("watchId")!!,
                         token = call.argument<String>("token")!!,
-                        lat = call.argument<Double>("lat")!!,
-                        lng = call.argument<Double>("lng")!!,
-                        radiusM = call.argument<Int>("radiusM")!!,
+                        lat = lat,
+                        lng = lng,
+                        radiusM = radiusM,
                         heartbeatMin = call.argument<Int>("heartbeatMin")!!,
                         locationName = call.argument<String>("locationName") ?: "",
+                        sites = sites(call.argument<List<Any?>>("sites"))
+                            .ifEmpty { listOf(WatchSite(null, lat, lng, radiusM)) },
                     ),
                 )
                 SiteWatchService.start(activity)
@@ -131,6 +136,17 @@ class SiteWatchPlugin(private val activity: Activity, messenger: BinaryMessenger
 
     companion object {
         const val REQUEST_CODE = 4107
+
+        /** The circles the Dart side sent: `[{id, lat, lng, radiusM}]`; empty from an older server. */
+        fun sites(raw: List<Any?>?): List<WatchSite> = raw.orEmpty().mapNotNull { item ->
+            val site = item as? Map<*, *> ?: return@mapNotNull null
+            WatchSite(
+                id = (site["id"] as? String)?.ifEmpty { null } ?: return@mapNotNull null,
+                lat = (site["lat"] as? Number)?.toDouble() ?: return@mapNotNull null,
+                lng = (site["lng"] as? Number)?.toDouble() ?: return@mapNotNull null,
+                radiusM = (site["radiusM"] as? Number)?.toInt()?.takeIf { it > 0 } ?: return@mapNotNull null,
+            )
+        }
 
         fun permission(context: Context): String {
             val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager

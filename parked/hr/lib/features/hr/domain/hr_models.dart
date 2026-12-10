@@ -57,7 +57,7 @@ class HrPlace {
 }
 
 /// The site watch the phone should run from the punch-in to the punch-out:
-/// the circle to register and how often to report. Never where the phone is.
+/// the circles to register and how often to report. Never where the phone is.
 class HrSiteWatch {
   const HrSiteWatch({
     required this.id,
@@ -68,6 +68,7 @@ class HrSiteWatch {
     required this.radiusM,
     required this.heartbeatMin,
     required this.stateType,
+    this.sites = const [],
   });
 
   factory HrSiteWatch.fromJson(Map<String, dynamic> json) => HrSiteWatch(
@@ -79,6 +80,7 @@ class HrSiteWatch {
     radiusM: _int(json['radiusM']),
     heartbeatMin: _int(json['heartbeatMin']),
     stateType: json['stateType']?.toString() ?? 'INSIDE',
+    sites: _maps(json['sites']).map(HrPlace.fromJson).toList(growable: false),
   );
 
   final String id;
@@ -91,6 +93,13 @@ class HrSiteWatch {
 
   /// INSIDE, OUTSIDE, LOCATION_OFF, NO_CONTACT or CLOSED, as the server last knew.
   final String stateType;
+
+  /// Every circle the employee may be in, each at the radius it is watched
+  /// at: the punch site first, then the other open sites of their location
+  /// set. The phone is inside while inside any of them and reports its
+  /// distance from each. Empty from a server older than location sets: the
+  /// single circle above is the whole watch then.
+  final List<HrPlace> sites;
 }
 
 class HrPunch {

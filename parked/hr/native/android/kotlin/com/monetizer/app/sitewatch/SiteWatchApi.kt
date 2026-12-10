@@ -31,32 +31,51 @@ object SiteWatchApi {
         .apply { timeZone = TimeZone.getTimeZone("UTC") }
         .format(Date())
 
+    /**
+     * [distances] are from each of the watch's circles, empty without a reading. The report keeps
+     * the nearest as its single distance, which older servers read, and adds each site's.
+     */
     fun heartbeat(
         config: SiteWatchStore.Config,
         locationOn: Boolean,
-        distanceM: Int?,
+        distances: List<SiteDistance>,
         accuracyM: Int?,
         mock: Boolean,
     ): Result = post(
         config,
         "heartbeat",
-        JSONObject()
-            .put("deviceTime", now())
-            .put("locationOn", locationOn)
-            .put("distanceM", distanceM ?: JSONObject.NULL)
-            .put("accuracyM", accuracyM ?: JSONObject.NULL)
-            .put("mockLocation", mock),
+        withSites(
+            JSONObject()
+                .put("deviceTime", now())
+                .put("locationOn", locationOn)
+                .put("distanceM", SiteWatchRules.nearest(distances) ?: JSONObject.NULL)
+                .put("accuracyM", accuracyM ?: JSONObject.NULL)
+                .put("mockLocation", mock),
+            distances,
+        ),
     )
 
     fun events(config: SiteWatchStore.Config, events: JSONArray): Result =
         post(config, "events", JSONObject().put("events", events))
 
-    fun event(type: String, distanceM: Int?, accuracyM: Int?, mock: Boolean): JSONObject = JSONObject()
-        .put("eventType", type)
-        .put("deviceTime", now())
-        .put("distanceM", distanceM ?: JSONObject.NULL)
-        .put("accuracyM", accuracyM ?: JSONObject.NULL)
-        .put("mockLocation", mock)
+    fun event(type: String, distances: List<SiteDistance>, accuracyM: Int?, mock: Boolean): JSONObject = withSites(
+        JSONObject()
+            .put("eventType", type)
+            .put("deviceTime", now())
+            .put("distanceM", SiteWatchRules.nearest(distances) ?: JSONObject.NULL)
+            .put("accuracyM", accuracyM ?: JSONObject.NULL)
+            .put("mockLocation", mock),
+        distances,
+    )
+
+    /** Adds `sites: [{locationId, distanceM}]` when the watch has site ids; left out otherwise. */
+    private fun withSites(body: JSONObject, distances: List<SiteDistance>): JSONObject {
+        val reported = SiteWatchRules.reported(distances)
+        if (reported.isEmpty()) return body
+        val sites = JSONArray()
+        for (d in reported) sites.put(JSONObject().put("locationId", d.site.id).put("distanceM", d.distanceM))
+        return body.put("sites", sites)
+    }
 
     private fun post(config: SiteWatchStore.Config, what: String, body: JSONObject): Result {
         val url = URL("${config.baseUrl}/api/hr/site-watch/device/${config.watchId}/$what")

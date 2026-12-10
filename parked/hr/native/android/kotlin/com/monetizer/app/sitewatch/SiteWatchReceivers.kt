@@ -11,8 +11,9 @@ import com.google.android.gms.location.GeofencingEvent
 import kotlin.concurrent.thread
 
 /**
- * The system says the phone crossed the circle, or that it cannot watch it any more because
- * location was turned off. The change is sent at once, or queued for the next report.
+ * The system says the phone crossed one of the watch's circles, or that it cannot watch them any
+ * more because location was turned off. The change is sent at once, or queued for the next report.
+ * Leaving one circle while still inside another is no exit, so nothing is sent for it.
  */
 class SiteWatchGeofenceReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -22,20 +23,25 @@ class SiteWatchGeofenceReceiver : BroadcastReceiver() {
         val event = if (geofence.hasError()) {
             if (geofence.errorCode != GeofenceStatusCodes.GEOFENCE_NOT_AVAILABLE) return
             store.lastLocationOn = false
-            SiteWatchApi.event("LOCATION_OFF", null, null, false)
+            SiteWatchApi.event("LOCATION_OFF", emptyList(), null, false)
         } else {
             val fix = geofence.triggeringLocation
-            val distance = fix?.let { SiteWatchService.distanceTo(config, it) }
+            val distances = fix?.let { SiteWatchService.distances(config, it) } ?: emptyList()
             val accuracy = fix?.accuracy?.toInt()
             val mock = fix?.let { SiteWatchService.isMock(it) } ?: false
             when (geofence.geofenceTransition) {
                 Geofence.GEOFENCE_TRANSITION_EXIT -> {
+                    // Out of one site but still inside another of the set.
+                    if (SiteWatchRules.decisive(distances, accuracy, mock) == true) {
+                        store.lastInside = true
+                        return
+                    }
                     store.lastInside = false
-                    SiteWatchApi.event("EXIT", distance, accuracy, mock)
+                    SiteWatchApi.event("EXIT", distances, accuracy, mock)
                 }
                 Geofence.GEOFENCE_TRANSITION_ENTER -> {
                     store.lastInside = true
-                    SiteWatchApi.event("ENTER", distance, accuracy, mock)
+                    SiteWatchApi.event("ENTER", distances, accuracy, mock)
                 }
                 else -> return
             }

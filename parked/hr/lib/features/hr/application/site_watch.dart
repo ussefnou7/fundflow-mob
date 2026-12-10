@@ -88,7 +88,23 @@ class MethodChannelSiteWatch implements SiteWatchNative {
     'radiusM': watch.radiusM,
     'heartbeatMin': watch.heartbeatMin,
     'locationName': watch.locationName,
+    'sites': siteArguments(watch),
   });
+
+  /// The circles handed to the native side: each with its id, so the phone
+  /// can report its distance from it. Empty when the server sent none; the
+  /// native side then watches the single circle (`lat`, `lng`, `radiusM`).
+  static List<Map<String, Object>> siteArguments(HrSiteWatch watch) => [
+    for (final site in watch.sites)
+      if (site.id.isNotEmpty && site.radiusM > 0)
+        {
+          'id': site.id,
+          'name': site.name,
+          'lat': site.lat,
+          'lng': site.lng,
+          'radiusM': site.radiusM,
+        },
+  ];
 
   @override
   Future<void> stop() => _channel.invokeMethod<void>('stop');

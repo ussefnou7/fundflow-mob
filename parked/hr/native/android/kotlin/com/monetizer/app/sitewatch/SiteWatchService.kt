@@ -37,8 +37,9 @@ import java.util.concurrent.TimeUnit
 /**
  * The site watch from punch-in to punch-out. A foreground service, so Android keeps it alive with
  * its fixed notification; it holds a cheap, coarse location request only to stay alive, and every
- * few minutes takes one fine reading, works out the distance from the site and reports it. The
- * circle itself is a geofence the system watches ([SiteWatchGeofenceReceiver]).
+ * few minutes takes one fine reading, works out the distance from each of the watch's sites and
+ * reports them. Each circle is a geofence the system watches ([SiteWatchGeofenceReceiver]); the
+ * phone is inside while inside any of them.
  */
 class SiteWatchService : Service() {
     private lateinit var store: SiteWatchStore
@@ -121,7 +122,7 @@ class SiteWatchService : Service() {
         }
         val manager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
         val locationOn = LocationManagerCompat.isLocationEnabled(manager) && hasLocation(this)
-        var distance: Int? = null
+        var distances = emptyList<SiteDistance>()
         var accuracy: Int? = null
         var mock = false
         if (locationOn) {
@@ -134,22 +135,22 @@ class SiteWatchService : Service() {
                 )
             }.getOrNull()
             if (fix != null) {
-                distance = distanceTo(config, fix)
+                distances = distances(config, fix)
                 accuracy = fix.accuracy.toInt()
                 mock = isMock(fix)
             }
         }
-        val result = SiteWatchApi.heartbeat(config, locationOn, distance, accuracy, mock)
+        val result = SiteWatchApi.heartbeat(config, locationOn, distances, accuracy, mock)
+        val inside = SiteWatchRules.decisive(distances, accuracy, mock)
         if (result is SiteWatchApi.Result.Offline) {
             // What the server would have learned from this reading waits as an event.
             if (!locationOn && store.lastLocationOn)
-                store.enqueue(SiteWatchApi.event("LOCATION_OFF", null, null, false))
-            val inside = decisive(config, distance, accuracy, mock)
+                store.enqueue(SiteWatchApi.event("LOCATION_OFF", emptyList(), null, false))
             if (inside != null && inside != store.lastInside)
-                store.enqueue(SiteWatchApi.event(if (inside) "ENTER" else "EXIT", distance, accuracy, mock))
+                store.enqueue(SiteWatchApi.event(if (inside) "ENTER" else "EXIT", distances, accuracy, mock))
         }
         store.lastLocationOn = locationOn
-        decisive(config, distance, accuracy, mock)?.let { store.lastInside = it }
+        inside?.let { store.lastInside = it }
         settle(this, config, result)
     }
 
@@ -176,6 +177,8 @@ class SiteWatchService : Service() {
         const val ACTION_START = "com.monetizer.app.sitewatch.START"
         private const val CHANNEL_ID = "site_watch"
         private const val NOTIFICATION_ID = 4107
+
+        /** The geofence of an old single-circle watch; each site's own is its location id. */
         private const val GEOFENCE_ID = "site"
 
         fun start(context: Context) {
@@ -186,7 +189,9 @@ class SiteWatchService : Service() {
         }
 
         fun stopWatch(context: Context) {
-            LocationServices.getGeofencingClient(context).removeGeofences(listOf(GEOFENCE_ID))
+            // Every circle this app registered, whatever its id.
+            LocationServices.getGeofencingClient(context)
+                .removeGeofences(SiteWatchGeofenceReceiver.pendingIntent(context))
             SiteWatchStore(context).clear()
             context.stopService(Intent(context, SiteWatchService::class.java))
         }
@@ -197,37 +202,35 @@ class SiteWatchService : Service() {
 
         @SuppressLint("MissingPermission")
         fun registerGeofence(context: Context, config: SiteWatchStore.Config) {
-            val fence = Geofence.Builder()
-                .setRequestId(GEOFENCE_ID)
-                .setCircularRegion(config.lat, config.lng, config.radiusM.toFloat())
-                .setExpirationDuration(Geofence.NEVER_EXPIRE)
-                .setTransitionTypes(Geofence.GEOFENCE_TRANSITION_ENTER or Geofence.GEOFENCE_TRANSITION_EXIT)
-                .build()
+            // The punch site comes first, so it is always among them.
+            val fences = config.sites.take(SiteWatchRules.MAX_GEOFENCES).map { site ->
+                Geofence.Builder()
+                    .setRequestId(site.id ?: GEOFENCE_ID)
+                    .setCircularRegion(site.lat, site.lng, site.radiusM.toFloat())
+                    .setExpirationDuration(Geofence.NEVER_EXPIRE)
+                    .setTransitionTypes(Geofence.GEOFENCE_TRANSITION_ENTER or Geofence.GEOFENCE_TRANSITION_EXIT)
+                    .build()
+            }
             val request = GeofencingRequest.Builder()
                 // Already inside at the punch: no ENTER for it.
                 .setInitialTrigger(0)
-                .addGeofence(fence)
+                .addGeofences(fences)
                 .build()
             LocationServices.getGeofencingClient(context)
                 .addGeofences(request, SiteWatchGeofenceReceiver.pendingIntent(context))
         }
 
-        fun distanceTo(config: SiteWatchStore.Config, fix: Location): Int {
-            val out = FloatArray(1)
-            Location.distanceBetween(config.lat, config.lng, fix.latitude, fix.longitude, out)
-            return out[0].toInt()
-        }
+        /** The fix's distance from each of the watch's circles. */
+        fun distances(config: SiteWatchStore.Config, fix: Location): List<SiteDistance> =
+            config.sites.map { site ->
+                val out = FloatArray(1)
+                Location.distanceBetween(site.lat, site.lng, fix.latitude, fix.longitude, out)
+                SiteDistance(site, out[0].toInt())
+            }
 
         fun isMock(fix: Location): Boolean =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) fix.isMock
             else @Suppress("DEPRECATION") fix.isFromMockProvider
-
-        /** Inside or outside when the reading can say; the server applies the same rule. */
-        fun decisive(config: SiteWatchStore.Config, distanceM: Int?, accuracyM: Int?, mock: Boolean): Boolean? {
-            if (mock || distanceM == null) return null
-            if (accuracyM != null && accuracyM > config.radiusM) return null
-            return distanceM <= config.radiusM
-        }
 
         /** After a report: send what waited, or stop when the server ended the watch. */
         fun settle(context: Context, config: SiteWatchStore.Config, result: SiteWatchApi.Result) {
