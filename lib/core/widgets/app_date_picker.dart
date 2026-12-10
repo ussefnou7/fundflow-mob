@@ -216,6 +216,8 @@ class AppTimeField extends StatelessWidget {
     required this.onChanged,
     this.enabled = true,
     this.required = false,
+    this.errorText,
+    this.initialTime,
   });
 
   final String label;
@@ -223,6 +225,11 @@ class AppTimeField extends StatelessWidget {
   final ValueChanged<TimeOfDay> onChanged;
   final bool enabled;
   final bool required;
+  final String? errorText;
+
+  /// Where an empty field's picker opens; the phone's time when null (a
+  /// screen that keeps the server's time passes it here).
+  final TimeOfDay? initialTime;
 
   @override
   Widget build(BuildContext context) {
@@ -235,7 +242,7 @@ class AppTimeField extends StatelessWidget {
           : () async {
               final picked = await showAppTimePicker(
                 context: context,
-                initialTime: time ?? TimeOfDay.now(),
+                initialTime: time ?? initialTime ?? TimeOfDay.now(),
               );
               if (picked != null) onChanged(picked);
             },
@@ -244,6 +251,7 @@ class AppTimeField extends StatelessWidget {
         decoration: InputDecoration(
           labelText: required ? '$label *' : label,
           enabled: enabled,
+          errorText: errorText,
           suffixIcon: const Icon(LucideIcons.clock3, size: 18),
         ),
         child: Text(

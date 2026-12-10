@@ -498,18 +498,25 @@ class AppErrorPanel extends StatelessWidget {
   );
 }
 
-/// A short informational note (not an error) in its tone.
+/// A short informational note (not an error) in its tone, with an optional
+/// bold [title] over the message and one [action] under it.
 class AppNotice extends StatelessWidget {
   const AppNotice({
     super.key,
     required this.message,
     this.icon = LucideIcons.info,
     this.tone = AppTone.info,
+    this.title,
+    this.action,
   });
 
   final String message;
   final IconData icon;
   final AppTone tone;
+  final String? title;
+
+  /// A button for what the note asks, such as «تسجيل» or «فتح الإعدادات».
+  final Widget? action;
 
   @override
   Widget build(BuildContext context) {
@@ -522,17 +529,36 @@ class AppNotice extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadius.lg),
         border: Border.all(color: color.withValues(alpha: .22)),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Icon(icon, size: 17, color: color),
-          const SizedBox(width: AppSpace.xs),
-          Expanded(
-            child: Text(
-              message,
-              style: context.text.caption.copyWith(color: tokens.ink),
-            ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, size: 17, color: color),
+              const SizedBox(width: AppSpace.xs),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (title != null)
+                      Text(
+                        title!,
+                        style: context.text.label.copyWith(color: color),
+                      ),
+                    Text(
+                      message,
+                      style: context.text.caption.copyWith(color: tokens.ink),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
+          if (action != null) ...[
+            const SizedBox(height: AppSpace.xs),
+            action!,
+          ],
         ],
       ),
     );
