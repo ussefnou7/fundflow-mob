@@ -4,6 +4,9 @@ import '../../custody/data/custody_repository.dart';
 import '../../dashboard/data/dashboard_repository.dart';
 import '../../crm/data/crm_repository.dart';
 import '../../extracts/data/extract_repository.dart';
+import '../../hr/application/punch_sensors.dart';
+import '../../hr/data/hr_repository.dart';
+import '../../hr/domain/hr_models.dart';
 import '../../notifications/data/notification_repository.dart';
 import '../../meetings/data/meetings_repository.dart';
 import '../../tasks/data/tasks_repository.dart';
@@ -33,6 +36,8 @@ class WorkspaceController extends ChangeNotifier {
     this.workflow,
     this.users,
     this.dashboard,
+    this.hr,
+    this.punchSensors,
   });
 
   WorkspaceController.seeded({
@@ -50,6 +55,8 @@ class WorkspaceController extends ChangeNotifier {
     this.workflow,
     this.users,
     this.dashboard,
+    this.hr,
+    this.punchSensors,
   }) : repository = null;
 
   final WorkspaceRepository? repository;
@@ -67,7 +74,14 @@ class WorkspaceController extends ChangeNotifier {
   final UsersRepository? users;
   final DashboardRepository? dashboard;
 
+  /// The employee's own HR self-service; null in builds without HR.
+  final HrRepository? hr;
+  final PunchSensors? punchSensors;
+
   WorkflowInboxCount workflowApprovals = const WorkflowInboxCount();
+
+  /// Whether this user decides on phones or punches here, and how many wait.
+  HrApprovalSummary hrApprovals = const HrApprovalSummary();
   WorkspaceContext? context;
   int _generation = 0;
   bool loading = false;
@@ -109,6 +123,7 @@ class WorkspaceController extends ChangeNotifier {
       context = loaded;
       // The previous company's count must not show against the new one.
       workflowApprovals = const WorkflowInboxCount();
+      hrApprovals = const HrApprovalSummary();
       _loadApprovals(generation);
       return true;
     } catch (exception) {
@@ -125,7 +140,12 @@ class WorkspaceController extends ChangeNotifier {
 
   /// After a decision or a notification: the drawer's count follows.
   Future<void> refreshApprovals() async {
-    workflowApprovals = await _workflowApprovals();
+    final counts = await Future.wait<Object>([
+      _workflowApprovals(),
+      _hrApprovals(),
+    ]);
+    workflowApprovals = counts[0] as WorkflowInboxCount;
+    hrApprovals = counts[1] as HrApprovalSummary;
     notifyListeners();
   }
 
@@ -138,12 +158,29 @@ class WorkspaceController extends ChangeNotifier {
   /// shell opens first and the badge fills in when the count arrives, unless
   /// the workspace has moved on (another company, a sign-out) by then.
   void _loadApprovals(int generation) {
-    if (workflow == null) return;
-    _workflowApprovals().then((value) {
-      if (generation != _generation) return;
-      workflowApprovals = value;
-      notifyListeners();
-    });
+    if (workflow != null) {
+      _workflowApprovals().then((value) {
+        if (generation != _generation) return;
+        workflowApprovals = value;
+        notifyListeners();
+      });
+    }
+    if (hr != null) {
+      _hrApprovals().then((value) {
+        if (generation != _generation) return;
+        hrApprovals = value;
+        notifyListeners();
+      });
+    }
+  }
+
+  /// Nothing to approve when it cannot tell: «موافقات الحضور» stays hidden.
+  Future<HrApprovalSummary> _hrApprovals() async {
+    try {
+      return await hr?.approvalSummary() ?? const HrApprovalSummary();
+    } catch (_) {
+      return const HrApprovalSummary();
+    }
   }
 
   Future<WorkflowInboxCount> _workflowApprovals() async {
@@ -157,6 +194,7 @@ class WorkspaceController extends ChangeNotifier {
   void reset() {
     _generation++;
     workflowApprovals = const WorkflowInboxCount();
+    hrApprovals = const HrApprovalSummary();
     loading = false;
     context = null;
     error = null;

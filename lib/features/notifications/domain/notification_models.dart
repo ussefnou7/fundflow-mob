@@ -199,8 +199,6 @@ class NotificationInbox {
               (item) =>
                   AppNotification.fromJson(Map<String, dynamic>.from(item)),
             )
-            // HR is not part of this app: its notifications stay on the web.
-            .where((item) => !item.kind.startsWith('HR_'))
             .toList(growable: false),
         total: (json['total'] as num?)?.toInt() ?? 0,
         unreadCount: (json['unreadCount'] as num?)?.toInt() ?? 0,

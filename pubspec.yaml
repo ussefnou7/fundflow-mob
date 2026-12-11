@@ -30,10 +30,10 @@ dependencies:
   url_launcher: ^6.3.3
   pdf: ^3.12.0
   printing: ^5.14.3
-  # HR (parked/hr) also needs, when it comes back:
-  #   geolocator: ^14.0.2
-  #   camera: ^0.12.0+2
-  #   google_mlkit_face_detection: ^0.14.0
+  # HR: punch location, the face photo and the face check on the phone.
+  geolocator: ^14.0.2
+  camera: ^0.12.0+2
+  google_mlkit_face_detection: ^0.14.0
 
 dev_dependencies:
   flutter_test:

@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/config/app_config.dart';
 import '../../../core/widgets/monetizer_loader.dart';
 import '../../../core/format/arabic_search.dart';
 import '../../../core/theme/app_theme.dart';
@@ -21,6 +22,12 @@ import '../../dashboard/presentation/dashboard_screen.dart';
 import '../../crm/presentation/inspections_screen.dart';
 import '../../crm/presentation/leads_screen.dart';
 import '../../extracts/presentation/contractor_extract_screen.dart';
+import '../../hr/application/site_watch.dart';
+import '../../hr/presentation/attendance_log_screen.dart';
+import '../../hr/presentation/employee_profile_screen.dart';
+import '../../hr/presentation/hr_dashboard_screen.dart';
+import '../../hr/presentation/hr_payslips_screen.dart';
+import '../../hr/presentation/hr_requests_screen.dart';
 import '../../notifications/data/notification_repository.dart';
 import '../../notifications/application/push_notification_service.dart';
 import '../../notifications/domain/notification_models.dart';
@@ -78,6 +85,9 @@ class _WorkspaceShellState extends State<WorkspaceShell>
   PushEvent? _pendingPushEvent;
   OverlayEntry? _foregroundNotification;
   Timer? _foregroundNotificationTimer;
+
+  /// The site watch's native side, made once for the punch screen.
+  SiteWatchCoordinator? _siteWatch;
 
   @override
   void initState() {
@@ -174,6 +184,96 @@ class _WorkspaceShellState extends State<WorkspaceShell>
                 },
               ),
               count: widget.workspace.workflowApprovals.count,
+            ),
+          );
+        }
+        // Employee self-service: each screen acts on the user's own record only.
+        final hr = widget.workspace.hr;
+        final sensors = widget.workspace.punchSensors;
+        final hrApprovals = widget.workspace.hrApprovals;
+        final canPunch = workspace.permissions.contains('HR_ATTENDANCE_PUNCH');
+        final canAsk = workspace.permissions.contains('HR_REQUESTS_CREATE');
+        final canReviewAttendance = workspace.permissions.contains(
+          'HR_ATTENDANCE_REVIEW',
+        );
+        final canReviewRequests = workspace.permissions.contains(
+          'HR_REQUESTS_APPROVE',
+        );
+        final canViewPayroll = workspace.permissions.contains(
+          'HR_PAYROLL_VIEW',
+        );
+        final managesHr =
+            hrApprovals.decides ||
+            canReviewAttendance ||
+            canReviewRequests ||
+            canViewPayroll;
+        if (hr != null && managesHr) {
+          pages.add(
+            _ShellPage(
+              'لوحة الموارد البشرية',
+              LucideIcons.usersRound,
+              () => HrDashboardScreen(
+                repository: hr,
+                companyWideAttendance: canReviewAttendance,
+                companyWideRequests: canReviewRequests,
+                canViewPayroll: canViewPayroll,
+              ),
+            ),
+          );
+        }
+        if (hr != null && sensors != null && canPunch) {
+          final siteWatch = _siteWatch ??= SiteWatchCoordinator(
+            native: const MethodChannelSiteWatch(),
+            issueToken: hr.siteWatchToken,
+            baseUrl: AppConfig.apiBaseUrl.replaceFirst(RegExp(r'/+$'), ''),
+          );
+          pages.add(
+            _ShellPage(
+              'سجل الحضور',
+              LucideIcons.fingerprint,
+              () => AttendanceLogScreen(
+                repository: hr,
+                sensors: sensors,
+                siteWatch: siteWatch,
+                showTeam: managesHr,
+                companyWide: canReviewAttendance,
+                showApprovals: hrApprovals.decides,
+                onApprovalsChanged: widget.workspace.refreshApprovals,
+              ),
+              count: hrApprovals.waiting,
+            ),
+          );
+        }
+        if (hr != null && (canAsk || managesHr)) {
+          pages.add(
+            _ShellPage(
+              'الطلبات',
+              LucideIcons.fileText,
+              () => HrRequestsScreen(
+                repository: hr,
+                canCreate: canAsk,
+                showTeam: managesHr,
+                companyWide: canReviewRequests,
+              ),
+            ),
+          );
+        }
+        if (hr != null && (canPunch || canAsk)) {
+          pages.add(
+            _ShellPage(
+              'قسائم المرتب',
+              LucideIcons.receiptText,
+              () => HrPayslipsScreen(repository: hr),
+            ),
+          );
+          pages.add(
+            _ShellPage(
+              'ملف الموظف',
+              LucideIcons.idCard,
+              () => EmployeeProfileScreen(
+                repository: hr,
+                installationId: sensors?.installationId,
+              ),
             ),
           );
         }
@@ -1214,6 +1314,15 @@ class _WorkspaceShellState extends State<WorkspaceShell>
       _selectPage(pages, 'الخزن');
     } else if (kind.startsWith('CONTRACTOR_EXTRACT_')) {
       _selectPage(pages, 'المستخلصات');
+    } else if (kind.startsWith('HR_REQUEST_')) {
+      _selectPage(pages, 'الطلبات');
+    } else if (kind.startsWith('HR_')) {
+      // Punches, phones, overtime, the face and the site watch: «سجل الحضور»,
+      // whose «موافقات الحضور» tab holds what waits for a decision.
+      if (kind.endsWith('_PENDING')) {
+        unawaited(widget.workspace.refreshApprovals());
+      }
+      _selectPage(pages, 'سجل الحضور');
     } else if (kind.startsWith('TASK_')) {
       _selectPage(pages, 'المهام');
     } else if (kind.startsWith('WORKFLOW_')) {
@@ -1670,6 +1779,13 @@ class _WorkspaceDrawerState extends State<_WorkspaceDrawer> {
   };
   static const _projectLabels = {'مراكز التكلفة', plansLabel};
   static const _custodyLabels = {'العهدة', 'طلبات العهدة', 'مجمع العهد'};
+  static const _hrLabels = {
+    'لوحة الموارد البشرية',
+    'سجل الحضور',
+    'الطلبات',
+    'قسائم المرتب',
+    'ملف الموظف',
+  };
   static const _financeLabels = {'الخزن', 'دفعات المقاولين', 'المستخلصات'};
   static const _scmLabels = {
     'الخامات',
@@ -1692,6 +1808,7 @@ class _WorkspaceDrawerState extends State<_WorkspaceDrawer> {
   String _query = '';
 
   String? _groupFor(String label) {
+    if (_hrLabels.contains(label)) return 'hr';
     if (_custodyLabels.contains(label)) return 'custody';
     if (_financeLabels.contains(label)) return 'finance';
     if (_scmLabels.contains(label)) return 'scm';
@@ -1753,6 +1870,11 @@ class _WorkspaceDrawerState extends State<_WorkspaceDrawer> {
           LucideIcons.briefcase,
         ),
         'settings' => ('الإعدادات', 'البيانات الأساسية', LucideIcons.settings),
+        'hr' => (
+          'الموارد البشرية',
+          'الحضور والطلبات والمرتبات',
+          LucideIcons.users,
+        ),
         _ => ('العهد', 'إدارة العهد', LucideIcons.wallet),
       };
       final expanded = _openGroup == group;

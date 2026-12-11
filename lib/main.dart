@@ -12,6 +12,8 @@ import 'features/crm/data/crm_repository.dart';
 import 'features/meetings/data/meetings_repository.dart';
 import 'features/tasks/data/tasks_repository.dart';
 import 'features/extracts/data/extract_repository.dart';
+import 'features/hr/application/punch_sensors.dart';
+import 'features/hr/data/hr_repository.dart';
 import 'features/notifications/data/notification_repository.dart';
 import 'features/notifications/application/push_notification_service.dart';
 import 'features/settings/data/settings_repository.dart';
@@ -54,6 +56,8 @@ Future<void> main() async {
       workflow: WorkflowRepository(client, cache: lastSeen),
       users: UsersRepository(client),
       dashboard: DashboardRepository(client, cache: lastSeen),
+      hr: HrRepository(client),
+      punchSensors: DevicePunchSensors(preferences),
     );
     controller.onSessionEnded = () {
       workspace.reset();
