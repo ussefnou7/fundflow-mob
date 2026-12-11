@@ -98,3 +98,9 @@ tasks.matching { it.name == "processDebugGoogleServices" || it.name == "processP
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // HR site watch (sitewatch/): geofences and readings with the app closed.
+    implementation("com.google.android.gms:play-services-location:21.3.0")
+    implementation("androidx.core:core-ktx:1.13.1")
+}
