@@ -3,7 +3,15 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fundflow_mob/app/app.dart';
 import 'package:fundflow_mob/core/network/api_client.dart';
+import 'package:fundflow_mob/features/auth/application/auth_controller.dart';
+import 'package:fundflow_mob/features/auth/domain/auth_gateway.dart';
+import 'package:fundflow_mob/features/auth/domain/auth_user.dart';
+import 'package:fundflow_mob/features/custody/data/custody_repository.dart';
+import 'package:fundflow_mob/features/notifications/domain/notification_models.dart';
+import 'package:fundflow_mob/features/workspace/application/workspace_controller.dart';
+import 'package:fundflow_mob/features/workspace/domain/workspace_context.dart';
 import 'package:fundflow_mob/core/theme/app_theme.dart';
 import 'package:fundflow_mob/core/time/server_clock.dart';
 import 'package:fundflow_mob/features/hr/application/face_liveness.dart';
@@ -897,6 +905,107 @@ void main() {
     await repository.decideTimesheetLine(waiting.single.line, approve: false);
     expect(sent.last.$2, endsWith('/hr/timesheet-lines/ot1/reject'));
   });
+
+  group('in the app', () {
+    Future<void> pumpShell(
+      WidgetTester tester,
+      HrRepository hr,
+      Set<String> permissions,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final auth = AuthController(_SignedInGateway());
+      await auth.initialize();
+      final workspace = WorkspaceController.seeded(
+        custody: CustodyRepository(
+          ApiClient(dio: Dio(), cookieJar: CookieJar()),
+        ),
+        hr: hr,
+        punchSensors: _FakeSensors(const PunchFix(lat: 30.0001, lng: 31.0001)),
+        context: WorkspaceContext(
+          theme: FundFlowBrand.evergreen,
+          companyName: 'شركة العاصمة',
+          activeCompanyId: 'company-1',
+          permissions: permissions,
+        ),
+      );
+      await workspace.refreshApprovals();
+      await tester.pumpWidget(
+        FundFlowApp(authController: auth, workspaceController: workspace),
+      );
+      await tester.pumpAndSettle();
+      tester.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('الموارد البشرية'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('an employee finds HR in the drawer', (tester) async {
+      await pumpShell(tester, _FakeHrRepository(), {
+        'HR_ATTENDANCE_PUNCH',
+        'HR_REQUESTS_CREATE',
+      });
+      final drawer = find.byType(Drawer);
+      for (final label in [
+        'سجل الحضور',
+        'الطلبات',
+        'قسائم المرتب',
+        'ملف الموظف',
+      ]) {
+        expect(
+          find.descendant(of: drawer, matching: find.text(label)),
+          findsOneWidget,
+          reason: label,
+        );
+      }
+      expect(
+        find.descendant(
+          of: drawer,
+          matching: find.text('لوحة الموارد البشرية'),
+        ),
+        findsNothing,
+      );
+    });
+
+    testWidgets('a manager also finds the HR dashboard', (tester) async {
+      await pumpShell(tester, _DashboardRepository(), {
+        'HR_ATTENDANCE_PUNCH',
+        'HR_ATTENDANCE_REVIEW',
+      });
+      final drawer = find.byType(Drawer);
+      expect(
+        find.descendant(
+          of: drawer,
+          matching: find.text('لوحة الموارد البشرية'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: drawer, matching: find.text('سجل الحضور')),
+        findsOneWidget,
+      );
+    });
+
+    test('HR notifications stay in the inbox with their titles', () {
+      final inbox = NotificationInbox.fromJson({
+        'items': [
+          {
+            'id': 'n1',
+            'kind': 'HR_PUNCH_PENDING',
+            'message': 'بصمة',
+            'createdAt': '2026-12-11T09:00:00Z',
+            'companyId': 'company-1',
+            'companyName': 'شركة العاصمة',
+          },
+        ],
+        'total': 1,
+        'unreadCount': 1,
+      });
+      expect(inbox.items.single.title, 'بصمة بانتظار موافقتك');
+    });
+  });
 }
 
 class _DashboardRepository extends _FakeHrRepository {
@@ -1198,6 +1307,10 @@ class _FakeHrRepository extends HrRepository {
     consentedAt: consentedAt,
     withdrawnAt: withdrawnAt,
   );
+
+  @override
+  Future<HrApprovalSummary> approvalSummary() async =>
+      const HrApprovalSummary();
 
   @override
   Future<HrFaceStatus> faceStatus() async => HrFaceStatus(
@@ -1665,4 +1778,28 @@ Future<void> _chooseType(
   // The open list floats over the sheet, after everything else.
   await tester.tap(find.text(to).last);
   await tester.pumpAndSettle();
+}
+
+class _SignedInGateway implements AuthGateway {
+  @override
+  String get savedTenant => 'SHG';
+
+  @override
+  Future<AuthUser?> currentUser() async => const AuthUser(
+    id: 'user-1',
+    name: 'أحمد محمد',
+    username: 'ahmed',
+    platformAdmin: false,
+  );
+
+  @override
+  Future<AuthUser> login({
+    required String tenant,
+    required String username,
+    required String password,
+    String? code,
+  }) async => (await currentUser())!;
+
+  @override
+  Future<void> logout() async {}
 }

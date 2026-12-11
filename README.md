@@ -1,11 +1,10 @@
 # Monetizer Mobile (fundflow-mob)
 
 Mobile client for custody, treasury, contractor extracts, purchasing and
-warehouses, inspections and meetings, approvals, and notifications.
+warehouses, inspections and meetings, approvals, HR, and notifications.
 
-HR is kept out of this app for now: its code waits in `parked/hr` and nothing
-of it ships in the Android or iOS build. See `parked/hr/README.md` to bring it
-back.
+HR (attendance by location and face, the site-leaving alert, requests,
+payslips and the employee profile) is part of the app; see `docs/hr-mobile.md`.
 
 The app targets Android and iOS from one Flutter codebase. It consumes the API
 from the separate `FundFlow` backend repository; the browser client lives in

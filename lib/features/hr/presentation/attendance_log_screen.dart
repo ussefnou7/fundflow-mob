@@ -40,7 +40,7 @@ class AttendanceLogScreen extends StatefulWidget {
   final HrRepository repository;
   final PunchSensors? sensors;
 
-  /// Handed to the punch screen; see parked/hr/README.md.
+  /// Handed to the punch screen; see docs/hr-mobile.md.
   final SiteWatchCoordinator? siteWatch;
   final bool showTeam;
   final bool companyWide;
