@@ -544,6 +544,168 @@ void main() {
     expect(find.text('السبب *'), findsOneWidget);
   });
 
+  group('face consent', () {
+    const photos = FaceCapture(
+      paths: ['/tmp/a.jpg', '/tmp/b.jpg', '/tmp/c.jpg'],
+      livenessOk: true,
+    );
+
+    Future<(_FakeHrRepository, _FakeSensors)> openEnrolment(
+      WidgetTester tester,
+    ) async {
+      _setPhone(tester);
+      final repository = _FakeHrRepository(
+        faceAvailable: true,
+        selfieRequired: true,
+        faceConsentRequired: true,
+      );
+      final sensors = _FakeSensors(
+        const PunchFix(lat: 30.0001, lng: 31.0001),
+        face: photos,
+      );
+      await tester.pumpWidget(
+        _app(AttendancePunchScreen(repository: repository, sensors: sensors)),
+      );
+      await tester.pumpAndSettle();
+      await _openSheet(tester, find.text('تسجيل'));
+      return (repository, sensors);
+    }
+
+    testWidgets('the text comes before the camera, and «أوافق» enrols', (
+      tester,
+    ) async {
+      final (repository, sensors) = await openEnrolment(tester);
+      expect(find.text('الموافقة على بصمة الوجه'), findsOneWidget);
+      expect(find.text('نسخة النص \u20662026-12-v1\u2069'), findsOneWidget);
+      expect(find.textContaining('التحقق من الحضور والانصراف'), findsOneWidget);
+      // Nothing of the face is taken before the answer.
+      expect(sensors.asked, isEmpty);
+
+      await tester.tap(find.text('أوافق'));
+      await tester.pumpAndSettle();
+      expect(repository.consentsGiven, [('2026-12-v1', 'install-1')]);
+      expect(sensors.asked, [true]);
+      expect(repository.enrolled, isNotNull);
+      expect(find.text('الموافقة على بصمة الوجه'), findsNothing);
+    });
+
+    testWidgets('«لا أوافق» enrols nothing and points to HR', (tester) async {
+      final (repository, sensors) = await openEnrolment(tester);
+      await tester.tap(find.text('لا أوافق'));
+      await tester.pumpAndSettle();
+      expect(repository.consentsGiven, isEmpty);
+      expect(sensors.asked, isEmpty);
+      expect(repository.enrolled, isNull);
+      expect(find.text('لم تتم الموافقة على بصمة الوجه'), findsOneWidget);
+      expect(
+        find.textContaining('الاتفاق مع الموارد البشرية على طريقة حضور أخرى'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a text that changed is read again and agreed to anew', (
+      tester,
+    ) async {
+      final (repository, sensors) = await openEnrolment(tester);
+      repository.changeTextBeforeConsent = (
+        '2026-12-v2',
+        'نص الموافقة بعد التعديل',
+      );
+      // The sheet stays open, so the button behind it keeps turning.
+      await _openSheet(tester, find.text('أوافق'));
+      // Still open, on the new text, with the server's word for why.
+      expect(find.text('نسخة النص \u20662026-12-v2\u2069'), findsOneWidget);
+      expect(find.text('نص الموافقة بعد التعديل'), findsOneWidget);
+      expect(find.textContaining('تغيّر نص الموافقة'), findsOneWidget);
+      expect(sensors.asked, isEmpty);
+
+      await tester.tap(find.text('أوافق'));
+      await tester.pumpAndSettle();
+      expect(repository.consentsGiven.map((given) => given.$1), [
+        '2026-12-v1',
+        '2026-12-v2',
+      ]);
+      expect(repository.enrolled, isNotNull);
+    });
+
+    testWidgets('a face enrolled before consent is asked once, and punches', (
+      tester,
+    ) async {
+      _setPhone(tester);
+      final repository = _FakeHrRepository(
+        faceAvailable: true,
+        selfieRequired: true,
+        faceEnrolled: true,
+        faceConsentRequired: true,
+      );
+      final sensors = _FakeSensors(
+        const PunchFix(lat: 30.0001, lng: 31.0001),
+        face: const FaceCapture(
+          paths: ['/tmp/a.jpg', '/tmp/left.jpg'],
+          livenessOk: true,
+          poses: [FacePose.front, FacePose.left],
+        ),
+      );
+      await tester.pumpWidget(
+        _app(AttendancePunchScreen(repository: repository, sensors: sensors)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('الموافقة على بصمة الوجه'), findsOneWidget);
+      expect(find.text('عرض النص'), findsOneWidget);
+
+      // Punching goes on meanwhile.
+      await _holdToPunch(tester, find.text('تسجيل الانصراف'));
+      expect(repository.punched?.selfiePath, '/tmp/a.jpg');
+
+      await _openSheet(tester, find.text('عرض النص'));
+      await tester.tap(find.text('لا أوافق'));
+      await tester.pumpAndSettle();
+      // Asked once: the notice is gone, and nothing was sent.
+      expect(find.text('عرض النص'), findsNothing);
+      expect(repository.consentsGiven, isEmpty);
+    });
+
+    testWidgets('the employee withdraws after confirming, and the face goes', (
+      tester,
+    ) async {
+      _setPhone(tester);
+      final repository = _FakeHrRepository(
+        faceAvailable: true,
+        faceEnrolled: true,
+        consentedAt: DateTime(2026, 10, 20, 9),
+      );
+      await tester.pumpWidget(
+        _app(EmployeeProfileScreen(repository: repository)),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('سحب الموافقة'));
+      await tester.pumpAndSettle();
+      expect(find.text('بصمة الوجه'), findsOneWidget);
+      expect(find.text('تمت في 20/10/2026'), findsOneWidget);
+      expect(find.text('مسجل'), findsOneWidget);
+
+      await _openSheet(tester, find.text('سحب الموافقة'));
+      expect(find.text('سحب الموافقة على بصمة الوجه'), findsOneWidget);
+      expect(find.textContaining('سيتم حذف بصمة الوجه'), findsOneWidget);
+      await tester.tap(find.text('إلغاء'));
+      await tester.pumpAndSettle();
+      expect(repository.withdrawals, 0);
+
+      await _openSheet(tester, find.text('سحب الموافقة'));
+      await tester.tap(find.text('سحب الموافقة').last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(repository.withdrawals, 1);
+      expect(find.text('تم سحب الموافقة وحذف بصمة الوجه'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(find.text('سُحبت في 28/10/2026'), findsOneWidget);
+      expect(find.text('غير مسجل'), findsOneWidget);
+      // Nothing left to withdraw; the text can be agreed to again.
+      expect(find.text('سحب الموافقة'), findsNothing);
+      expect(find.text('الموافقة على بصمة الوجه'), findsOneWidget);
+    });
+  });
+
   testWidgets('employee file is read only', (tester) async {
     _setPhone(tester);
     await tester.pumpWidget(
@@ -980,6 +1142,8 @@ class _FakeHrRepository extends HrRepository {
     this.faceAvailable = false,
     this.selfieRequired = false,
     this.faceEnrolled = false,
+    this.faceConsentRequired = false,
+    this.consentedAt,
     List<HrPunch>? punches,
   }) : _punches =
            punches ??
@@ -1010,7 +1174,80 @@ class _FakeHrRepository extends HrRepository {
   final bool faceAvailable;
   final bool selfieRequired;
   bool faceEnrolled;
+  bool faceConsentRequired;
   (List<String>, String, bool)? enrolled;
+
+  /// The consent the server holds; null while none stands.
+  DateTime? consentedAt;
+  DateTime? withdrawnAt;
+  String consentVersion = '2026-12-v1';
+  String consentText =
+      'الموافقة على استخدام بصمة الوجه\n\nالغرض: التحقق من الحضور والانصراف فقط.';
+
+  /// Each consent sent: (version, installationId).
+  final consentsGiven = <(String, String?)>[];
+  int withdrawals = 0;
+
+  /// The text changes on the server before the next consent arrives.
+  (String, String)? changeTextBeforeConsent;
+
+  HrFaceConsent get _consent => HrFaceConsent(
+    version: consentVersion,
+    text: consentText,
+    consented: consentedAt != null,
+    consentedAt: consentedAt,
+    withdrawnAt: withdrawnAt,
+  );
+
+  @override
+  Future<HrFaceStatus> faceStatus() async => HrFaceStatus(
+    available: faceAvailable,
+    enrolled: faceEnrolled,
+    consented: consentedAt != null,
+  );
+
+  @override
+  Future<HrFaceConsent> faceConsent() async => _consent;
+
+  @override
+  Future<HrFaceConsent> giveFaceConsent({
+    required String version,
+    String? installationId,
+  }) async {
+    consentsGiven.add((version, installationId));
+    final change = changeTextBeforeConsent;
+    if (change != null) {
+      changeTextBeforeConsent = null;
+      consentVersion = change.$1;
+      consentText = change.$2;
+    }
+    if (version != consentVersion) {
+      throw const HrApiError(
+        'FACE_CONSENT_STALE',
+        'تغيّر نص الموافقة على بصمة الوجه؛ اقرأ النص الجديد ثم وافق عليه',
+      );
+    }
+    consentedAt = DateTime(2026, 10, 28, 9, 40);
+    withdrawnAt = null;
+    faceConsentRequired = false;
+    return _consent;
+  }
+
+  @override
+  Future<HrFaceConsent> withdrawFaceConsent() async {
+    if (consentedAt == null && !faceEnrolled) {
+      throw const HrApiError(
+        'FACE_CONSENT_NONE',
+        'لا توجد موافقة على بصمة الوجه لسحبها',
+      );
+    }
+    withdrawals++;
+    consentedAt = null;
+    withdrawnAt = DateTime(2026, 10, 28, 9, 41);
+    faceEnrolled = false;
+    return _consent;
+  }
+
   String? askedFrom;
   (String, bool)? decidedDevice;
   (String, bool, String?)? decidedPunch;
@@ -1107,6 +1344,7 @@ class _FakeHrRepository extends HrRepository {
     faceAvailable: faceAvailable,
     selfieRequired: selfieRequired,
     faceEnrolled: faceEnrolled,
+    faceConsentRequired: faceConsentRequired,
     dateTrx: '2026-10-28',
     shift: HrShiftDay(
       code: 'S1',
@@ -1154,6 +1392,12 @@ class _FakeHrRepository extends HrRepository {
     required String installationId,
     required bool livenessOk,
   }) async {
+    if (faceConsentRequired) {
+      throw const HrApiError(
+        'FACE_CONSENT_REQUIRED',
+        'لا يمكن تسجيل الوجه قبل الموافقة على استخدام بصمة الوجه',
+      );
+    }
     enrolled = (photoPaths, installationId, livenessOk);
     faceEnrolled = true;
     return HrFaceStatus(
@@ -1398,6 +1642,14 @@ Future<void> _holdToPunch(
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
   }
+}
+
+/// Taps a button whose action waits on the sheet it opens: its busy mark
+/// keeps turning, so the sheet is waited for without settling.
+Future<void> _openSheet(WidgetTester tester, Finder button) async {
+  await tester.tap(button);
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 600));
 }
 
 /// Opens the request form's type select and picks another type.

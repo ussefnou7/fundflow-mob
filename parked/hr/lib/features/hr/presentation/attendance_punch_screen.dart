@@ -22,6 +22,7 @@ import '../application/punch_sensors.dart';
 import '../application/site_watch.dart';
 import '../data/hr_repository.dart';
 import '../domain/hr_models.dart';
+import 'face_consent_sheet.dart';
 import 'hr_widgets.dart';
 import 'site_watch_card.dart';
 
@@ -70,6 +71,13 @@ class _AttendancePunchScreenState extends State<AttendancePunchScreen> {
   bool _punching = false;
   bool _punchInProgress = false;
   bool _enrolling = false;
+
+  /// The employee answered «لا أوافق» to the consent text.
+  bool _consentRefused = false;
+
+  /// The consent of a face enrolled before consent was asked is asked once
+  /// per visit; once answered or closed, the notice goes.
+  bool _consentAsked = false;
 
   /// The punch the employee chose; null follows the expected next one.
   String? _type;
@@ -277,20 +285,34 @@ class _AttendancePunchScreenState extends State<AttendancePunchScreen> {
     }
   }
 
-  /// Three photos after one live check; the server keeps the face from then.
+  /// The consent text, then three photos after one live check; the server
+  /// keeps the face from then. No photo is taken before the consent.
   Future<bool> _enrol() async {
     if (_enrolling) return false;
     setState(() => _enrolling = true);
     try {
+      if (_today?.faceConsentRequired == true && !await _consent()) {
+        return false;
+      }
+      if (!mounted) return false;
       final face = await widget.sensors.captureFace(context, enrol: true);
       if (face == null || !mounted) return false;
       if (face.problem != null) throw StateError(face.problem!);
       if (face.paths.isEmpty || !face.livenessOk) return false;
-      await widget.repository.enrolFace(
+      Future<void> send() => widget.repository.enrolFace(
         photoPaths: face.paths,
         installationId: widget.sensors.installationId,
         livenessOk: face.livenessOk,
       );
+      try {
+        await send();
+      } on HrApiError catch (error) {
+        // A server that asks for the consent the day's answer did not: the
+        // photos have not left the phone, so they go once it is given.
+        if (error.code != 'FACE_CONSENT_REQUIRED' || !mounted) rethrow;
+        if (!await _consent()) return false;
+        await send();
+      }
       if (!mounted) return false;
       showAppToast(context, 'تم تسجيل الوجه بنجاح');
       await _load();
@@ -300,6 +322,33 @@ class _AttendancePunchScreenState extends State<AttendancePunchScreen> {
       return false;
     } finally {
       if (mounted) setState(() => _enrolling = false);
+    }
+  }
+
+  /// Shows the consent text; true once the employee stands by it.
+  Future<bool> _consent() async {
+    final answer = await askFaceConsent(
+      context,
+      repository: widget.repository,
+      installationId: widget.sensors.installationId,
+    );
+    if (!mounted) return false;
+    setState(() {
+      _consentAsked = true;
+      _consentRefused = answer == FaceConsentAnswer.refused;
+    });
+    return answer == FaceConsentAnswer.agreed;
+  }
+
+  /// A face enrolled before consent was asked: the punch goes on meanwhile.
+  Future<void> _askPendingConsent() async {
+    try {
+      if (await _consent() && mounted) {
+        showAppToast(context, 'تم تسجيل الموافقة على بصمة الوجه');
+        await _load();
+      }
+    } catch (error) {
+      if (mounted) showAppToast(context, _message(error), tone: AppTone.danger);
     }
   }
 
@@ -321,6 +370,30 @@ class _AttendancePunchScreenState extends State<AttendancePunchScreen> {
                   await widget.siteWatch?.native.openBatterySettings();
                   if (_today != null) await _syncWatch(_today!);
                 },
+              ),
+            if (today.faceConsentPending && !_consentAsked)
+              AppNotice(
+                title: 'الموافقة على بصمة الوجه',
+                message:
+                    'سُجّل الوجه قبل العمل بالموافقة على استخدامه. يلزم الاطلاع على نص الموافقة والرد عليه؛ تسجيل البصمة متاح في الأثناء.',
+                icon: LucideIcons.fileCheck,
+                tone: AppTone.info,
+                action: Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: AppPrimaryButton(
+                    label: 'عرض النص',
+                    icon: LucideIcons.fileText,
+                    expand: false,
+                    onPressed: _punching ? null : _askPendingConsent,
+                  ),
+                ),
+              ),
+            if (_consentRefused && !today.faceEnrolled)
+              const AppNotice(
+                title: faceConsentRefusedTitle,
+                message: faceConsentRefusedMessage,
+                icon: LucideIcons.scanFace,
+                tone: AppTone.warning,
               ),
             if (today.mayEnrolFace)
               AppNotice(

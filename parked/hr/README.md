@@ -29,6 +29,42 @@ build. The code is kept here, with the same paths it had, so it can come back.
    `/api/hr/timesheets/team` (last 30 days) and decides lines through
    `/api/hr/timesheet-lines/{id}/approve|reject`.
 
+## Face punch and the employee's consent (الموافقة على بصمة الوجه)
+
+A face is enrolled only under the employee's own consent to the server's
+current consent text (Egypt PDPL 151/2020). Server side: FundFlow
+`hr/complete` 681474d / 6757968 (V34), codes in `docs/api-errors.md`
+«البصمة وبصمة الوش».
+
+- `GET /api/hr/face/consent` → `{version, text, consented, consentedAt,
+  withdrawnAt}` (`HrFaceConsent`); `POST` `{version, installationId}` → 201;
+  `DELETE` withdraws and deletes the face. `HrRepository.faceConsent`,
+  `giveFaceConsent`, `withdrawFaceConsent`, `faceStatus` (`/face/me`, with
+  `consented`).
+- Refusals the screens act on come as `HrApiError` with the server's `code`
+  and `message` (`hrErrorMessages` holds the Arabic when the server sends
+  none): `FACE_CONSENT_REQUIRED` (422, enrolment), `FACE_CONSENT_STALE`
+  (409, the text changed), `FACE_CONSENT_NONE` (409, nothing to withdraw),
+  `FACE_CONSENT_SELF_ONLY` (403).
+- `presentation/face_consent_sheet.dart`: «الموافقة على بصمة الوجه», the
+  server's text as it is with its version, «أوافق» / «لا أوافق». A stale
+  text is read again and shown with the server's notice. `askFaceConsent`
+  returns at once when the consent already stands.
+- Punch screen: enrolment asks the consent first when `/me/today` says
+  `faceConsentRequired` (no photo is taken before it); «لا أوافق» enrols
+  nothing and a notice sends the employee to HR for another attendance
+  method. A server that still answers `FACE_CONSENT_REQUIRED` gets the sheet,
+  then the same photos. A face enrolled before consent was asked
+  (`faceConsentPending`: required and enrolled) keeps punching; a notice with
+  «عرض النص» asks once per visit.
+- «ملف الموظف» gains «بصمة الوجه» while face punch is on: enrolled or not,
+  the consent's date (or its withdrawal), «الموافقة على بصمة الوجه» while
+  none stands and «سحب الموافقة» (confirmed: the face is deleted, consent and
+  enrolment again to punch by face) while a consent or a face stands. Pass
+  the phone's `installationId` to `EmployeeProfileScreen` when re-wiring.
+- Tests: `test/hr_screens_test.dart` group «face consent»,
+  `test/face_consent_repository_test.dart` (the endpoints and codes).
+
 ## Site watch (مراقبة مغادرة الموقع)
 
 The manager hears when an employee leaves the site they punched in at, turns

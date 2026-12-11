@@ -170,17 +170,55 @@ class HrFaceStatus {
     required this.available,
     required this.enrolled,
     this.photos = 0,
+    this.enrolledAt,
+    this.consented = false,
   });
 
   factory HrFaceStatus.fromJson(Map<String, dynamic> json) => HrFaceStatus(
     available: json['available'] == true,
     enrolled: json['enrolled'] == true,
     photos: _int(json['photos']),
+    enrolledAt: _time(json['enrolledAt']),
+    consented: json['consented'] == true,
   );
 
   final bool available;
   final bool enrolled;
   final int photos;
+  final DateTime? enrolledAt;
+
+  /// The employee stands by the current consent text.
+  final bool consented;
+}
+
+/// The consent text an employee agrees to before their face is enrolled
+/// (Egypt PDPL 151/2020), and where they stand. [consented]: a standing
+/// consent to this [version]; [withdrawnAt]: when the latest one was
+/// withdrawn, null while it stands or when there was none.
+class HrFaceConsent {
+  const HrFaceConsent({
+    required this.version,
+    required this.text,
+    required this.consented,
+    this.consentedAt,
+    this.withdrawnAt,
+  });
+
+  factory HrFaceConsent.fromJson(Map<String, dynamic> json) => HrFaceConsent(
+    version: json['version']?.toString() ?? '',
+    text: json['text']?.toString() ?? '',
+    consented: json['consented'] == true,
+    consentedAt: _time(json['consentedAt']),
+    withdrawnAt: _time(json['withdrawnAt']),
+  );
+
+  final String version;
+
+  /// Shown as the server sends it, never reworded on the phone.
+  final String text;
+  final bool consented;
+  final DateTime? consentedAt;
+  final DateTime? withdrawnAt;
 }
 
 /// The action the server asks of the next face punch; its id goes back with
@@ -338,6 +376,7 @@ class HrToday {
     this.selfieRequired = false,
     this.faceAvailable = false,
     this.faceEnrolled = false,
+    this.faceConsentRequired = false,
     this.siteWatch,
   });
 
@@ -361,6 +400,7 @@ class HrToday {
     selfieRequired: json['selfieRequired'] == true,
     faceAvailable: json['faceAvailable'] == true,
     faceEnrolled: json['faceEnrolled'] == true,
+    faceConsentRequired: json['faceConsentRequired'] == true,
     siteWatch: json['siteWatch'] is Map
         ? HrSiteWatch.fromJson(
             Map<String, dynamic>.from(json['siteWatch'] as Map),
@@ -404,6 +444,15 @@ class HrToday {
   /// Face punch is on at the server, and whether the employee enrolled.
   final bool faceAvailable;
   final bool faceEnrolled;
+
+  /// The shift asks for a face, the server matches faces and the employee
+  /// has no standing consent to the current text: the app asks for it before
+  /// enrolling. A face enrolled before consent was asked keeps matching.
+  final bool faceConsentRequired;
+
+  /// A face enrolled before consent was asked: punching goes on, and the
+  /// punch screen asks for the consent once.
+  bool get faceConsentPending => faceConsentRequired && faceEnrolled;
 
   /// Only the shift decides whether this punch requires a face.
   bool get takesSelfie => selfieRequired;

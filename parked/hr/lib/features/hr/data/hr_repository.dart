@@ -63,6 +63,42 @@ class PunchInput {
   );
 }
 
+/// An API refusal whose code the HR screens act on, such as
+/// `FACE_CONSENT_STALE`. [message] is the server's own, or the Arabic of
+/// [hrErrorMessages] when the server sent none.
+class HrApiError extends ApiError {
+  const HrApiError(this.code, super.message);
+  final String code;
+}
+
+/// The Arabic shown for the HR codes the app acts on when the server's
+/// answer carries no message of its own.
+const hrErrorMessages = {
+  'FACE_CONSENT_REQUIRED':
+      'يلزم الموافقة على استخدام بصمة الوجه قبل تسجيل الوجه.',
+  'FACE_CONSENT_STALE':
+      'تغيّر نص الموافقة على بصمة الوجه؛ اقرأ النص الجديد ثم وافق عليه.',
+  'FACE_CONSENT_NONE': 'لا توجد موافقة على بصمة الوجه لسحبها.',
+  'FACE_CONSENT_SELF_ONLY': 'الموافقة على بصمة الوجه من الموظف نفسه فقط.',
+};
+
+/// [requireMap], keeping the refusal's code for the ones in [hrErrorMessages].
+Map<String, dynamic> _requireCoded(Response<dynamic> response) {
+  final status = response.statusCode;
+  final data = response.data;
+  if ((status == 200 || status == 201) && data is Map) {
+    return Map<String, dynamic>.from(data);
+  }
+  final code = data is Map ? data['code']?.toString() : null;
+  final fallback = hrErrorMessages[code];
+  if (code == null || fallback == null) throw ApiError.fromResponse(response);
+  final message = data is Map ? data['message'] : null;
+  throw HrApiError(
+    code,
+    message is String && message.isNotEmpty ? message : fallback,
+  );
+}
+
 class HrRequestInput {
   const HrRequestInput({
     required this.requestType,
@@ -187,13 +223,42 @@ class HrRepository {
     requireMap(await _client.postJson('/hr/face/challenge', const {})),
   );
 
-  /// Enrols the employee's face once, from their approved phone.
+  /// The employee's own face: enrolled or not, and whether they consented.
+  Future<HrFaceStatus> faceStatus() async =>
+      HrFaceStatus.fromJson(requireMap(await _get('/hr/face/me')));
+
+  /// The current consent text and version, and where the employee stands.
+  Future<HrFaceConsent> faceConsent() async =>
+      HrFaceConsent.fromJson(requireMap(await _get('/hr/face/consent')));
+
+  /// The employee consents to the text of [version], the one they were
+  /// shown; [HrApiError] `FACE_CONSENT_STALE` when the text changed since.
+  Future<HrFaceConsent> giveFaceConsent({
+    required String version,
+    String? installationId,
+  }) async => HrFaceConsent.fromJson(
+    _requireCoded(
+      await _client.postJson('/hr/face/consent', {
+        'version': version,
+        'installationId': ?installationId,
+      }),
+    ),
+  );
+
+  /// Closes the employee's consent; the server deletes their face with it.
+  /// [HrApiError] `FACE_CONSENT_NONE` when there is nothing to withdraw.
+  Future<HrFaceConsent> withdrawFaceConsent() async => HrFaceConsent.fromJson(
+    _requireCoded(await _client.delete('/hr/face/consent')),
+  );
+
+  /// Enrols the employee's face once, from their approved phone, under a
+  /// standing consent; [HrApiError] `FACE_CONSENT_REQUIRED` without one.
   Future<HrFaceStatus> enrolFace({
     required List<String> photoPaths,
     required String installationId,
     required bool livenessOk,
   }) async => HrFaceStatus.fromJson(
-    requireMap(
+    _requireCoded(
       await _client.postFieldsAndFiles(
         '/hr/face/me',
         fields: {
