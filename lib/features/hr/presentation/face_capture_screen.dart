@@ -59,6 +59,13 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
   bool _working = false;
   bool _shooting = false;
 
+  /// Whether the camera takes a flash at all; the button shows only then.
+  bool _flashSupported = false;
+
+  /// The employee's choice for a dark place, kept while the app runs. On an
+  /// iPhone the front camera's flash lights the whole screen white.
+  static bool _flashOn = false;
+
   bool get _enrolling => widget.poses.length > 2;
 
   /// Three poses with a retake or two take longer than one action and a photo.
@@ -108,6 +115,12 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
             : ImageFormatGroup.bgra8888,
       );
       await camera.initialize();
+      // The plugin's flash is auto, which surprised people with a white
+      // screen: it is off unless the employee turns it on.
+      try {
+        await camera.setFlashMode(_flashOn ? FlashMode.always : FlashMode.off);
+        _flashSupported = true;
+      } on CameraException catch (_) {}
       await camera.lockCaptureOrientation(DeviceOrientation.portraitUp);
       if (!mounted) return camera.dispose();
       setState(() => _camera = camera);
@@ -120,6 +133,19 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
       );
     } catch (_) {
       _unavailable('تعذّر تشغيل الكاميرا');
+    }
+  }
+
+  Future<void> _toggleFlash() async {
+    final camera = _camera;
+    if (camera == null) return;
+    final on = !_flashOn;
+    try {
+      await camera.setFlashMode(on ? FlashMode.always : FlashMode.off);
+      if (!mounted) return;
+      setState(() => _flashOn = on);
+    } on CameraException catch (_) {
+      if (mounted) setState(() => _flashSupported = false);
     }
   }
 
@@ -338,6 +364,15 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
           icon: const Icon(LucideIcons.x),
           onPressed: () => Navigator.pop(context),
         ),
+        actions: [
+          if (_flashSupported)
+            IconButton(
+              tooltip: _flashOn ? 'إيقاف الفلاش' : 'تشغيل الفلاش',
+              icon: Icon(_flashOn ? LucideIcons.zap : LucideIcons.zapOff),
+              color: _flashOn ? AppTokens.warning : Colors.white,
+              onPressed: _toggleFlash,
+            ),
+        ],
       ),
       body: SafeArea(
         child: Column(
