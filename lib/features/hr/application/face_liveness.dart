@@ -246,10 +246,16 @@ class FaceLiveness {
   /// itself; null when it is fine. Checked before moving on, so a blurred or
   /// half-turned photo is retaken at once rather than refused by the server
   /// after the last one.
-  static String? problemWith(FacePose pose, FaceFrame still) {
+  /// [checkPose] false leaves the pose to the live frame that took the photo.
+  static String? problemWith(
+    FacePose pose,
+    FaceFrame still, {
+    bool checkPose = true,
+  }) {
     if (still.faces == 0) return 'الصورة غير واضحة؛ ثبّت الهاتف ووجهك';
     if (still.faces > 1) return 'ظهر أكثر من وجه في الصورة';
     if (still.width < .2) return 'الوجه صغير في الصورة؛ قرّب الهاتف';
+    if (!checkPose) return null;
     final yaw = still.yaw ?? 0;
     final fits = switch (pose) {
       FacePose.front =>

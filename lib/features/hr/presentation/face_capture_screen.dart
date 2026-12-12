@@ -222,7 +222,12 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
       trackingId: face?.trackingId,
       leftEyeOpen: face?.leftEyeOpenProbability,
       rightEyeOpen: face?.rightEyeOpenProbability,
-      yaw: face?.headEulerAngleY,
+      // An iPhone's live frames read the turn the other way round from
+      // Android's (tested on a device, 12 Dec), so the right stays the
+      // employee's own right on both.
+      yaw: face?.headEulerAngleY == null
+          ? null
+          : face!.headEulerAngleY! * (Platform.isIOS ? -1 : 1),
       width: box == null ? 0 : box.width / width,
       centerX: box == null ? .5 : box.center.dx / width,
       centerY: box == null ? .5 : box.center.dy / height,
@@ -291,9 +296,13 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
       final width = math.min(image.width, image.height).toDouble();
       final height = math.max(image.width, image.height).toDouble();
       image.dispose();
+      // The still's own side is not proven on an iPhone: the live frame
+      // that took it already held the pose, so the still answers only for
+      // one clear face.
       return FaceLiveness.problemWith(
         pose,
         _frameOf(faces, width: width, height: height),
+        checkPose: !Platform.isIOS,
       );
     } catch (error) {
       debugPrint('Face photo check failed: $error');
