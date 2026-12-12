@@ -283,6 +283,10 @@ class _FaceCaptureScreenState extends State<FaceCaptureScreen> {
   Future<String?> _check(FacePose pose, String path) async {
     try {
       final faces = await _detector.processImage(InputImage.fromFilePath(path));
+      // On an iPhone the detector often finds no face in the still although
+      // the live frame that took it showed one in the pose: the photo goes
+      // on and the server, which reads it fully, decides.
+      if (faces.isEmpty && Platform.isIOS) return null;
       final image = await decodeImageFromList(await File(path).readAsBytes());
       final width = math.min(image.width, image.height).toDouble();
       final height = math.max(image.width, image.height).toDouble();
