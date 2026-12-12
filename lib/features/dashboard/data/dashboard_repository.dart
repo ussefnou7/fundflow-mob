@@ -16,6 +16,15 @@ class DashboardRepository {
     return FollowUpBoard.fromJson(json);
   }
 
+  /// The employee's own board; always fresh, never cached.
+  Future<MyBoard> mine() async =>
+      MyBoard.fromJson(requireMap(await _client.get('/dashboard/me')));
+
+  /// حضور اليوم by name; always fresh.
+  Future<TeamDay> teamDay() async => TeamDay.fromJson(
+    requireMap(await _client.get('/hr/attendance/team-day')),
+  );
+
   Future<(FollowUpBoard, DateTime)?> cached() async {
     final cached = await _cache?.read('dashboard');
     if (cached?.data case final Map data) {

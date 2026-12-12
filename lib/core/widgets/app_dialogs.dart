@@ -194,18 +194,23 @@ Future<TimeOfDay?> showAppTimePicker({
   builder: (context, child) {
     final theme = Theme.of(context);
     final tokens = context.tokens;
-    return Theme(
-      data: theme.copyWith(
-        timePickerTheme: theme.timePickerTheme.copyWith(
-          backgroundColor: Colors.white,
-          dialHandColor: tokens.brand,
-          hourMinuteColor: tokens.wash,
-          hourMinuteTextColor: tokens.brandStrong,
-          dayPeriodColor: tokens.wash,
-          helpTextStyle: context.text.label,
+    // Always the 12-hour dial with ص/م, whatever the phone's own setting.
+    final media = MediaQuery.of(context).copyWith(alwaysUse24HourFormat: false);
+    return MediaQuery(
+      data: media,
+      child: Theme(
+        data: theme.copyWith(
+          timePickerTheme: theme.timePickerTheme.copyWith(
+            backgroundColor: Colors.white,
+            dialHandColor: tokens.brand,
+            hourMinuteColor: tokens.wash,
+            hourMinuteTextColor: tokens.brandStrong,
+            dayPeriodColor: tokens.wash,
+            helpTextStyle: context.text.label,
+          ),
         ),
+        child: Directionality(textDirection: TextDirection.rtl, child: child!),
       ),
-      child: Directionality(textDirection: TextDirection.rtl, child: child!),
     );
   },
 );

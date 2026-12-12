@@ -555,10 +555,7 @@ class AppNotice extends StatelessWidget {
               ),
             ],
           ),
-          if (action != null) ...[
-            const SizedBox(height: AppSpace.xs),
-            action!,
-          ],
+          if (action != null) ...[const SizedBox(height: AppSpace.xs), action!],
         ],
       ),
     );

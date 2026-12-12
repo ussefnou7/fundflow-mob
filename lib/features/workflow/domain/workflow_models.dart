@@ -70,15 +70,26 @@ class WorkflowInbox {
 }
 
 class WorkflowInboxCount {
-  const WorkflowInboxCount({this.count = 0, this.awaitingCompletion = 0});
+  const WorkflowInboxCount({
+    this.count = 0,
+    this.awaitingCompletion = 0,
+    this.approver = false,
+  });
 
-  factory WorkflowInboxCount.fromJson(Map<String, dynamic> json) =>
-      WorkflowInboxCount(
-        count: (json['count'] as num?)?.toInt() ?? 0,
-        awaitingCompletion: (json['awaitingCompletion'] as num?)?.toInt() ?? 0,
-      );
+  factory WorkflowInboxCount.fromJson(
+    Map<String, dynamic> json,
+  ) => WorkflowInboxCount(
+    count: (json['count'] as num?)?.toInt() ?? 0,
+    awaitingCompletion: (json['awaitingCompletion'] as num?)?.toInt() ?? 0,
+    // A server from before the flag shows the inbox to everyone, as it used to.
+    approver: json['approver'] as bool? ?? true,
+  );
 
   final int count, awaitingCompletion;
+
+  /// An approval chain names the user, or they hold a complete permission:
+  /// only then does the menu show «طلبات الموافقة».
+  final bool approver;
   int get total => count + awaitingCompletion;
 }
 

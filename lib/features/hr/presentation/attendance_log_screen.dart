@@ -23,7 +23,7 @@ import 'hr_widgets.dart';
 
 enum _LogTab { mine, team, approvals }
 
-/// «سجل الحضور»: the employee's days for one month; for a manager, the
+/// «الحضور»: the employee's days for one month; for a manager, the
 /// team's days and «موافقات الحضور» in their own tabs.
 class AttendanceLogScreen extends StatefulWidget {
   const AttendanceLogScreen({
@@ -151,7 +151,7 @@ class _AttendanceLogScreenState extends State<AttendanceLogScreen> {
     ];
     final result = await showAppFilterSheet<(DateTime, int)>(
       context: context,
-      subtitle: 'سجل الحضور',
+      subtitle: 'الحضور',
       initial: (month, _teamPageSize),
       empty: (months.first, _teamPageSize),
       isActive: (draft) => draft.$1 != months.first,
@@ -221,7 +221,7 @@ class _AttendanceLogScreenState extends State<AttendanceLogScreen> {
     ];
     final month = _month;
     return AppScreen(
-      title: 'سجل الحضور',
+      title: 'الحضور',
       actions: [
         if (sensors != null)
           AppAddButton(
@@ -328,7 +328,10 @@ class _AttendanceLogScreenState extends State<AttendanceLogScreen> {
         ),
         const SizedBox(height: AppSpace.sm),
         // A calendar month is the page: at most 31 rows.
-        AppTableHeader(title: 'أيام الشهر', count: _loaded ? _days.length : null),
+        AppTableHeader(
+          title: 'أيام الشهر',
+          count: _loaded ? _days.length : null,
+        ),
         AppDataTable<HrTimesheetDay>(
           columns: const [
             AppTableColumn('اليوم', 130),
@@ -380,10 +383,7 @@ class _AttendanceLogScreenState extends State<AttendanceLogScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        AppTableHeader(
-          title: 'حضور الفريق',
-          count: _loaded ? people : null,
-        ),
+        AppTableHeader(title: 'حضور الفريق', count: _loaded ? people : null),
         AppDataTable<HrTimesheetDay>(
           columns: const [
             AppTableColumn('الموظف', 150),
@@ -488,7 +488,7 @@ class _DaySheetState extends State<_DaySheet> {
       if (day.shift != null)
         (
           'الوردية',
-          '${day.shift!.name} · ${hrRange(hrClock(day.shiftStart), hrClock(day.shiftEnd))}',
+          '${day.shift!.name} · ${hrTimeRange(hrClock(day.shiftStart), hrClock(day.shiftEnd))}',
         ),
       ('الحضور', hrClock(day.checkIn)),
       ('الانصراف', hrClock(day.checkOut)),

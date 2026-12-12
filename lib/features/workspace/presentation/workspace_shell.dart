@@ -157,7 +157,7 @@ class _WorkspaceShellState extends State<WorkspaceShell>
             widget.workspace.dashboard != null) {
           pages.add(
             _ShellPage(
-              'المتابعة',
+              'لوحة المتابعة',
               LucideIcons.layoutDashboard,
               () => DashboardScreen(
                 repository: widget.workspace.dashboard!,
@@ -166,7 +166,24 @@ class _WorkspaceShellState extends State<WorkspaceShell>
             ),
           );
         }
-        if (widget.workspace.workflow != null) {
+        // Not a manager: the same name, the employee's own board.
+        if (!workspace.permissions.contains('DASHBOARD_VIEW') &&
+            widget.workspace.dashboard != null) {
+          pages.add(
+            _ShellPage(
+              'لوحة المتابعة',
+              LucideIcons.layoutDashboard,
+              () => MyBoardScreen(
+                repository: widget.workspace.dashboard!,
+                onOpen: (label) => _selectPage(pages, label),
+                reviewLabel: plansLabel,
+              ),
+            ),
+          );
+        }
+        final approvals = widget.workspace.workflowApprovals;
+        if (widget.workspace.workflow != null &&
+            (approvals.approver || approvals.total > 0)) {
           pages.add(
             _ShellPage(
               'طلبات الموافقة',
@@ -229,7 +246,7 @@ class _WorkspaceShellState extends State<WorkspaceShell>
           );
           pages.add(
             _ShellPage(
-              'سجل الحضور',
+              'الحضور',
               LucideIcons.fingerprint,
               () => AttendanceLogScreen(
                 repository: hr,
@@ -661,6 +678,7 @@ class _WorkspaceShellState extends State<WorkspaceShell>
             ),
           );
         }
+        _arrange(pages);
         if (pages.isEmpty) {
           return const Scaffold(
             body: Center(child: Text('لا توجد شاشات متاحة لهذا المستخدم')),
@@ -854,6 +872,42 @@ class _WorkspaceShellState extends State<WorkspaceShell>
       setState(() => _headerHidden = hide!);
     }
     return false;
+  }
+
+  /// The menu's order: the board, the tasks, the HR screens, the approvals
+  /// inbox, then everything else as built. Without the board the employee's
+  /// own attendance comes first, since it is what they open the app for.
+  static const _leading = [
+    'لوحة المتابعة',
+    'المهام',
+    'لوحة الموارد البشرية',
+    'الحضور',
+    'الطلبات',
+    'قسائم المرتب',
+    'ملف الموظف',
+    'طلبات الموافقة',
+  ];
+
+  static void _arrange(List<_ShellPage> pages) {
+    int rank(_ShellPage page) {
+      final at = _leading.indexOf(page.label);
+      return at < 0 ? _leading.length : at;
+    }
+
+    final built = List.of(pages);
+    // A stable sort: pages outside the list keep the order they were built in.
+    final sorted = [for (final (i, page) in built.indexed) (i, page)]
+      ..sort((a, b) {
+        final byRank = rank(a.$2).compareTo(rank(b.$2));
+        return byRank != 0 ? byRank : a.$1.compareTo(b.$1);
+      });
+    pages
+      ..clear()
+      ..addAll(sorted.map((entry) => entry.$2));
+    if (pages.isNotEmpty && pages.first.label != 'لوحة المتابعة') {
+      final attendance = pages.indexWhere((p) => p.label == 'الحضور');
+      if (attendance > 0) pages.insert(0, pages.removeAt(attendance));
+    }
   }
 
   void _selectPage(List<_ShellPage> pages, String label) {
@@ -1317,12 +1371,12 @@ class _WorkspaceShellState extends State<WorkspaceShell>
     } else if (kind.startsWith('HR_REQUEST_')) {
       _selectPage(pages, 'الطلبات');
     } else if (kind.startsWith('HR_')) {
-      // Punches, phones, overtime, the face and the site watch: «سجل الحضور»,
+      // Punches, phones, overtime, the face and the site watch: «الحضور»,
       // whose «موافقات الحضور» tab holds what waits for a decision.
       if (kind.endsWith('_PENDING')) {
         unawaited(widget.workspace.refreshApprovals());
       }
-      _selectPage(pages, 'سجل الحضور');
+      _selectPage(pages, 'الحضور');
     } else if (kind.startsWith('TASK_')) {
       _selectPage(pages, 'المهام');
     } else if (kind.startsWith('WORKFLOW_')) {
@@ -1781,7 +1835,7 @@ class _WorkspaceDrawerState extends State<_WorkspaceDrawer> {
   static const _custodyLabels = {'العهدة', 'طلبات العهدة', 'مجمع العهد'};
   static const _hrLabels = {
     'لوحة الموارد البشرية',
-    'سجل الحضور',
+    'الحضور',
     'الطلبات',
     'قسائم المرتب',
     'ملف الموظف',

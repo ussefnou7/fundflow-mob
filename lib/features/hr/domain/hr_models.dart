@@ -622,6 +622,63 @@ class HrLeaveType {
   final bool active;
 }
 
+/// A permission type: [positionType] is ANY, DAY_START, DAY_MIDDLE or DAY_END.
+class HrPermissionType {
+  const HrPermissionType({
+    required this.id,
+    required this.name,
+    required this.positionType,
+    required this.attachmentRequired,
+    this.maxMinutes,
+    this.periodMaxMinutes,
+    this.periodMaxCount,
+  });
+
+  factory HrPermissionType.fromJson(Map<String, dynamic> json) =>
+      HrPermissionType(
+        id: json['id'].toString(),
+        name: json['name']?.toString() ?? '',
+        positionType: json['positionType']?.toString() ?? 'ANY',
+        attachmentRequired: json['attachmentRequired'] == true,
+        maxMinutes: _intOrNull(json['maxMinutes']),
+        periodMaxMinutes: _intOrNull(json['periodMaxMinutes']),
+        periodMaxCount: _intOrNull(json['periodMaxCount']),
+      );
+
+  final String id;
+  final String name;
+  final String positionType;
+  final bool attachmentRequired;
+  final int? maxMinutes;
+  final int? periodMaxMinutes;
+  final int? periodMaxCount;
+}
+
+/// A mission type: [durationType] is HOURS, DAYS or BOTH.
+class HrMissionType {
+  const HrMissionType({
+    required this.id,
+    required this.name,
+    required this.durationType,
+    required this.destinationRequired,
+    required this.attachmentRequired,
+  });
+
+  factory HrMissionType.fromJson(Map<String, dynamic> json) => HrMissionType(
+    id: json['id'].toString(),
+    name: json['name']?.toString() ?? '',
+    durationType: json['durationType']?.toString() ?? 'BOTH',
+    destinationRequired: json['destinationRequired'] == true,
+    attachmentRequired: json['attachmentRequired'] == true,
+  );
+
+  final String id;
+  final String name;
+  final String durationType;
+  final bool destinationRequired;
+  final bool attachmentRequired;
+}
+
 class HrBalance {
   const HrBalance({
     required this.leaveType,
@@ -693,6 +750,9 @@ class HrRequestOptions {
     required this.balances,
     this.employee,
     this.permissions,
+    this.permissionTypes = const [],
+    this.permissionTypeUsage = const {},
+    this.missionTypes = const [],
   });
 
   factory HrRequestOptions.fromJson(Map<String, dynamic> json) =>
@@ -707,12 +767,32 @@ class HrRequestOptions {
                 Map<String, dynamic>.from(json['permissions'] as Map),
               )
             : null,
+        permissionTypes: _maps(
+          json['permissionTypes'],
+        ).map(HrPermissionType.fromJson).toList(),
+        permissionTypeUsage: {
+          for (final u in _maps(json['permissionTypeUsage']))
+            u['permissionTypeId'].toString(): (
+              minutes: _int(u['usedMinutes']),
+              count: _int(u['usedCount']),
+            ),
+        },
+        missionTypes: _maps(
+          json['missionTypes'],
+        ).map(HrMissionType.fromJson).toList(),
       );
 
   final HrRef? employee;
   final List<HrLeaveType> leaveTypes;
   final List<HrBalance> balances;
   final HrPermissionUsage? permissions;
+
+  /// Active types; an empty list means the kind is filed without one.
+  final List<HrPermissionType> permissionTypes;
+
+  /// Each permission type's use in the period, by its id.
+  final Map<String, ({int minutes, int count})> permissionTypeUsage;
+  final List<HrMissionType> missionTypes;
 }
 
 class HrRequest {
@@ -726,6 +806,9 @@ class HrRequest {
     required this.version,
     this.employee,
     this.leaveType,
+    this.permissionType,
+    this.missionType,
+    this.destination,
     this.toDate,
     this.fromTime,
     this.toTime,
@@ -739,6 +822,7 @@ class HrRequest {
     this.reviewNote,
     this.attachmentName,
     this.decidable = false,
+    this.waitingStep,
   });
 
   factory HrRequest.fromJson(Map<String, dynamic> json) => HrRequest(
@@ -746,6 +830,9 @@ class HrRequest {
     employee: HrRef.from(json['employee']),
     requestType: json['requestType']?.toString() ?? 'LEAVE',
     leaveType: HrRef.from(json['leaveType']),
+    permissionType: HrRef.from(json['permissionType']),
+    missionType: HrRef.from(json['missionType']),
+    destination: _text(json['destination']),
     fromDate: json['fromDate']?.toString() ?? '',
     toDate: _text(json['toDate']),
     fromTime: _text(json['fromTime']),
@@ -765,6 +852,7 @@ class HrRequest {
     attachmentRequired: json['attachmentRequired'] == true,
     decidable: json['decidable'] == true,
     cancellable: json['cancellable'] == true,
+    waitingStep: _text(json['waitingStep']),
     version: _int(json['version']),
   );
 
@@ -773,7 +861,16 @@ class HrRequest {
   final String id;
   final HrRef? employee;
   final HrRef? leaveType;
+  final HrRef? permissionType;
+  final HrRef? missionType;
+
+  /// Where a mission goes.
+  final String? destination;
   final String fromDate;
+
+  /// The type's name (leave, permission or mission type), when it has one.
+  String? get typeName =>
+      leaveType?.name ?? permissionType?.name ?? missionType?.name;
   final String? toDate;
   final String? fromTime;
   final String? toTime;
@@ -792,6 +889,9 @@ class HrRequest {
   final bool attachmentRequired;
   final bool decidable;
   final bool cancellable;
+
+  /// The approval-chain step it waits at; null outside a chain.
+  final String? waitingStep;
   final int version;
 }
 

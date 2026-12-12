@@ -488,7 +488,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('09:41'), findsOneWidget);
+    expect(find.text('9:41 ص'), findsOneWidget);
     expect(find.text('الأربعاء 28 أكتوبر 2026'), findsOneWidget);
   });
 
@@ -500,7 +500,8 @@ void main() {
       _app(AttendanceLogScreen(repository: _FakeHrRepository())),
     );
     await tester.pumpAndSettle();
-    expect(find.text('سجل الحضور'), findsOneWidget);
+    // The title, and the check-in column of the days table.
+    expect(find.text('الحضور'), findsWidgets);
     expect(find.text('أكتوبر 2026'), findsOneWidget);
     expect(find.text('غياب'), findsOneWidget);
     expect(find.text('بصمة ناقصة'), findsOneWidget);
@@ -949,7 +950,7 @@ void main() {
       });
       final drawer = find.byType(Drawer);
       for (final label in [
-        'سجل الحضور',
+        'الحضور',
         'الطلبات',
         'قسائم المرتب',
         'ملف الموظف',
@@ -983,7 +984,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.descendant(of: drawer, matching: find.text('سجل الحضور')),
+        find.descendant(of: drawer, matching: find.text('الحضور')),
         findsOneWidget,
       );
     });

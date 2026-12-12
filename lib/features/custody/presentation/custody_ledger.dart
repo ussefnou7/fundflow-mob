@@ -14,6 +14,7 @@ import '../../../core/widgets/app_text_field.dart';
 import '../../../core/widgets/app_dialogs.dart';
 import '../data/custody_repository.dart';
 import '../domain/custody_models.dart';
+import '../../../core/format/app_time.dart';
 
 /// How a ledger row reads to one viewer: icon, colours, label and signed amount.
 class LedgerLook {
@@ -1110,7 +1111,5 @@ String costDirectionLabel(String? value) => switch (value) {
 String dateTimeLabel(String value) {
   final date = DateTime.tryParse(value)?.toLocal();
   if (date == null) return value;
-  final hour = date.hour.toString().padLeft(2, '0');
-  final minute = date.minute.toString().padLeft(2, '0');
-  return '${shortDate(value)} · $hour:$minute';
+  return '${shortDate(value)} · ${appTime(date)}';
 }

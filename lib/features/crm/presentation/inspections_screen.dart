@@ -7,6 +7,7 @@ import '../../../core/widgets/app_screen.dart';
 import '../data/crm_repository.dart';
 import '../domain/crm_models.dart';
 import 'inspection_detail_screen.dart';
+import '../../../core/format/app_time.dart';
 
 class InspectionsScreen extends StatefulWidget {
   const InspectionsScreen({
@@ -123,6 +124,5 @@ String _dateTime(String value) {
   if (date == null) return '—';
   return '${date.day.toString().padLeft(2, '0')}/'
       '${date.month.toString().padLeft(2, '0')}/${date.year}  '
-      '${date.hour.toString().padLeft(2, '0')}:'
-      '${date.minute.toString().padLeft(2, '0')}';
+      '${appTime(date)}';
 }

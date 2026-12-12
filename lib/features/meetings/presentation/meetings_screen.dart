@@ -10,6 +10,7 @@ import '../data/meetings_repository.dart';
 import '../../crm/domain/crm_models.dart';
 import '../domain/meeting_models.dart';
 import 'meetings_section.dart';
+import '../../../core/format/app_time.dart';
 
 class MeetingsScreen extends StatefulWidget {
   const MeetingsScreen({super.key, required this.repository});
@@ -87,8 +88,7 @@ class _MeetingsScreenState extends State<MeetingsScreen> {
     if (date == null) return '—';
     return '${date.day.toString().padLeft(2, '0')}/'
         '${date.month.toString().padLeft(2, '0')}/${date.year} '
-        '${date.hour.toString().padLeft(2, '0')}:'
-        '${date.minute.toString().padLeft(2, '0')}';
+        '${appTime(date)}';
   }
 }
 
@@ -159,15 +159,13 @@ class _MeetingDetail extends StatelessWidget {
     String one(String value) {
       final date = serverWallTime(value);
       if (date == null) return '—';
-      String two(int part) => part.toString().padLeft(2, '0');
-      return '${date.day}/${date.month}/${date.year} ${two(date.hour)}:${two(date.minute)}';
+      return '${date.day}/${date.month}/${date.year} ${appTime(date)}';
     }
 
     final startText = one(start);
     if (end == null || end.isEmpty) return startText;
     final endDate = serverWallTime(end);
     if (endDate == null) return startText;
-    String two(int part) => part.toString().padLeft(2, '0');
-    return '$startText — ${two(endDate.hour)}:${two(endDate.minute)}';
+    return '$startText — ${appTime(endDate)}';
   }
 }

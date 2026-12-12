@@ -16,6 +16,7 @@ import '../../../core/widgets/app_stat_card.dart';
 import '../data/crm_repository.dart';
 import '../domain/crm_models.dart';
 import 'inspection_detail_screen.dart';
+import '../../../core/format/app_time.dart';
 
 class InspectionDashboardScreen extends StatefulWidget {
   const InspectionDashboardScreen({
@@ -230,9 +231,7 @@ class _ScheduleRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final date = serverWallTime(row.scheduledAt);
-    final time = date == null
-        ? '—'
-        : '${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
+    final time = appTime(date);
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -242,10 +241,11 @@ class _ScheduleRow extends StatelessWidget {
           child: Row(
             children: [
               SizedBox(
-                width: 49,
+                width: 64,
                 child: Text(
                   time,
-                  textDirection: TextDirection.ltr,
+                  maxLines: 1,
+                  softWrap: false,
                   style: TextStyle(
                     color: context.tokens.brand,
                     fontSize: 13,

@@ -747,7 +747,7 @@ class _MeetingSheetState extends State<_MeetingSheet> {
   );
 }
 
-/// The client's data, folded by default so the tabs stay on screen.
+/// The client's data; only the dealing counters fold.
 class _ClientDataSection extends StatefulWidget {
   const _ClientDataSection({required this.lead, required this.onShowSection});
   final CrmLeadDetail lead;
@@ -850,7 +850,6 @@ class _ClientDataSectionState extends State<_ClientDataSection> {
                               ('إلغاء من العميل', b.clientCancellations, 0),
                               ('تأجيل من العميل', b.clientReschedules, 0),
                               ('إلغاء من الشركة', b.companyCancellations, 0),
-                              ('لم يحضر', b.noShows, 0),
                               ('لم يرد', b.noAnswers, 1),
                             ])
                               GestureDetector(

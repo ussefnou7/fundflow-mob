@@ -104,6 +104,9 @@ class HrRequestInput {
     required this.requestType,
     required this.fromDate,
     this.leaveTypeId,
+    this.permissionTypeId,
+    this.missionTypeId,
+    this.destination,
     this.toDate,
     this.fromTime,
     this.toTime,
@@ -114,6 +117,9 @@ class HrRequestInput {
   final String requestType;
   final String fromDate;
   final String? leaveTypeId;
+  final String? permissionTypeId;
+  final String? missionTypeId;
+  final String? destination;
   final String? toDate;
   final String? fromTime;
   final String? toTime;
@@ -338,6 +344,11 @@ class HrRepository {
           await _client.postJson('/hr/requests/me', {
             'requestType': input.requestType,
             'leaveTypeId': input.leaveTypeId,
+            'permissionTypeId': input.permissionTypeId,
+            'missionTypeId': input.missionTypeId,
+            'destination': input.destination?.trim().isEmpty == true
+                ? null
+                : input.destination?.trim(),
             'fromDate': input.fromDate,
             'toDate': input.toDate,
             'fromTime': input.fromTime,

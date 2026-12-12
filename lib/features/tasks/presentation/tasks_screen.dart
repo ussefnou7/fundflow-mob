@@ -16,6 +16,7 @@ import '../../../core/widgets/app_toast.dart';
 import '../../../core/widgets/app_skeleton.dart';
 import '../data/tasks_repository.dart';
 import '../domain/task_models.dart';
+import '../../../core/format/app_time.dart';
 
 enum _Day { all, yesterday, today, tomorrow, pick }
 
@@ -43,7 +44,7 @@ String _moment(String? value) {
   final d = serverWallTime(value);
   if (d == null) return '—';
   return '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')} '
-      '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+      '${appTime(d)}';
 }
 
 /// «المهام»: the same tasks in every company. Everyone, a holder of TASKS_MANAGE included, sees

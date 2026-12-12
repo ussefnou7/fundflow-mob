@@ -53,6 +53,9 @@ class _RequestFormState extends State<_RequestForm> {
   late String _type = widget.initialType;
   HrRequestOptions? _options;
   String? _leaveTypeId;
+  String? _permissionTypeId;
+  String? _missionTypeId;
+  final _destination = TextEditingController();
   late DateTime _from = widget.date ?? _today;
   DateTime? _to;
   TimeOfDay? _fromTime;
@@ -99,18 +102,39 @@ class _RequestFormState extends State<_RequestForm> {
   @override
   void dispose() {
     _reason.dispose();
+    _destination.dispose();
     super.dispose();
   }
 
   HrLeaveType? get _leaveType =>
       _options?.leaveTypes.where((type) => type.id == _leaveTypeId).firstOrNull;
 
+  HrPermissionType? get _permissionType => _options?.permissionTypes
+      .where((type) => type.id == _permissionTypeId)
+      .firstOrNull;
+
+  HrMissionType? get _missionType => _options?.missionTypes
+      .where((type) => type.id == _missionTypeId)
+      .firstOrNull;
+
+  /// A mission type allowing only hours or only days decides; otherwise the
+  /// employee does.
+  bool get _missionByHours => switch (_missionType?.durationType) {
+    'HOURS' => true,
+    'DAYS' => false,
+    _ => _missionHours,
+  };
+
   /// Whole days for leave and day missions; one day with hours otherwise.
   bool get _wholeDays =>
-      _type == 'LEAVE' || (_type == 'MISSION' && !_missionHours);
+      _type == 'LEAVE' || (_type == 'MISSION' && !_missionByHours);
 
-  bool get _needsAttachment =>
-      _type == 'LEAVE' && (_leaveType?.attachmentRequired ?? false);
+  bool get _needsAttachment => switch (_type) {
+    'LEAVE' => _leaveType?.attachmentRequired ?? false,
+    'PERMISSION' => _permissionType?.attachmentRequired ?? false,
+    'MISSION' => _missionType?.attachmentRequired ?? false,
+    _ => false,
+  };
 
   String _iso(DateTime value) => formatIsoDate(value);
   String _clock(TimeOfDay value) =>
@@ -125,7 +149,7 @@ class _RequestFormState extends State<_RequestForm> {
     setState(() => _checked = true);
     if (!_form.currentState!.validate() || _timesMissing) return;
     if (_needsAttachment && _attachment == null) {
-      setState(() => _error = 'هذا النوع من الإجازات يتطلب مرفقًا');
+      setState(() => _error = 'هذا النوع يتطلب مرفقًا');
       return;
     }
     setState(() {
@@ -137,6 +161,9 @@ class _RequestFormState extends State<_RequestForm> {
         HrRequestInput(
           requestType: _type,
           leaveTypeId: _type == 'LEAVE' ? _leaveTypeId : null,
+          permissionTypeId: _type == 'PERMISSION' ? _permissionTypeId : null,
+          missionTypeId: _type == 'MISSION' ? _missionTypeId : null,
+          destination: _type == 'MISSION' ? _destination.text : null,
           fromDate: _iso(_from),
           toDate: _wholeDays ? _iso(_to ?? _from) : null,
           fromTime: _wholeDays || _fromTime == null ? null : _clock(_fromTime!),
@@ -223,8 +250,7 @@ class _RequestFormState extends State<_RequestForm> {
                     icon: requestTypeIcon(type),
                   ),
               ],
-              onChanged: (value) =>
-                  setState(() => _type = value ?? _type),
+              onChanged: (value) => setState(() => _type = value ?? _type),
             ),
             const SizedBox(height: 12),
             if (_type == 'LEAVE') ...[
@@ -248,7 +274,73 @@ class _RequestFormState extends State<_RequestForm> {
               ),
               const SizedBox(height: 12),
             ],
+            if (_type == 'PERMISSION' &&
+                (options?.permissionTypes.isNotEmpty ?? false)) ...[
+              AppSelect<String>(
+                label: 'نوع الإذن *',
+                value: _permissionTypeId,
+                enabled: !_busy,
+                placeholder: 'اختر نوع الإذن',
+                options: [
+                  for (final type in options!.permissionTypes)
+                    AppSelectOption(
+                      value: type.id,
+                      label: type.name,
+                      subtitle: _permissionText(options, type),
+                    ),
+                ],
+                onChanged: (value) => setState(() => _permissionTypeId = value),
+                validator: (value) => value == null ? 'اختر نوع الإذن' : null,
+              ),
+              const SizedBox(height: 12),
+            ],
+            if (_type == 'MISSION' &&
+                (options?.missionTypes.isNotEmpty ?? false)) ...[
+              AppSelect<String>(
+                label: 'نوع المأمورية *',
+                value: _missionTypeId,
+                enabled: !_busy,
+                placeholder: 'اختر نوع المأمورية',
+                options: [
+                  for (final type in options!.missionTypes)
+                    AppSelectOption(
+                      value: type.id,
+                      label: type.name,
+                      subtitle: switch (type.durationType) {
+                        'HOURS' => 'بالساعات',
+                        'DAYS' => 'بالأيام',
+                        _ => 'بالساعات أو الأيام',
+                      },
+                    ),
+                ],
+                onChanged: (value) => setState(() => _missionTypeId = value),
+                validator: (value) =>
+                    value == null ? 'اختر نوع المأمورية' : null,
+              ),
+              const SizedBox(height: 12),
+            ],
             if (_type == 'MISSION') ...[
+              AppTextField(
+                label: 'الجهة',
+                required: _missionType?.destinationRequired ?? false,
+                hint: (_missionType?.destinationRequired ?? false)
+                    ? null
+                    : 'اختياري',
+                controller: _destination,
+                enabled: !_busy,
+                maxLength: 200,
+                showCounter: false,
+                validator: (value) =>
+                    (_missionType?.destinationRequired ?? false) &&
+                        (value == null || value.trim().isEmpty)
+                    ? 'اكتب جهة المأمورية'
+                    : null,
+              ),
+              const SizedBox(height: 12),
+            ],
+            if (_type == 'MISSION' &&
+                (_missionType == null ||
+                    _missionType!.durationType == 'BOTH')) ...[
               AppSegmented<bool>(
                 value: _missionHours,
                 options: const [
@@ -365,7 +457,7 @@ class _RequestFormState extends State<_RequestForm> {
                   ? 'اذكر سبب نسيان البصمة'
                   : null,
             ),
-            if (_type == 'LEAVE' || _type == 'MISSION') ...[
+            if (_type != 'ATTENDANCE_CORRECTION') ...[
               const SizedBox(height: 12),
               _AttachmentField(
                 file: _attachment,
@@ -395,6 +487,24 @@ class _RequestFormState extends State<_RequestForm> {
         ),
       ),
     );
+  }
+
+  String? _permissionText(HrRequestOptions options, HrPermissionType type) {
+    final used = options.permissionTypeUsage[type.id];
+    final parts = [
+      switch (type.positionType) {
+        'DAY_START' => 'من بداية اليوم',
+        'DAY_MIDDLE' => 'وسط اليوم',
+        'DAY_END' => 'حتى نهاية اليوم',
+        _ => null,
+      },
+      if (type.maxMinutes != null) 'حتى ${type.maxMinutes} دقيقة',
+      if (type.periodMaxCount != null)
+        '${used?.count ?? 0} من ${type.periodMaxCount} مرة',
+      if (type.periodMaxMinutes != null)
+        '${used?.minutes ?? 0} من ${type.periodMaxMinutes} دقيقة',
+    ].whereType<String>();
+    return parts.isEmpty ? null : parts.join(' · ');
   }
 
   String? _balanceText(HrRequestOptions options, HrLeaveType type) {

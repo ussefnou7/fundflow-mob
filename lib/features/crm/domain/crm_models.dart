@@ -1,3 +1,5 @@
+import '../../../core/format/app_time.dart';
+
 class CrmRef {
   const CrmRef({required this.id, required this.name, this.code});
   factory CrmRef.fromJson(dynamic value) {
@@ -21,7 +23,7 @@ String crmEnglishDateTime(String? raw) {
   final value = parsed.toLocal();
   String two(int number) => number.toString().padLeft(2, '0');
   return '${two(value.day)}/${two(value.month)}/${value.year} '
-      '${two(value.hour)}:${two(value.minute)}';
+      '${appTime(value)}';
 }
 
 String crmOffsetIso(DateTime value) => value.toUtc().toIso8601String();

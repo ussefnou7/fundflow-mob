@@ -203,8 +203,7 @@ class _HrApprovalsScreenState extends State<HrApprovalsScreen> {
     if (!confirmed || !mounted) return;
     await _run(
       id: line.id,
-      send: () =>
-          widget.repository.decideTimesheetLine(line, approve: approve),
+      send: () => widget.repository.decideTimesheetLine(line, approve: approve),
       done: approve ? 'تم الاعتماد' : 'تم الرفض',
     );
   }
@@ -254,8 +253,7 @@ class _HrApprovalsScreenState extends State<HrApprovalsScreen> {
       if (request.appVersion != null) ('إصدار التطبيق', request.appVersion!),
       if (request.requestedAt != null)
         ('تاريخ الطلب', _moment(request.requestedAt!)),
-      if (request.replacesPhone != null)
-        ('يحل محل', request.replacesPhone!),
+      if (request.replacesPhone != null) ('يحل محل', request.replacesPhone!),
     ],
     tags: _requestTags(request),
     decide: (approve) => _decideRequest(request, approve: approve),
@@ -305,10 +303,8 @@ class _HrApprovalsScreenState extends State<HrApprovalsScreen> {
       AppTag(trustFlagLabel(flag), tone: AppTone.warning),
   ];
 
-  Widget _employee(HrRef? employee) => AppTableTitle(
-    title: employee?.name ?? '—',
-    subtitle: employee?.code,
-  );
+  Widget _employee(HrRef? employee) =>
+      AppTableTitle(title: employee?.name ?? '—', subtitle: employee?.code);
 
   Widget _decision(String id, void Function(bool approve) decide) =>
       AppRowDecision(
@@ -342,9 +338,7 @@ class _HrApprovalsScreenState extends State<HrApprovalsScreen> {
             if (request.appVersion != null) 'إصدار ${request.appVersion}',
           ].join(' · '),
         ),
-        Text(
-          request.requestedAt == null ? '—' : _moment(request.requestedAt!),
-        ),
+        Text(request.requestedAt == null ? '—' : _moment(request.requestedAt!)),
         _tagsCell(_requestTags(request)),
       ],
       empty: const AppEmptyState(
@@ -414,7 +408,7 @@ class _HrApprovalsScreenState extends State<HrApprovalsScreen> {
         ),
         Text(hrDayLabel(item.day.workDate)),
         Text(
-          hrRange(hrClock(item.day.checkIn), hrClock(item.day.checkOut)),
+          hrTimeRange(hrClock(item.day.checkIn), hrClock(item.day.checkOut)),
         ),
       ],
       empty: AppEmptyState(

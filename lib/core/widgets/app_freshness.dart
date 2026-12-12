@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../theme/app_theme.dart';
+import '../format/app_time.dart';
 
 class AppFreshnessNotice extends StatelessWidget {
   const AppFreshnessNotice({super.key, required this.savedAt});
@@ -11,7 +12,6 @@ class AppFreshnessNotice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final local = savedAt.toLocal();
-    final minute = local.minute.toString().padLeft(2, '0');
     return Semantics(
       liveRegion: true,
       label: 'نعرض آخر بيانات محفوظة ويجري تحديثها الآن',
@@ -29,7 +29,7 @@ class AppFreshnessNotice extends StatelessWidget {
             const SizedBox(width: 6),
             Flexible(
               child: Text(
-                'آخر بيانات محفوظة ${local.hour}:$minute · جارٍ التحديث',
+                'آخر بيانات محفوظة ${appTime(local)} · جارٍ التحديث',
                 style: TextStyle(
                   color: context.tokens.ink,
                   fontSize: 11.5,

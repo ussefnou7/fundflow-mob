@@ -4,12 +4,13 @@ import 'package:pdf/widgets.dart' as pw;
 
 import '../../../core/time/server_clock.dart';
 import '../domain/crm_models.dart';
+import '../../../core/format/app_time.dart';
 
 String inspectionAppointment(String value) {
   final date = serverWallTime(value);
   if (date == null) return '—';
   String two(int value) => value.toString().padLeft(2, '0');
-  return '${two(date.day)}/${two(date.month)}/${date.year} · ${two(date.hour)}:${two(date.minute)}';
+  return '${two(date.day)}/${two(date.month)}/${date.year} · ${appTime(date)}';
 }
 
 /// The printed inspection form, the same paper the web prints

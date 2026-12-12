@@ -388,7 +388,7 @@ class _HrRequestsScreenState extends State<HrRequestsScreen> {
   }
 
   Widget _requestTitle(HrRequest request) => AppTableTitle(
-    title: request.leaveType?.name ?? requestTypeLabel(request.requestType),
+    title: request.typeName ?? requestTypeLabel(request.requestType),
     subtitle: requestPeriod(request),
   );
 }
@@ -397,7 +397,7 @@ String requestPeriod(HrRequest r) {
   if (r.fromTime != null) {
     final time = r.toTime == null
         ? hrTime(r.fromTime)
-        : hrRange(hrTime(r.fromTime), hrTime(r.toTime));
+        : hrTimeRange(hrTime(r.fromTime), hrTime(r.toTime));
     return '${hrDate(r.fromDate)} · $time';
   }
   if (r.toDate == null || r.toDate == r.fromDate) return hrDate(r.fromDate);
@@ -493,9 +493,13 @@ class _RequestDetailState extends State<_RequestDetail> {
         ('الموظف', '${r.employee!.name} · ${r.employee!.code}'),
       ('نوع الطلب', requestTypeLabel(r.requestType)),
       if (r.leaveType != null) ('نوع الإجازة', r.leaveType!.name),
+      if (r.permissionType != null) ('نوع الإذن', r.permissionType!.name),
+      if (r.missionType != null) ('نوع المأمورية', r.missionType!.name),
+      if (r.destination != null) ('الجهة', r.destination!),
       ('الفترة', requestPeriod(r)),
       if (requestExtent(r) != null) ('المدة', requestExtent(r)!),
       if (r.punchType != null) ('البصمة', punchTypeLabel(r.punchType!)),
+      if (r.waitingStep != null) ('في دورة الموافقة عند', r.waitingStep!),
       ('السبب', r.reason?.isNotEmpty == true ? r.reason! : '—'),
       if (r.attachmentName != null) ('المرفق', r.attachmentName!),
       if (r.createdAt != null)
@@ -512,7 +516,7 @@ class _RequestDetailState extends State<_RequestDetail> {
     ];
     return AppSheetScaffold(
       title: 'تفاصيل الطلب',
-      subtitle: r.leaveType?.name ?? requestTypeLabel(r.requestType),
+      subtitle: r.typeName ?? requestTypeLabel(r.requestType),
       closeEnabled: !_busy,
       footer: widget.allowDecision
           ? AppSheetActions(

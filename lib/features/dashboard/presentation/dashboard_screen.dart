@@ -14,6 +14,9 @@ import '../../../core/widgets/app_table.dart';
 import '../../custody/domain/custody_models.dart' show money;
 import '../data/dashboard_repository.dart';
 import '../domain/dashboard_models.dart';
+import '../../../core/format/app_time.dart';
+import '../../../core/navigation/app_page_route.dart';
+import 'team_day_screen.dart';
 
 /// Shell page labels the board opens; they must match the drawer's labels.
 abstract final class BoardTargets {
@@ -30,6 +33,10 @@ abstract final class BoardTargets {
   static const inspections = 'المعاينات';
   static const followUps = 'متابعات اليوم';
   static const meetings = 'الاجتماعات';
+  static const attendance = 'الحضور';
+  static const hrRequests = 'الطلبات';
+  static const tasks = 'المهام';
+  static const custody = 'العهدة';
 }
 
 const _months = [
@@ -144,6 +151,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
               today: board.today,
             ),
           if (board.crm != null) _CrmSection(crm: board.crm!, onOpen: open),
+          if (board.hr != null)
+            _HrSection(
+              hr: board.hr!,
+              onOpen: open,
+              repository: widget.repository,
+            ),
           const SizedBox(height: AppSpace.lg),
         ],
       ],
@@ -154,6 +167,217 @@ class _DashboardScreenState extends State<DashboardScreen> {
 /// Board money is rounded for reading: no ".00".
 AppValue _boardMoney(String amount, {String currency = ''}) =>
     AppValue.money(amount, currency: currency, dropZeroDecimals: true);
+
+// ---------------------------------------------------------------- the employee's board
+
+/// لوحة المتابعة for everyone who is not a manager: their attendance today,
+/// their tasks, their requests, their custody and, for a quality engineer,
+/// the review queue. Each card opens its own page.
+class MyBoardScreen extends StatefulWidget {
+  const MyBoardScreen({
+    super.key,
+    required this.repository,
+    required this.onOpen,
+    required this.reviewLabel,
+  });
+  final DashboardRepository repository;
+  final ValueChanged<String> onOpen;
+
+  /// The page that holds the quality engineer's review queue.
+  final String reviewLabel;
+
+  @override
+  State<MyBoardScreen> createState() => _MyBoardScreenState();
+}
+
+class _MyBoardScreenState extends State<MyBoardScreen> {
+  MyBoard? _board;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _error = null);
+    try {
+      final board = await widget.repository.mine();
+      if (mounted) setState(() => _board = board);
+    } catch (error) {
+      if (mounted) setState(() => _error = error);
+    }
+  }
+
+  static String _clock(DateTime? at) => appTime(at);
+
+  static String _span(int? minutes) {
+    if (minutes == null) return '—';
+    final h = minutes ~/ 60, m = minutes % 60;
+    return h == 0 ? '$m د' : '$h س $m د';
+  }
+
+  static const _site = {
+    'INSIDE': 'داخل الموقع',
+    'OUTSIDE': 'خارج الموقع',
+    'LOCATION_OFF': 'خدمة الموقع مغلقة',
+    'NO_CONTACT': 'انقطع الاتصال',
+  };
+
+  Widget? _hero(MyAttendance? a) {
+    if (a == null) return null;
+    // The big line holds one short figure, so the time goes there and the
+    // words under it: a sentence there is cut off on a phone.
+    final value = a.firstIn == null
+        ? 'لم تبصم'
+        : a.stillIn
+        ? _clock(a.firstIn)
+        : _clock(a.lastOut);
+    final caption = a.firstIn == null
+        ? 'لم تسجّل حضورك اليوم بعد'
+        : a.stillIn
+        ? 'حاضر منذ هذا الوقت · مدة العمل ${_span(a.elapsedMinutes)}'
+        : 'وقت الانصراف · مدة العمل ${_span(a.elapsedMinutes)}';
+    final away = a.siteState != null && a.siteState != 'INSIDE';
+    void open() => widget.onOpen(BoardTargets.attendance);
+    return AppHero(
+      key: const ValueKey('attendance-hero'),
+      label: 'حضور اليوم',
+      value: AppValue.text(value),
+      caption: away ? '$caption · يصل إشعار لمديرك' : caption,
+      // The site watch's state sits at the end of the label row, so the shift
+      // keeps the whole width below.
+      status: a.siteState == null ? null : _site[a.siteState] ?? a.siteState,
+      onValueTap: open,
+      metrics: [
+        AppMetric(
+          'الوردية',
+          AppValue.text('من ${_clock(a.shiftStart)} إلى ${_clock(a.shiftEnd)}'),
+          icon: LucideIcons.clock,
+          tone: AppTone.success,
+          onTap: open,
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final board = _board;
+    final open = widget.onOpen;
+    return AppScreen(
+      title: 'لوحة المتابعة',
+      onRefresh: _load,
+      error: _error,
+      onRetry: _load,
+      hero: board == null
+          ? (_error == null ? const AppHeroPlaceholder() : null)
+          : _hero(board.attendance),
+      body: [
+        if (board == null)
+          const AppSkeletonList(rows: 2)
+        else ...[
+          if (board.team != null)
+            _HrSection(
+              hr: board.team!,
+              onOpen: open,
+              repository: widget.repository,
+            ),
+          if (board.tasks != null) ...[
+            _SectionHead(
+              'المهام',
+              link: 'المهام',
+              onLink: () => open(BoardTargets.tasks),
+            ),
+            AppStatGrid(
+              children: [
+                _mini(
+                  icon: LucideIcons.listTodo,
+                  tone: _Tone.brand,
+                  value: AppValue.count(board.tasks!.today),
+                  label: 'مهمة اليوم',
+                  onTap: () => open(BoardTargets.tasks),
+                ),
+                _mini(
+                  icon: LucideIcons.clock,
+                  tone: _Tone.danger,
+                  value: AppValue.count(board.tasks!.overdue),
+                  label: 'مهمة متأخرة',
+                  onTap: () => open(BoardTargets.tasks),
+                ),
+              ],
+            ),
+          ],
+          if (board.requests != null) ...[
+            _SectionHead(
+              'الطلبات',
+              link: 'الطلبات',
+              onLink: () => open(BoardTargets.hrRequests),
+            ),
+            AppStatGrid(
+              stretchLast: true,
+              children: [
+                _mini(
+                  icon: LucideIcons.fileClock,
+                  tone: _Tone.info,
+                  value: AppValue.count(board.requests!),
+                  label: 'طلب بانتظار الرد',
+                  onTap: () => open(BoardTargets.hrRequests),
+                ),
+              ],
+            ),
+          ],
+          if (board.custody != null) ...[
+            _SectionHead(
+              'العهدة',
+              link: 'العهدة',
+              onLink: () => open(BoardTargets.custody),
+            ),
+            AppStatGrid(
+              children: [
+                _mini(
+                  icon: LucideIcons.wallet,
+                  tone: _Tone.brand,
+                  value: _boardMoney(board.custody!.balance),
+                  label: 'الرصيد الحالي',
+                  onTap: () => open(BoardTargets.custody),
+                ),
+                _mini(
+                  icon: LucideIcons.receipt,
+                  tone: _Tone.warning,
+                  value: AppValue.count(board.custody!.pendingExpenses),
+                  label: 'مصروف بانتظار المراجعة',
+                  onTap: () => open(BoardTargets.custody),
+                ),
+              ],
+            ),
+          ],
+          if (board.review != null) ...[
+            _SectionHead(
+              'المراجعة',
+              link: widget.reviewLabel,
+              onLink: () => open(widget.reviewLabel),
+            ),
+            AppStatGrid(
+              stretchLast: true,
+              children: [
+                _mini(
+                  icon: LucideIcons.shieldCheck,
+                  tone: _Tone.warning,
+                  value: AppValue.count(board.review!),
+                  label: 'بند بانتظار المراجعة',
+                  onTap: () => open(widget.reviewLabel),
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: AppSpace.lg),
+        ],
+      ],
+    );
+  }
+}
 
 // ---------------------------------------------------------------- shared pieces
 
@@ -879,6 +1103,100 @@ class _CrmSection extends StatelessWidget {
       ),
     ],
   );
+}
+
+/// Today's attendance: the company's for its reviewers, فريقي اليوم for a
+/// direct manager. Each figure opens حضور اليوم by name, filtered to what it
+/// counts.
+class _HrSection extends StatelessWidget {
+  const _HrSection({
+    required this.hr,
+    required this.onOpen,
+    required this.repository,
+  });
+  final HrToday hr;
+  final ValueChanged<String> onOpen;
+  final DashboardRepository repository;
+
+  @override
+  Widget build(BuildContext context) {
+    void list(TeamFilter filter) => Navigator.of(context).push(
+      AppPageRoute(
+        builder: (_) => TeamDayScreen(repository: repository, initial: filter),
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        hr.team
+            ? _SectionHead(
+                'فريقي اليوم',
+                link: 'حضور اليوم',
+                onLink: () => list(TeamFilter.all),
+              )
+            : _SectionHead(
+                'الموارد البشرية اليوم',
+                link: 'الحضور',
+                onLink: () => onOpen(BoardTargets.attendance),
+              ),
+        AppStatGrid(
+          stretchLast: true,
+          children: [
+            _mini(
+              icon: LucideIcons.userCheck,
+              tone: _Tone.brand,
+              value: AppValue.count(hr.present),
+              label: 'حاضر',
+              onTap: () => list(TeamFilter.present),
+            ),
+            _mini(
+              icon: LucideIcons.userX,
+              tone: _Tone.danger,
+              value: AppValue.count(hr.absent),
+              label: 'غائب',
+              onTap: () => list(TeamFilter.absent),
+            ),
+            _mini(
+              icon: LucideIcons.clock,
+              tone: _Tone.warning,
+              value: AppValue.count(hr.late),
+              label: 'متأخر',
+              onTap: () => list(TeamFilter.late),
+            ),
+            _mini(
+              icon: LucideIcons.calendarOff,
+              tone: _Tone.info,
+              value: AppValue.count(hr.onLeave),
+              label: 'إجازة أو مأمورية',
+              onTap: () => list(TeamFilter.leave),
+            ),
+            _mini(
+              icon: LucideIcons.mapPinOff,
+              tone: _Tone.danger,
+              value: AppValue.count(hr.offSite),
+              label: 'خارج الموقع',
+              onTap: () => list(TeamFilter.offSite),
+            ),
+            _mini(
+              icon: LucideIcons.fingerprint,
+              tone: _Tone.warning,
+              value: AppValue.count(hr.heldPunches),
+              label: 'بصمة للمراجعة',
+              onTap: () => list(TeamFilter.held),
+            ),
+            if (hr.pendingRequests != null)
+              _mini(
+                icon: LucideIcons.fileClock,
+                tone: _Tone.info,
+                value: AppValue.count(hr.pendingRequests!),
+                label: 'طلب للموافقة',
+                onTap: () => onOpen(BoardTargets.hrRequests),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
 }
 
 // ---------------------------------------------------------------- custody expense trend

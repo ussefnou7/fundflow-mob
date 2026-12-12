@@ -47,13 +47,13 @@ void main() {
 
     // The client's fields show; only the dealing counters fold.
     expect(find.text('المصدر'), findsOneWidget);
-    expect(find.text('لم يحضر'), findsNothing);
+    expect(find.text('إلغاء من الشركة'), findsNothing);
     await tester.tap(find.text('سجل تعامل العميل'));
     await tester.pumpAndSettle();
-    expect(find.text('لم يحضر'), findsOneWidget);
+    expect(find.text('إلغاء من الشركة'), findsOneWidget);
     await tester.tap(find.text('سجل تعامل العميل'));
     await tester.pumpAndSettle();
-    expect(find.text('لم يحضر'), findsNothing);
+    expect(find.text('إلغاء من الشركة'), findsNothing);
 
     // Inspections: compact rows, the add button above them.
     await tester.scrollUntilVisible(

@@ -131,7 +131,8 @@ class _AttendancePunchScreenState extends State<AttendancePunchScreen> {
     if (coordinator == null) return;
     try {
       final status = await coordinator.sync(today);
-      final battery = status == SiteWatchStatus.running &&
+      final battery =
+          status == SiteWatchStatus.running &&
           await coordinator.native.batteryRestricted();
       if (mounted) {
         setState(() {
@@ -590,7 +591,7 @@ class _PunchHero extends StatelessWidget {
                 child: Text(
                   shift == null
                       ? 'لا توجد وردية اليوم'
-                      : '${shift.name} · ${hrRange(hrTime(shift.startTime), hrTime(shift.endTime))}',
+                      : '${shift.name} · ${hrTimeRange(hrTime(shift.startTime), hrTime(shift.endTime))}',
                   style: const TextStyle(
                     color: soft,
                     fontSize: 12.5,

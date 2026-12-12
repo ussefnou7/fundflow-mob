@@ -5,6 +5,7 @@ import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_table.dart';
 import '../domain/hr_models.dart';
+import '../../../core/format/app_time.dart';
 
 const _weekdays = [
   'الاثنين',
@@ -35,8 +36,7 @@ String hrWeekday(DateTime day) => _weekdays[day.weekday - 1];
 
 String two(int value) => value.toString().padLeft(2, '0');
 
-String hrClock(DateTime? value) =>
-    value == null ? '—' : '${two(value.hour)}:${two(value.minute)}';
+String hrClock(DateTime? value) => appTime(value);
 
 String hrDate(String iso) {
   final day = DateTime.tryParse(iso);
@@ -50,13 +50,22 @@ String hrDayLabel(String iso) {
   return '${hrWeekday(day)} ${two(day.day)}/${two(day.month)}';
 }
 
-/// «08:30:00» from the API → «08:30».
-String hrTime(String? value) =>
-    value == null || value.length < 5 ? (value ?? '—') : value.substring(0, 5);
+/// «08:30:00» from the API → «8:30 ص».
+String hrTime(String? value) {
+  if (value == null || value.length < 5) return value ?? '—';
+  final hour = int.tryParse(value.substring(0, 2));
+  final minute = int.tryParse(value.substring(3, 5));
+  if (hour == null || minute == null) return value.substring(0, 5);
+  return appClock(hour, minute);
+}
 
 /// A from–to range of times or dates, isolated left-to-right so Arabic text
 /// around it cannot flip it into «16:00 – 08:00».
 String hrRange(String from, String to) => '\u2066$from – $to\u2069';
+
+/// A from–to range of times: «8:00 ص – 4:00 م», kept right to left so the
+/// ص and م stay with their own times.
+String hrTimeRange(String from, String to) => '\u2067$from – $to\u2069';
 
 /// Minutes as hours and minutes: 95 → «1:35».
 String hrDuration(int minutes) => '${minutes ~/ 60}:${two(minutes % 60)}';

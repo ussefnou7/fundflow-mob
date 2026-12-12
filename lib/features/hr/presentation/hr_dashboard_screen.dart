@@ -204,10 +204,7 @@ class _HrDashboardScreenState extends State<HrDashboardScreen> {
                 if (!face.enrolled)
                   const Text('—')
                 else if (_resetting == face.employee.id)
-                  const SizedBox.square(
-                    dimension: 20,
-                    child: MonetizerLoader(),
-                  )
+                  const SizedBox.square(dimension: 20, child: MonetizerLoader())
                 else
                   AppEditButton(
                     tooltip: 'إعادة ضبط',
@@ -228,7 +225,10 @@ class _HrDashboardScreenState extends State<HrDashboardScreen> {
           ],
           if (widget.canViewPayroll) ...[
             const SizedBox(height: AppSpace.md),
-            AppTableHeader(title: 'موظفون دون أجر أساسي', count: _missing.length),
+            AppTableHeader(
+              title: 'موظفون دون أجر أساسي',
+              count: _missing.length,
+            ),
             AppDataTable<HrMissingBasic>(
               columns: const [
                 AppTableColumn('الموظف', 200),

@@ -3,6 +3,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../theme/app_theme.dart';
 import 'app_dialogs.dart';
+import '../format/app_time.dart';
 
 /// System date picker shown as a floating dialog above the current screen.
 /// It opens on [initialDate] (today when null), kept inside the range, and
@@ -234,7 +235,6 @@ class AppTimeField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final time = value;
-    String two(int part) => part.toString().padLeft(2, '0');
     return InkWell(
       borderRadius: BorderRadius.circular(AppRadius.md),
       onTap: !enabled
@@ -255,8 +255,7 @@ class AppTimeField extends StatelessWidget {
           suffixIcon: const Icon(LucideIcons.clock3, size: 18),
         ),
         child: Text(
-          time == null ? '' : '${two(time.hour)}:${two(time.minute)}',
-          textDirection: TextDirection.ltr,
+          time == null ? '' : appClock(time.hour, time.minute),
           style: const TextStyle(fontFeatures: [FontFeature.tabularFigures()]),
         ),
       ),
