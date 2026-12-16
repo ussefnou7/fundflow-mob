@@ -218,13 +218,6 @@ class _MyBoardScreenState extends State<MyBoardScreen> {
     return h == 0 ? '$m د' : '$h س $m د';
   }
 
-  static const _site = {
-    'INSIDE': 'داخل الموقع',
-    'OUTSIDE': 'خارج الموقع',
-    'LOCATION_OFF': 'خدمة الموقع مغلقة',
-    'NO_CONTACT': 'انقطع الاتصال',
-  };
-
   Widget? _hero(MyAttendance? a) {
     if (a == null) return null;
     // The big line holds one short figure, so the time goes there and the
@@ -239,16 +232,12 @@ class _MyBoardScreenState extends State<MyBoardScreen> {
         : a.stillIn
         ? 'حاضر منذ هذا الوقت · مدة العمل ${_span(a.elapsedMinutes)}'
         : 'وقت الانصراف · مدة العمل ${_span(a.elapsedMinutes)}';
-    final away = a.siteState != null && a.siteState != 'INSIDE';
     void open() => widget.onOpen(BoardTargets.attendance);
     return AppHero(
       key: const ValueKey('attendance-hero'),
       label: 'حضور اليوم',
       value: AppValue.text(value),
-      caption: away ? '$caption · يصل إشعار لمديرك' : caption,
-      // The site watch's state sits at the end of the label row, so the shift
-      // keeps the whole width below.
-      status: a.siteState == null ? null : _site[a.siteState] ?? a.siteState,
+      caption: caption,
       onValueTap: open,
       metrics: [
         AppMetric(
@@ -1169,13 +1158,6 @@ class _HrSection extends StatelessWidget {
               value: AppValue.count(hr.onLeave),
               label: 'إجازة أو مأمورية',
               onTap: () => list(TeamFilter.leave),
-            ),
-            _mini(
-              icon: LucideIcons.mapPinOff,
-              tone: _Tone.danger,
-              value: AppValue.count(hr.offSite),
-              label: 'خارج الموقع',
-              onTap: () => list(TeamFilter.offSite),
             ),
             _mini(
               icon: LucideIcons.fingerprint,

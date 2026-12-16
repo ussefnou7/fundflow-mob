@@ -110,7 +110,9 @@ Play Console → **Create app**:
 | App info and performance | — | — | لا تختار حاجة |
 | Device or other IDs | **Device or other IDs** (معرّف التثبيت ورمز الإشعارات) | Required | App functionality, Security |
 
-لا تختار: Location، Contacts، Messages، Audio، Health، Web browsing، Calendar، Files. التطبيق ما بيجمعهمش.
+من 1.2.0 ضيف Location ← Precise وApproximate (لحظة البصمة بس، App functionality)، وPhotos تشمل صور الوجه.
+
+لا تختار: Contacts، Messages، Audio، Health، Web browsing، Calendar، Files. التطبيق ما بيجمعهمش.
 
 ### Advertising ID
 **No**. التطبيق ما بيستخدمش Advertising ID، ومفيش صلاحية `AD_ID` في البناء.

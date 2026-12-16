@@ -58,7 +58,9 @@
 - **Is this data linked to the user's identity?** **Yes**، لأنه مربوط بحساب المستخدم.
 - **Is this data used for tracking?** **No**، مفيش تتبع بين التطبيقات ولا إعلانات.
 
-ما تعلّمش على: Location، Health، Contacts، Browsing، Search، Usage Data، Diagnostics، Purchases، Sensitive Info. التطبيق ما بيجمعهمش.
+من 1.2.0 ضيف كمان: Location ← **Precise Location** (لحظة البصمة بس)، و**Sensitive Info** (بصمة الوجه). التفاصيل في `docs/store-release-1.2.0.md`.
+
+ما تعلّمش على: Health، Contacts، Browsing، Search، Usage Data، Diagnostics، Purchases. التطبيق ما بيجمعهمش.
 
 بعدها **Publish**.
 

@@ -24,6 +24,9 @@ workflows:
         WEB_BASE_URL: https://fundflow-stg.up.railway.app
         # App Store Connect → App Information → Apple ID
         APP_STORE_APPLE_ID: 6839345338
+        # Leaves the "Always" location request out of geolocator (the Podfile does
+        # the same for CocoaPods builds).
+        BYPASS_PERMISSION_LOCATION_ALWAYS: "1"
       ios_signing:
         distribution_type: app_store
         bundle_identifier: com.monetizer.app

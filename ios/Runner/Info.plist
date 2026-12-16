@@ -30,7 +30,6 @@
 		<true/>
 		<key>UIBackgroundModes</key>
 		<array>
-			<string>location</string>
 			<string>remote-notification</string>
 		</array>
 		<key>NSPhotoLibraryUsageDescription</key>
@@ -39,8 +38,6 @@
 		<string>يستخدم تطبيق Monetizer الكاميرا لتصوير الفواتير وإيصالات العمليات، وتستخدم الكاميرا الأمامية لالتقاط صورة وجهك عند تسجيل بصمة الحضور والانصراف للتحقق من أنك صاحب البصمة.</string>
 		<key>NSLocationWhenInUseUsageDescription</key>
 		<string>يستخدم تطبيق Monetizer موقعك عند تسجيل بصمة الحضور والانصراف للتحقق من وجودك في موقع العمل.</string>
-		<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-		<string>يستخدم تطبيق Monetizer موقعك أثناء ساعات العمل فقط، من تسجيل الحضور حتى تسجيل الانصراف، لتنبيه مديرك إذا غادرت موقع العمل الذي سجلت منه الحضور. لا يُحفظ مسار تنقلك، ويتوقف استخدام الموقع عند تسجيل الانصراف.</string>
 		<key>NSFaceIDUsageDescription</key>
 		<string>يستخدم تطبيق Monetizer خاصية Face ID لتأمين الدخول إلى حسابك.</string>
 		<key>UIApplicationSceneManifest</key>

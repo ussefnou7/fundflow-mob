@@ -7,7 +7,7 @@ commit is 195959f.
 ## Where it lives
 
 - Dart: `lib/features/hr` (application, data, domain, presentation); tests
-  `test/hr_screens_test.dart`, `test/site_watch_test.dart`,
+  `test/hr_screens_test.dart`,
   `test/face_liveness_test.dart`, `test/face_consent_repository_test.dart`,
   goldens `test/goldens/hr_*.png`.
 - Packages: `geolocator`, `camera`, `google_mlkit_face_detection`.
@@ -18,7 +18,7 @@ commit is 195959f.
   - «لوحة الموارد البشرية» for managers (decides on phones/punches, or holds
     `HR_ATTENDANCE_REVIEW`, `HR_REQUESTS_APPROVE` or `HR_PAYROLL_VIEW`);
   - «سجل الحضور» for `HR_ATTENDANCE_PUNCH`: the punch screen opens inside it
-    («تسجيل بصمة»), with the site watch; «حضور الفريق» for managers and
+    («تسجيل بصمة»); «حضور الفريق» for managers and
     «موافقات الحضور» (`showApprovals`) for those who decide, company-wide for
     `HR_ATTENDANCE_REVIEW`. It reads `/api/hr/timesheets/team` (last 30 days)
     and decides lines through `/api/hr/timesheet-lines/{id}/approve|reject`.
@@ -67,86 +67,32 @@ current consent text (Egypt PDPL 151/2020). Server side: FundFlow
 - Tests: `test/hr_screens_test.dart` group «face consent»,
   `test/face_consent_repository_test.dart` (the endpoints and codes).
 
-## Site watch (مراقبة مغادرة الموقع)
+## Site watch (مراقبة مغادرة الموقع): taken out on 16 Dec 2026
 
-The manager hears when an employee leaves the site they punched in at, turns
-location off, or their phone goes silent, from the punch-in to the punch-out.
-Nothing is tracked: the phone sends only its distance from the site. Design:
-the Claude Docs page «تصميم تنبيه مغادرة موقع البصمة».
+The app no longer watches whether an employee leaves the site they punched in
+at. Apple refused 1.2.0 (9) on guideline 2.5.4: background location whose only
+use is tracking employees is not accepted on the App Store. It was removed on
+Android too, so both phones behave the same and Google Play needs no background
+location or foreground service declaration.
 
-Server side (FundFlow, V27): `/api/hr/site-watch/*`, company switch in HR
-settings («مراقبة مغادرة الموقع»), off by default.
+- The code (Dart, Kotlin, Swift) is in the history: commit 261717b.
+- The server and web sides are gone too: migration V38 drops its tables and
+  settings, and the boards no longer show «خارج الموقع».
+- Next idea (user, 16 Dec): reminder-like. A notification during the shift, the
+  employee opens the app and confirms where they are. Location only while the
+  app is open. Not designed yet.
 
-Code:
+## Permissions
 
-- Dart: `lib/features/hr/application/site_watch.dart` (native interface +
-  `SiteWatchCoordinator`), `presentation/site_watch_card.dart` (status card +
-  the stores' disclosure), wired in `attendance_punch_screen.dart` through the
-  optional `siteWatch:` argument. `HrToday.siteWatch` and
-  `HrRepository.siteWatchToken` carry the server's side.
-- Native: `android/app/src/main/kotlin/com/monetizer/app/sitewatch/*.kt`,
-  `ios/Runner/SiteWatch.swift`.
+Location is used only while the app is open, at the punch.
 
-The native side runs with the app closed and reports with the watch's own
-token (`X-Site-Watch-Token`), since the app's session lives only in memory.
+- Android: `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `CAMERA` (camera
+  features not required). Do not add `ACCESS_BACKGROUND_LOCATION` or
+  `FOREGROUND_SERVICE_LOCATION`.
+- iOS: `NSLocationWhenInUseUsageDescription` and `NSCameraUsageDescription`.
+  `UIBackgroundModes` holds `remote-notification` only.
+- `geolocator` can ask for "Always" by itself;
+  `BYPASS_PERMISSION_LOCATION_ALWAYS` (Podfile and `codemagic.yaml`) leaves
+  that request out of the iOS build.
 
-Location sets: the server's watch carries `sites` (the punch site first, then
-every other open site of the employee's location set, each with its id,
-lat/lng and watched radius; `HrSiteWatch.sites`). The Dart side hands them to
-the native side in `start` as `sites: [{id, name, lat, lng, radiusM}]`. The
-phone registers a circle per site (geofence id = location id on Android, up
-to 100; region `site:<id>` on iOS, up to 20, the punch site always first),
-measures its distance from every site, and is inside while inside any of
-them (`SiteWatchRules` in `SiteWatchSites.kt`, `decisive` in
-`SiteWatch.swift`: a reading blurred beyond the widest circle decides
-nothing, as on the server). Heartbeats and events send the nearest distance
-as `distanceM` plus `sites: [{locationId, distanceM}]` (nearest 50); an exit
-from one circle while still inside another is not sent. Radii, the minimum
-radius and the grace stay the server's. With no `sites` (an older server, or
-a watch saved before) the single circle is watched as before and reports
-carry `distanceM` alone. Server side: FundFlow `hr/complete` 5f9a254.
-
-### Native wiring
-
-- Android: `android/app/src/main/kotlin/com/monetizer/app/sitewatch/`,
-  registered in `MainActivity.kt` (`configureFlutterEngine`, and
-  `onRequestPermissionsResult` hands the answers to the plugin). Dependencies
-  in `android/app/build.gradle.kts`: `play-services-location:21.3.0`,
-  `core-ktx:1.13.1`. Manifest: the service (`foregroundServiceType=location`),
-  the geofence receiver and the boot receiver (`BOOT_COMPLETED`,
-  `MY_PACKAGE_REPLACED`), plus the permissions below.
-- iOS: `ios/Runner/SiteWatch.swift` in the Runner target;
-  `AppDelegate.swift` calls `SiteWatch.shared.resumeIfNeeded()` on launch
-  (iOS relaunches the app in the background for a crossing) and registers the
-  channel with the registrar of a plugin named `SiteWatch`.
-
-### Permissions
-
-Android (`AndroidManifest.xml`): `ACCESS_FINE_LOCATION`,
-`ACCESS_COARSE_LOCATION`, `CAMERA` (with `android.hardware.camera*` features
-not required), `ACCESS_BACKGROUND_LOCATION`, `FOREGROUND_SERVICE`,
-`FOREGROUND_SERVICE_LOCATION`, `RECEIVE_BOOT_COMPLETED`
-(`POST_NOTIFICATIONS` was already there).
-
-iOS (`Info.plist`): `UIBackgroundModes` gains `location`;
-`NSLocationWhenInUseUsageDescription`,
-`NSLocationAlwaysAndWhenInUseUsageDescription` and the face wording in
-`NSCameraUsageDescription` (texts in the plist).
-
-### Before a store submission with HR
-
-1. Play Console: the Location permissions declaration (background location,
-   with a short video of the feature), the foreground service type
-   declaration (location), and the Data safety answers (location and photos
-   collected, for app functionality, not shared).
-2. App Store Connect: the privacy labels (precise location and photos linked
-   to the user, app functionality) and review notes: what the watch does, a
-   test account with a site and a punch ready, and that it stops at the
-   punch-out.
-3. Privacy: the web `/privacy` page gains the paragraph matching the
-   disclosure (when location is used, what is sent, who sees it, when it
-   stops), and the face consent.
-4. Pushes: the server mutes `HR_` kinds
-   (`fundflow.firebase.muted-kind-prefixes`); lift it when HR ships.
-5. Test on real phones (see the design page's checklist), Xiaomi/Realme
-   included, before turning the site watch on for a real company.
+Store answers: `docs/store-release-1.2.0.md`.

@@ -32,7 +32,6 @@ void main() {
         'firstIn': '2026-12-12T08:04:00+02:00',
         'elapsedMinutes': 155,
         'stillIn': true,
-        'siteState': 'INSIDE',
       },
     ),
   ]) {
@@ -84,7 +83,6 @@ Map<String, dynamic> _row(
   String status, {
   String? checkIn,
   int late = 0,
-  String? site,
   bool missing = false,
 }) => {
   'employee': {'id': name, 'code': 'E-$name', 'name': name},
@@ -93,8 +91,6 @@ Map<String, dynamic> _row(
   'lateMinutes': late,
   'missingPunch': missing,
   'heldPunches': 0,
-  'siteState': site,
-  'location': site == null ? null : 'برج النخيل',
 };
 
 void _managerTests() {
@@ -119,7 +115,6 @@ void _managerTests() {
           'onLeave': 1,
           'late': 1,
           'heldPunches': 0,
-          'offSite': 1,
           'pendingRequests': 2,
           'team': true,
         },
@@ -129,18 +124,12 @@ void _managerTests() {
         'workDate': '2026-12-12',
         'team': true,
         'rows': [
-          _row(
-            'أحمد سمير',
-            'PRESENT',
-            checkIn: '2026-12-12T07:55:00+02:00',
-            site: 'INSIDE',
-          ),
+          _row('أحمد سمير', 'PRESENT', checkIn: '2026-12-12T07:55:00+02:00'),
           _row(
             'محمود علي',
             'PRESENT',
             checkIn: '2026-12-12T08:40:00+02:00',
             late: 40,
-            site: 'OUTSIDE',
           ),
           _row(
             'كريم حسن',

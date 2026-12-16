@@ -5,7 +5,6 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../../../core/config/app_config.dart';
 import '../../../core/widgets/monetizer_loader.dart';
 import '../../../core/format/arabic_search.dart';
 import '../../../core/theme/app_theme.dart';
@@ -22,7 +21,6 @@ import '../../dashboard/presentation/dashboard_screen.dart';
 import '../../crm/presentation/inspections_screen.dart';
 import '../../crm/presentation/leads_screen.dart';
 import '../../extracts/presentation/contractor_extract_screen.dart';
-import '../../hr/application/site_watch.dart';
 import '../../hr/presentation/attendance_log_screen.dart';
 import '../../hr/presentation/employee_profile_screen.dart';
 import '../../hr/presentation/hr_dashboard_screen.dart';
@@ -85,9 +83,6 @@ class _WorkspaceShellState extends State<WorkspaceShell>
   PushEvent? _pendingPushEvent;
   OverlayEntry? _foregroundNotification;
   Timer? _foregroundNotificationTimer;
-
-  /// The site watch's native side, made once for the punch screen.
-  SiteWatchCoordinator? _siteWatch;
 
   @override
   void initState() {
@@ -239,11 +234,6 @@ class _WorkspaceShellState extends State<WorkspaceShell>
           );
         }
         if (hr != null && sensors != null && canPunch) {
-          final siteWatch = _siteWatch ??= SiteWatchCoordinator(
-            native: const MethodChannelSiteWatch(),
-            issueToken: hr.siteWatchToken,
-            baseUrl: AppConfig.apiBaseUrl.replaceFirst(RegExp(r'/+$'), ''),
-          );
           pages.add(
             _ShellPage(
               'الحضور',
@@ -251,7 +241,6 @@ class _WorkspaceShellState extends State<WorkspaceShell>
               () => AttendanceLogScreen(
                 repository: hr,
                 sensors: sensors,
-                siteWatch: siteWatch,
                 showTeam: managesHr,
                 companyWide: canReviewAttendance,
                 showApprovals: hrApprovals.decides,

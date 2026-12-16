@@ -13,7 +13,6 @@ import '../../../core/widgets/app_stat_card.dart';
 import '../../../core/widgets/app_table.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../application/punch_sensors.dart';
-import '../application/site_watch.dart';
 import '../data/hr_repository.dart';
 import '../domain/hr_models.dart';
 import 'attendance_punch_screen.dart';
@@ -30,7 +29,6 @@ class AttendanceLogScreen extends StatefulWidget {
     super.key,
     required this.repository,
     this.sensors,
-    this.siteWatch,
     this.showTeam = false,
     this.companyWide = false,
     this.showApprovals = false,
@@ -40,8 +38,6 @@ class AttendanceLogScreen extends StatefulWidget {
   final HrRepository repository;
   final PunchSensors? sensors;
 
-  /// Handed to the punch screen; see docs/hr-mobile.md.
-  final SiteWatchCoordinator? siteWatch;
   final bool showTeam;
   final bool companyWide;
   final bool showApprovals;
@@ -206,7 +202,6 @@ class _AttendanceLogScreenState extends State<AttendanceLogScreen> {
       return AttendancePunchScreen(
         repository: widget.repository,
         sensors: sensors,
-        siteWatch: widget.siteWatch,
         onBack: () {
           setState(() => _punchOpen = false);
           _load();

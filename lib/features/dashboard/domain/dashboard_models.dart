@@ -257,11 +257,10 @@ class HrToday {
     required this.onLeave,
     required this.late,
     required this.heldPunches,
-    required this.offSite,
     this.pendingRequests,
     this.team = false,
   });
-  final int present, absent, onLeave, late, heldPunches, offSite;
+  final int present, absent, onLeave, late, heldPunches;
 
   /// Null without the right to decide requests.
   final int? pendingRequests;
@@ -277,7 +276,6 @@ class HrToday {
       onLeave: count('onLeave'),
       late: count('late'),
       heldPunches: count('heldPunches'),
-      offSite: count('offSite'),
       pendingRequests: (json['pendingRequests'] as num?)?.toInt(),
       team: json['team'] == true,
     );
@@ -362,15 +360,11 @@ class MyAttendance {
     this.firstIn,
     this.lastOut,
     this.elapsedMinutes,
-    this.siteState,
   });
 
   final DateTime? shiftStart, shiftEnd, firstIn, lastOut;
   final int? elapsedMinutes;
   final bool stillIn;
-
-  /// INSIDE, OUTSIDE, LOCATION_OFF or NO_CONTACT while a site watch runs.
-  final String? siteState;
 
   static DateTime? _at(Object? value) =>
       value == null ? null : DateTime.tryParse(value.toString())?.toLocal();
@@ -382,7 +376,6 @@ class MyAttendance {
     lastOut: _at(json['lastOut']),
     elapsedMinutes: (json['elapsedMinutes'] as num?)?.toInt(),
     stillIn: json['stillIn'] == true,
-    siteState: json['siteState'] as String?,
   );
 }
 
@@ -436,23 +429,11 @@ class TeamDayRow {
     this.lateMinutes = 0,
     this.missingPunch = false,
     this.heldPunches = 0,
-    this.siteState,
-    this.siteSince,
-    this.location,
   });
   final String employeeId, name, code, status;
-  final DateTime? checkIn, checkOut, siteSince;
+  final DateTime? checkIn, checkOut;
   final int lateMinutes, heldPunches;
   final bool missingPunch;
-
-  /// INSIDE, OUTSIDE, LOCATION_OFF or NO_CONTACT while a site watch runs.
-  final String? siteState;
-  final String? location;
-
-  bool get away =>
-      siteState == 'OUTSIDE' ||
-      siteState == 'LOCATION_OFF' ||
-      siteState == 'NO_CONTACT';
 
   static DateTime? _at(Object? value) =>
       value == null ? null : DateTime.tryParse(value.toString())?.toLocal();
@@ -471,9 +452,6 @@ class TeamDayRow {
       lateMinutes: (json['lateMinutes'] as num?)?.toInt() ?? 0,
       missingPunch: json['missingPunch'] == true,
       heldPunches: (json['heldPunches'] as num?)?.toInt() ?? 0,
-      siteState: json['siteState'] as String?,
-      siteSince: _at(json['siteSince']),
-      location: json['location'] as String?,
     );
   }
 }

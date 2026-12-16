@@ -9,7 +9,7 @@ import '../data/dashboard_repository.dart';
 import '../domain/dashboard_models.dart';
 
 /// What a figure on the board counts, and the list it opens.
-enum TeamFilter { all, present, absent, late, leave, offSite, held }
+enum TeamFilter { all, present, absent, late, leave, held }
 
 const _labels = {
   TeamFilter.all: 'الكل',
@@ -17,7 +17,6 @@ const _labels = {
   TeamFilter.absent: 'غائب',
   TeamFilter.late: 'متأخر',
   TeamFilter.leave: 'إجازة',
-  TeamFilter.offSite: 'خارج الموقع',
   TeamFilter.held: 'بصمة معلّقة',
 };
 
@@ -27,15 +26,7 @@ bool _keeps(TeamFilter filter, TeamDayRow r) => switch (filter) {
   TeamFilter.absent => r.status == 'ABSENT',
   TeamFilter.late => r.lateMinutes > 0,
   TeamFilter.leave => r.status == 'LEAVE' || r.status == 'MISSION',
-  TeamFilter.offSite => r.away,
   TeamFilter.held => r.heldPunches > 0,
-};
-
-const _site = {
-  'INSIDE': 'داخل الموقع',
-  'OUTSIDE': 'خارج الموقع',
-  'LOCATION_OFF': 'الموقع مغلق',
-  'NO_CONTACT': 'انقطع الاتصال',
 };
 
 AppTag _status(String status) => switch (status) {
@@ -134,7 +125,6 @@ class _TeamDayScreenState extends State<TeamDayScreen> {
                   AppTableColumn('الحالة', 104),
                   AppTableColumn('الحضور', 76),
                   AppTableColumn('الانصراف', 76),
-                  AppTableColumn('الموقع', 120),
                 ],
                 cells: (r) => [
                   AppTableTitle(title: r.name, subtitle: r.code),
@@ -144,15 +134,6 @@ class _TeamDayScreenState extends State<TeamDayScreen> {
                   ),
                   Text(appTime(r.checkIn), maxLines: 1),
                   Text(appTime(r.checkOut), maxLines: 1),
-                  r.siteState == null
-                      ? const Text('—')
-                      : Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: AppTag(
-                            _site[r.siteState] ?? r.siteState!,
-                            tone: r.away ? AppTone.danger : AppTone.success,
-                          ),
-                        ),
                 ],
               ),
             const SizedBox(height: AppSpace.xl),
