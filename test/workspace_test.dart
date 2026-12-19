@@ -148,8 +148,9 @@ class _FakeWorkspaceRepository extends WorkspaceRepository {
   final WorkspaceContext switched;
   String? selectedCompanyId;
 
+  // Returns the first context whichever company the caller asks to validate.
   @override
-  Future<WorkspaceContext> load() async => initial;
+  Future<WorkspaceContext> load({String? companyId}) async => initial;
 
   @override
   Future<WorkspaceContext> selectCompany(String companyId) async {

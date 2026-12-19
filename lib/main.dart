@@ -26,6 +26,7 @@ import 'features/workspace/application/workspace_controller.dart';
 import 'features/workspace/data/workspace_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// Binds the API and local cache to the authenticated workspace before any feature loads.
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
@@ -74,6 +75,7 @@ Future<void> main() async {
       );
     });
     client.onSessionExpired = controller.expireSession;
+    client.onCompanyAccessLost = workspace.blockCompany;
     runApp(
       FundFlowApp(
         authController: controller,

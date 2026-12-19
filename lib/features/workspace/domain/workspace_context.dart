@@ -59,12 +59,19 @@ class WorkspaceContext {
   final String tenantName;
   final bool hasTenantLogo;
 
+  /// The membership of the company this workspace selected; null before a
+  /// choice, never another membership in its place.
   WorkspaceMembership? get activeMembership {
     for (final membership in memberships) {
       if (membership.companyId == activeCompanyId) return membership;
     }
-    return memberships.isEmpty ? null : memberships.first;
+    return null;
   }
+
+  /// True when the user must pick a company before the workspace opens.
+  /// Platform admins without memberships keep the shell as before.
+  bool get needsCompanyChoice =>
+      activeCompanyId == null && (memberships.isNotEmpty || !platformAdmin);
 }
 
 class WorkspaceMembership {

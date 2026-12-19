@@ -1,4 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
+
+import '../../../core/network/api_client.dart';
 
 import '../../custody/data/custody_repository.dart';
 import '../../dashboard/data/dashboard_repository.dart';
@@ -88,16 +92,29 @@ class WorkspaceController extends ChangeNotifier {
   bool switchingCompany = false;
   String? error;
 
+  /// Why the server refused the previous company; shown with the company
+  /// choice until the user explicitly picks a company again.
+  String? companyBlockedMessage;
+
+  /// Loads the memberships without a company. A sole membership opens at
+  /// once, except after a refusal, which always waits for an explicit choice.
+  /// Approval counts load only after the company is published.
   Future<void> initialize() async {
     final generation = ++_generation;
+    final source = repository!;
     loading = true;
     error = null;
     notifyListeners();
     try {
-      final loaded = await repository!.load();
+      var loaded = await source.load();
       if (generation != _generation) return;
+      if (loaded.memberships.length == 1 && companyBlockedMessage == null) {
+        loaded = await source.selectCompany(
+          loaded.memberships.single.companyId,
+        );
+        if (generation != _generation) return;
+      }
       context = loaded;
-      _loadApprovals(generation);
     } catch (exception) {
       if (generation != _generation) return;
       error = exception.toString().replaceFirst('ApiError: ', '');
@@ -105,10 +122,50 @@ class WorkspaceController extends ChangeNotifier {
       if (generation == _generation) {
         loading = false;
         notifyListeners();
+        if (error == null && context?.activeCompanyId != null) {
+          _loadApprovals(generation);
+        }
       }
     }
   }
 
+  /// Reloads permissions and memberships for the company this workspace
+  /// already chose. A refusal blocks the workspace through the API client;
+  /// other failures keep the current workspace.
+  Future<void> reloadContext() async {
+    final companyId = context?.activeCompanyId;
+    final source = repository;
+    if (companyId == null || source == null || switchingCompany) return;
+    final generation = _generation;
+    try {
+      final loaded = await source.load(companyId: companyId);
+      if (generation != _generation || loaded.activeCompanyId != companyId) {
+        return;
+      }
+      context = loaded;
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  /// Hides the refused company's workspace at once, drops its pending results
+  /// and reloads the memberships without choosing one, even if one remains.
+  void blockCompany(String code) {
+    // Selection can fail before the first company has been published.
+    if (context?.activeCompanyId == null && !loading && !switchingCompany) {
+      return;
+    }
+    companyBlockedMessage =
+        companyAccessMessages[code] ??
+        companyAccessMessages['COMPANY_REQUIRED'];
+    context = null;
+    switchingCompany = false;
+    workflowApprovals = const WorkflowInboxCount();
+    hrApprovals = const HrApprovalSummary();
+    unawaited(initialize());
+  }
+
+  /// Opens the chosen company in this workspace only and clears any refusal
+  /// notice; badges load after the API and cache follow the new company.
   Future<bool> selectCompany(String companyId) async {
     if (context?.activeCompanyId == companyId || switchingCompany) return true;
     final generation = ++_generation;
@@ -121,10 +178,10 @@ class WorkspaceController extends ChangeNotifier {
       final loaded = await source.selectCompany(companyId);
       if (generation != _generation) return false;
       context = loaded;
+      companyBlockedMessage = null;
       // The previous company's count must not show against the new one.
       workflowApprovals = const WorkflowInboxCount();
       hrApprovals = const HrApprovalSummary();
-      _loadApprovals(generation);
       return true;
     } catch (exception) {
       if (generation != _generation) return false;
@@ -134,16 +191,22 @@ class WorkspaceController extends ChangeNotifier {
       if (generation == _generation) {
         switchingCompany = false;
         notifyListeners();
+        if (error == null && generation == _generation) {
+          _loadApprovals(generation);
+        }
       }
     }
   }
 
   /// After a decision or a notification: the drawer's count follows.
   Future<void> refreshApprovals() async {
+    if (context?.activeCompanyId == null) return;
+    final generation = _generation;
     final counts = await Future.wait<Object>([
       _workflowApprovals(),
       _hrApprovals(),
     ]);
+    if (generation != _generation) return;
     workflowApprovals = counts[0] as WorkflowInboxCount;
     hrApprovals = counts[1] as HrApprovalSummary;
     notifyListeners();
@@ -191,6 +254,7 @@ class WorkspaceController extends ChangeNotifier {
     }
   }
 
+  /// Forgets the workspace, its company choice and any refusal on sign-out.
   void reset() {
     _generation++;
     workflowApprovals = const WorkflowInboxCount();
@@ -198,6 +262,7 @@ class WorkspaceController extends ChangeNotifier {
     loading = false;
     context = null;
     error = null;
+    companyBlockedMessage = null;
     switchingCompany = false;
     notifyListeners();
   }

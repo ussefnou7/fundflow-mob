@@ -84,34 +84,71 @@ class _WorkspaceShellState extends State<WorkspaceShell>
   OverlayEntry? _foregroundNotification;
   Timer? _foregroundNotificationTimer;
 
+  /// Loads the memberships once and starts listening for refused companies.
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    widget.workspace.addListener(_followCompany);
     if (widget.workspace.context == null && !widget.workspace.loading) {
       widget.workspace.initialize();
     }
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _loadNotifications();
-      _onPushEvent();
-    });
     widget.pushNotifications?.addListener(_onPushEvent);
-    widget.pushNotifications?.bindAuthenticatedUser();
+    _followCompany();
   }
 
+  /// Stops the workspace, push and lifecycle listeners.
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    widget.workspace.removeListener(_followCompany);
     widget.pushNotifications?.removeListener(_onPushEvent);
     _dismissForegroundNotification();
     super.dispose();
   }
 
+  bool _companyRefused = false;
+  String? _notificationCompany;
+
+  /// Starts inbox work only after selection and hides all open forms on access loss.
+  void _followCompany() {
+    final company = widget.workspace.context?.activeCompanyId;
+    if (_notificationCompany != company) {
+      _notificationCompany = company;
+      _notificationCount = 0;
+      _pageCache.clear();
+      _pendingTarget = null;
+      if (company != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || _notificationCompany != company) return;
+          _loadNotifications();
+          _onPushEvent();
+          widget.pushNotifications?.bindAuthenticatedUser();
+        });
+      }
+    }
+    final refused = widget.workspace.companyBlockedMessage != null;
+    if (refused && !_companyRefused && mounted) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      _dismissForegroundNotification();
+      setState(() {
+        _pageCache.clear();
+        _index = 0;
+        _pageHistory.clear();
+        _selectedOwner = null;
+      });
+    }
+    _companyRefused = refused;
+  }
+
+  /// On return to the app, refreshes counts and the chosen company's context
+  /// so revoked access or changed permissions show without a restart.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _loadNotifications();
       unawaited(widget.workspace.refreshApprovals());
+      unawaited(widget.workspace.reloadContext());
     }
   }
 
@@ -120,6 +157,17 @@ class _WorkspaceShellState extends State<WorkspaceShell>
     return ListenableBuilder(
       listenable: widget.workspace,
       builder: (context, _) {
+        final choiceContext = widget.workspace.context;
+        if (widget.workspace.companyBlockedMessage != null ||
+            (choiceContext?.needsCompanyChoice ?? false)) {
+          return _CompanyChoiceScreen(
+            workspace: widget.workspace,
+            onSelected: _selectCompany,
+            onLogout: widget.auth.submitting
+                ? null
+                : () => unawaited(_logout()),
+          );
+        }
         if (widget.workspace.loading && widget.workspace.context == null) {
           return const Scaffold(body: Center(child: MonetizerLoader()));
         }
@@ -716,15 +764,9 @@ class _WorkspaceShellState extends State<WorkspaceShell>
               },
               onLogout: widget.auth.submitting
                   ? null
-                  : () async {
+                  : () {
                       _scaffoldKey.currentState?.closeDrawer();
-                      final push = widget.pushNotifications;
-                      final auth = widget.auth;
-                      final workspace = widget.workspace;
-                      final unbind = push?.unbindAuthenticatedUser();
-                      final logout = auth.logout();
-                      workspace.reset();
-                      await Future.wait<void>([?unbind, logout]);
+                      unawaited(_logout());
                     },
             ),
             body: AppEdgeBack(
@@ -933,6 +975,18 @@ class _WorkspaceShellState extends State<WorkspaceShell>
     }
   }
 
+  /// Signs out from the drawer or the company choice, unbinding push first.
+  Future<void> _logout() async {
+    final push = widget.pushNotifications;
+    final auth = widget.auth;
+    final workspace = widget.workspace;
+    final unbind = push?.unbindAuthenticatedUser();
+    final logout = auth.logout();
+    workspace.reset();
+    await Future.wait<void>([?unbind, logout]);
+  }
+
+  /// Opens the chosen company with fresh pages; a refusal stays on screen.
   Future<void> _selectCompany(String companyId) async {
     if (!mounted) return;
     final changed = await widget.workspace.selectCompany(companyId);
@@ -944,7 +998,6 @@ class _WorkspaceShellState extends State<WorkspaceShell>
         _pageHistory.clear();
         _selectedOwner = null;
       });
-      _loadNotifications();
       return;
     }
     showAppToast(
@@ -954,16 +1007,23 @@ class _WorkspaceShellState extends State<WorkspaceShell>
     );
   }
 
+  // Ignore counts that arrive after the tab has lost or changed its company.
   Future<void> _loadNotifications() async {
+    final company = _notificationCompany;
+    if (company == null) return;
     final repository = widget.workspace.notifications;
     if (repository == null) return;
     try {
       final inbox = await repository.inbox(size: 1);
-      if (mounted) setState(() => _notificationCount = inbox.unreadCount);
+      if (mounted && _notificationCompany == company) {
+        setState(() => _notificationCount = inbox.unreadCount);
+      }
     } catch (_) {}
   }
 
+  // Keep notifications pending while the user is selecting an available company.
   void _onPushEvent() {
+    if (_notificationCompany == null) return;
     final event = widget.pushNotifications?.takeEvent();
     if (event == null || !mounted) return;
     _loadNotifications();
@@ -2348,6 +2408,99 @@ class _CompanyMenuState extends State<_CompanyMenu> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The workspace before a company is open: the refusal notice, the user's
+/// companies to pick from, or no access when there are none. Logout stays
+/// available in every state.
+class _CompanyChoiceScreen extends StatelessWidget {
+  const _CompanyChoiceScreen({
+    required this.workspace,
+    required this.onSelected,
+    required this.onLogout,
+  });
+
+  final WorkspaceController workspace;
+  final ValueChanged<String> onSelected;
+  final VoidCallback? onLogout;
+
+  /// Shows the refusal first, then the state of the membership list.
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final refusal = workspace.companyBlockedMessage;
+    return Scaffold(
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(AppSpace.xl),
+          children: [
+            Text('اختيار الشركة', style: context.text.screenTitle),
+            const SizedBox(height: 14),
+            if (refusal != null) ...[
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppTokens.warningTint,
+                  borderRadius: BorderRadius.circular(AppRadius.md),
+                  border: Border.all(
+                    color: AppTokens.warning.withValues(alpha: .4),
+                  ),
+                ),
+                child: Text(refusal, style: context.text.body),
+              ),
+              const SizedBox(height: 14),
+            ],
+            _membershipChoice(context, tokens),
+            const SizedBox(height: 18),
+            OutlinedButton.icon(
+              onPressed: onLogout,
+              icon: const Icon(LucideIcons.logOut, size: 18),
+              label: const Text('تسجيل الخروج'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// A loader while memberships refresh, a retry on failure, no access for
+  /// an account without companies, otherwise one row per company.
+  Widget _membershipChoice(BuildContext context, AppTokens tokens) {
+    final memberships = workspace.context?.memberships;
+    if (workspace.loading || workspace.switchingCompany) {
+      return const Center(child: MonetizerLoader());
+    }
+    if (memberships == null) {
+      return MessagePanel(
+        message: workspace.error ?? 'تعذر تحميل الشركات المتاحة.',
+        onRetry: workspace.initialize,
+      );
+    }
+    if (memberships.isEmpty) {
+      return Text(
+        'لا توجد شركة متاحة لحسابك. تواصل مع مسؤول النظام.',
+        style: context.text.body,
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('اختر الشركة التي تريد العمل عليها.', style: context.text.caption),
+        const SizedBox(height: 8),
+        for (final membership in memberships)
+          Card(
+            child: ListTile(
+              leading: Icon(LucideIcons.building2, color: tokens.brandStrong),
+              title: Text(membership.companyName),
+              subtitle: membership.subtitle == null
+                  ? null
+                  : Text(membership.subtitle!),
+              onTap: () => onSelected(membership.companyId),
+            ),
+          ),
+      ],
     );
   }
 }

@@ -404,6 +404,7 @@ class _Gateway implements AuthGateway {
 class _DelayedWorkspace extends WorkspaceRepository {
   _DelayedWorkspace(super.client);
   final reply = Completer<WorkspaceContext>();
+  // Holds the context reply until the test releases it, for any company.
   @override
-  Future<WorkspaceContext> load() => reply.future;
+  Future<WorkspaceContext> load({String? companyId}) => reply.future;
 }

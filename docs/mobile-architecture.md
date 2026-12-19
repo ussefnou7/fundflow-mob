@@ -17,9 +17,9 @@ viewport. Do not add refresh buttons to page headers.
 
 Primary navigation uses an RTL side drawer, matching the web application. The
 drawer shows the active company and lets users switch between their available
-company memberships. A company change is sent to
-`POST /api/organization/context/company`, then the organization context and all
-company-scoped mobile screens are reloaded.
+company memberships. The choice lives only in this workspace's memory (see
+[Company selection](#company-selection)); the company-scoped screens are
+rebuilt for the new company.
 
 ## Authorization
 
@@ -64,3 +64,42 @@ app storage until their owning operation succeeds.
 Before device reset or logout, the app must report unsynchronized operations.
 Resetting a device credential does not silently delete business data waiting in
 the outbox.
+
+## Company selection
+
+The server stores no selected company. Each workspace (`WorkspaceController`
+with its `ApiClient`) selects one in memory; nothing is persisted, so a restart
+or a new login chooses again.
+
+| Step | Request | Result |
+| --- | --- | --- |
+| Discover | `GET /api/organization/context` without `X-Company-Id` | memberships, `activeCompanyId: null` |
+| Validate a choice | `POST /api/organization/context/company` `{companyId}` | `204`, nothing stored |
+| Open the company | `GET /api/organization/context` with `X-Company-Id` | the same company as `activeCompanyId`, its permissions |
+
+- After login: no memberships shows «لا توجد شركة متاحة لحسابك» with logout;
+  one membership is validated and opened at once; several show «اختيار الشركة».
+  A platform admin without memberships keeps the shell as before.
+- If membership ends during automatic selection, refresh the list once and
+  wait for an explicit choice even if only one company remains.
+- A switch validates the new company, then loads its context. The previous
+  company's pages, counts and pending replies are dropped.
+- `WorkspaceController.reloadContext` (on app resume) loads the context again
+  with the current company in `X-Company-Id`, so permission changes apply and
+  revoked access is detected without changing company.
+
+## Expected company on API requests
+
+The workspace listener updates the API company and cache before loading approval counts. The client captures the company before CSRF or file preparation and sends it in `X-Company-Id` on every company request, including file uploads and downloads. Authentication (`/auth/`), platform (`/platform/`) and the two context routes above go without the header unless the workspace validates an explicit company. A local switch during CSRF preparation cancels the write, and any company reply that arrives after a switch is discarded (`ApiClient.companyId` advances a generation). Reopen the form under the intended company; nothing is resubmitted. Existing financial receipt keys remain scoped to the account and company.
+
+`ApiClient._rejectCompanyResponse` handles refusals for every request:
+
+| Reply | Effect |
+| --- | --- |
+| `400 COMPANY_REQUIRED`, `403 COMPANY_ACCESS_REVOKED`, `403 COMPANY_INACTIVE` | The client drops the company and calls `onCompanyAccessLost`. `WorkspaceController.blockCompany` hides the workspace at once, the shell closes open sheets and dialogs, and the Arabic explanation from `companyAccessMessages` is shown. Memberships are refreshed and the user must pick a company even if only one remains; logout stays available. The request throws `CompanyAccessException` and is never retried, financial writes included. |
+| `403 PERMISSION_DENIED` | Only that action fails with the server message; the workspace stays open. |
+| `401` (`SESSION_EXPIRED`) | The session is cleared and the login screen opens. |
+
+Other errors, including `409` replies, remain ordinary action errors.
+
+Run `flutter test test/company_access_test.dart test/company_request_test.dart test/security_regression_test.dart test/workspace_test.dart` to check company selection, refusals, context changes and financial retries.

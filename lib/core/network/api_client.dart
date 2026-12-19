@@ -42,7 +42,22 @@ class ApiClient {
   final CookieJar cookieJar;
   final RequestKeys? requestKeys;
   String? operationScope;
-  String? companyId;
+  String? _companyId;
+  int _companyGeneration = 0;
+
+  /// Called after the server refuses the workspace company with one of
+  /// [companyAccessMessages]; the client has already dropped the company.
+  void Function(String code)? onCompanyAccessLost;
+
+  /// The company selected in this workspace's memory, sent as `X-Company-Id`.
+  String? get companyId => _companyId;
+
+  /// Selects another company and makes pending company responses stale.
+  set companyId(String? value) {
+    if (value == _companyId) return;
+    _companyId = value;
+    _companyGeneration++;
+  }
 
   bool _financialCreation(String path) =>
       path == '/custody/expenses' ||
@@ -56,12 +71,19 @@ class ApiClient {
         r'^/treasuries/[^/]+/(movements|direct-expenses|returns)$',
       ).hasMatch(path);
 
+  // Keep receipt keys and uploaded files bound to the company that initiated the write.
   Future<Response<dynamic>> _write(
     String path,
     Object payload,
+    Map<String, String> headers,
     Future<Response<dynamic>> Function(Map<String, String>) send, {
     List<String> files = const [],
   }) async {
+    if (headers['X-Company-Id'] != _expectedCompany(path)) {
+      throw const ApiConnectionException(
+        'تغيرت الشركة النشطة. أعد فتح النموذج.',
+      );
+    }
     final keys = requestKeys;
     if (!_financialCreation(path) || keys == null) return send(const {});
     final scope = operationScope;
@@ -84,15 +106,14 @@ class ApiClient {
       );
     }
     try {
-      final response = await send({
-        'Idempotency-Key': key,
-        'X-Company-Id': company,
-      });
+      final response = await send({'Idempotency-Key': key});
       final status = response.statusCode ?? 0;
       if (status >= 200 && status < 300) {
         await keys.complete(identity);
       }
       return response;
+    } on CompanyAccessException {
+      rethrow;
     } on ApiConnectionException {
       throw const ApiConnectionException(
         'لم يتأكد وصول العملية. أعد المحاولة بنفس البيانات للتحقق دون تكرارها، أو راجع السجل قبل إنشاء عملية بديلة.',
@@ -128,98 +149,151 @@ class ApiClient {
     );
   }
 
-  Future<Response<dynamic>> get(String path) =>
-      _networkRequest(() => dio.get<dynamic>('/api$path'));
+  // Session, platform and company discovery requests work before a company is chosen.
+  static bool _isCompanyRoute(String path) {
+    final route = path.split('?').first;
+    return !(route.startsWith('/auth/') ||
+        route.startsWith('/platform/') ||
+        route == '/organization/context' ||
+        route == '/organization/context/company');
+  }
 
+  // The company a route must carry, or null for routes outside any company.
+  String? _expectedCompany(String path) =>
+      _isCompanyRoute(path) ? companyId : null;
+
+  // Bind the request to the current workspace before any asynchronous preparation.
+  Map<String, String> _companyHeaders(String path) {
+    final expected = _expectedCompany(path);
+    return {'X-Company-Id': ?expected};
+  }
+
+  // Reject a change of account or company while retrieving the CSRF token.
+  Future<Map<String, String>> _writeHeaders(String path) async {
+    final generation = _generation;
+    final headers = _companyHeaders(path);
+    final csrf = await _csrfToken();
+    if (generation != _generation ||
+        headers['X-Company-Id'] != _expectedCompany(path)) {
+      throw const ApiConnectionException(
+        'تغير الحساب أو الشركة. أعد فتح النموذج.',
+      );
+    }
+    return {...headers, csrf.headerName: csrf.token};
+  }
+
+  /// Read data for the company shown in this workspace. [explicitCompanyId]
+  /// asks a discovery route to validate that company instead of omitting it.
+  Future<Response<dynamic>> get(String path, {String? explicitCompanyId}) =>
+      _networkRequest(
+        () => dio.get<dynamic>(
+          '/api$path',
+          options: Options(
+            headers: explicitCompanyId == null
+                ? _companyHeaders(path)
+                : {'X-Company-Id': explicitCompanyId},
+          ),
+        ),
+      );
+
+  /// Keep downloaded documents in the requesting company's context.
   Future<Response<List<int>>> getBytes(String path) => _networkRequest(
     () => dio.get<List<int>>(
       '/api$path',
-      options: Options(responseType: ResponseType.bytes),
+      options: Options(
+        responseType: ResponseType.bytes,
+        headers: _companyHeaders(path),
+      ),
     ),
   );
 
+  /// Submit form data using the workspace that initiated the request.
   Future<Response<dynamic>> postForm(
     String path,
     Map<String, String> values,
   ) async {
-    final csrf = await _csrfToken();
+    final headers = await _writeHeaders(path);
     return _networkRequest(
       () => dio.post<dynamic>(
         '/api$path',
         data: values,
         options: Options(
           contentType: Headers.formUrlEncodedContentType,
-          headers: {csrf.headerName: csrf.token},
+          headers: headers,
         ),
       ),
     );
   }
 
+  /// Post JSON with company validation and a receipt key for financial creations.
   Future<Response<dynamic>> postJson(
     String path,
     Map<String, dynamic> values,
   ) async {
-    final csrf = await _csrfToken();
+    final headers = await _writeHeaders(path);
     return _write(
       path,
       values,
+      headers,
       (receiptHeaders) => _networkRequest(
         () => dio.post<dynamic>(
           '/api$path',
           data: values,
           options: Options(
             contentType: Headers.jsonContentType,
-            headers: {csrf.headerName: csrf.token, ...receiptHeaders},
+            headers: {...headers, ...receiptHeaders},
           ),
         ),
       ),
     );
   }
 
+  /// Replace the selected record in the original company.
   Future<Response<dynamic>> putJson(
     String path,
     Map<String, dynamic> values,
   ) async {
-    final csrf = await _csrfToken();
+    final headers = await _writeHeaders(path);
     return _networkRequest(
       () => dio.put<dynamic>(
         '/api$path',
         data: values,
         options: Options(
           contentType: Headers.jsonContentType,
-          headers: {csrf.headerName: csrf.token},
+          headers: headers,
         ),
       ),
     );
   }
 
+  /// Update selected fields within the active company.
   Future<Response<dynamic>> patchJson(
     String path,
     Map<String, dynamic> values,
   ) async {
-    final csrf = await _csrfToken();
+    final headers = await _writeHeaders(path);
     return _networkRequest(
       () => dio.patch<dynamic>(
         '/api$path',
         data: values,
         options: Options(
           contentType: Headers.jsonContentType,
-          headers: {csrf.headerName: csrf.token},
+          headers: headers,
         ),
       ),
     );
   }
 
+  /// Delete the selected record only in the expected company.
   Future<Response<dynamic>> delete(String path) async {
-    final csrf = await _csrfToken();
+    final headers = await _writeHeaders(path);
     return _networkRequest(
-      () => dio.delete<dynamic>(
-        '/api$path',
-        options: Options(headers: {csrf.headerName: csrf.token}),
-      ),
+      () =>
+          dio.delete<dynamic>('/api$path', options: Options(headers: headers)),
     );
   }
 
+  /// Keep the attached file with the company that started the submission.
   Future<Response<dynamic>> postMultipart(
     String path, {
     required String jsonPartName,
@@ -227,7 +301,7 @@ class ApiClient {
     required String filePartName,
     required String filePath,
   }) async {
-    final csrf = await _csrfToken();
+    final headers = await _writeHeaders(path);
     final form = FormData.fromMap({
       jsonPartName: MultipartFile.fromString(
         jsonEncode(json),
@@ -238,13 +312,14 @@ class ApiClient {
     return _write(
       path,
       json,
+      headers,
       (receiptHeaders) => _networkRequest(
         () => dio.post<dynamic>(
           '/api$path',
           data: form,
           options: Options(
             sendTimeout: const Duration(minutes: 5),
-            headers: {csrf.headerName: csrf.token, ...receiptHeaders},
+            headers: {...headers, ...receiptHeaders},
           ),
         ),
       ),
@@ -259,7 +334,7 @@ class ApiClient {
     required Map<String, dynamic> json,
     required Map<String, String> files,
   }) async {
-    final csrf = await _csrfToken();
+    final headers = await _writeHeaders(path);
     final form = FormData.fromMap({
       jsonPartName: MultipartFile.fromString(
         jsonEncode(json),
@@ -271,13 +346,14 @@ class ApiClient {
     return _write(
       path,
       json,
+      headers,
       (receiptHeaders) => _networkRequest(
         () => dio.post<dynamic>(
           '/api$path',
           data: form,
           options: Options(
             sendTimeout: const Duration(minutes: 5),
-            headers: {csrf.headerName: csrf.token, ...receiptHeaders},
+            headers: {...headers, ...receiptHeaders},
           ),
         ),
       ),
@@ -285,6 +361,7 @@ class ApiClient {
     );
   }
 
+  /// Send the document and its files under the original company.
   Future<Response<dynamic>> postMultipartFiles(
     String path, {
     required String jsonPartName,
@@ -292,7 +369,7 @@ class ApiClient {
     required String filePartName,
     required List<String> filePaths,
   }) async {
-    final csrf = await _csrfToken();
+    final headers = await _writeHeaders(path);
     final files = <MultipartFile>[];
     for (final path in filePaths) {
       files.add(await MultipartFile.fromFile(path));
@@ -307,13 +384,14 @@ class ApiClient {
     return _write(
       path,
       json,
+      headers,
       (receiptHeaders) => _networkRequest(
         () => dio.post<dynamic>(
           '/api$path',
           data: form,
           options: Options(
             sendTimeout: const Duration(minutes: 5),
-            headers: {csrf.headerName: csrf.token, ...receiptHeaders},
+            headers: {...headers, ...receiptHeaders},
           ),
         ),
       ),
@@ -329,7 +407,7 @@ class ApiClient {
     required String filePartName,
     required List<String> filePaths,
   }) async {
-    final csrf = await _csrfToken();
+    final headers = await _writeHeaders(path);
     final files = <MultipartFile>[];
     for (final path in filePaths) {
       files.add(await MultipartFile.fromFile(path));
@@ -341,7 +419,7 @@ class ApiClient {
         data: form,
         options: Options(
           sendTimeout: const Duration(minutes: 5),
-          headers: {csrf.headerName: csrf.token},
+          headers: headers,
         ),
       ),
     );
@@ -370,8 +448,11 @@ class ApiClient {
     return _CsrfToken.fromJson(_csrf!);
   }
 
+  /// Drops replies from an older session or company and handles session
+  /// expiry and company refusals for every request in one place.
   Future<T> _networkRequest<T>(Future<T> Function() request) async {
     final generation = _generation;
+    final companyGeneration = _companyGeneration;
     try {
       final result = await request();
       if (generation != _generation) {
@@ -385,11 +466,68 @@ class ApiClient {
         await clearSession();
         onSessionExpired?.call();
       }
+      if (result is Response && _isCompanyResponse(result)) {
+        _rejectCompanyResponse(result, companyGeneration);
+      }
       return result;
     } on DioException catch (error) {
       throw ApiConnectionException.fromDio(error);
     }
   }
+
+  // Company data replies, including explicit context checks, belong to one workspace company.
+  bool _isCompanyResponse(Response<dynamic> response) {
+    final options = response.requestOptions;
+    final path = options.path.replaceFirst('/api', '');
+    return options.headers.containsKey('X-Company-Id') ||
+        path == '/organization/context/company' ||
+        _isCompanyRoute(path);
+  }
+
+  // Discards a reply that outlived its company and blocks the workspace when
+  // the server refuses the company; the write is never sent again.
+  void _rejectCompanyResponse(Response<dynamic> response, int sentGeneration) {
+    if (sentGeneration != _companyGeneration) {
+      throw const ApiConnectionException(
+        'تغيرت الشركة النشطة. أعد فتح الشاشة.',
+      );
+    }
+    final code = companyRefusalCode(response);
+    if (code == null) return;
+    companyId = null;
+    onCompanyAccessLost?.call(code);
+    throw CompanyAccessException(code);
+  }
+}
+
+/// The Arabic shown when the server refuses the workspace company.
+const companyAccessMessages = {
+  'COMPANY_REQUIRED': 'لم تُحدَّد الشركة لهذا الطلب. اختر الشركة للمتابعة.',
+  'COMPANY_ACCESS_REVOKED':
+      'لم تعد لديك صلاحية الوصول إلى هذه الشركة. اختر شركة متاحة للمتابعة.',
+  'COMPANY_INACTIVE': 'هذه الشركة غير نشطة حاليًا. اختر شركة متاحة للمتابعة.',
+};
+
+/// The company refusal code in [response], or null for any other answer.
+/// PERMISSION_DENIED is not one: it blocks only the refused action.
+String? companyRefusalCode(Response<dynamic> response) {
+  if (response.statusCode != 400 && response.statusCode != 403) return null;
+  Object? data = response.data;
+  // Downloads receive the same JSON refusal as bytes instead of a parsed map.
+  if (data is List<int>) {
+    try {
+      data = jsonDecode(utf8.decode(data));
+    } on FormatException {
+      return null;
+    }
+  }
+  final code = data is Map ? data['code']?.toString() : null;
+  return switch ((response.statusCode, code)) {
+    (400, 'COMPANY_REQUIRED') ||
+    (403, 'COMPANY_ACCESS_REVOKED') ||
+    (403, 'COMPANY_INACTIVE') => code,
+    _ => null,
+  };
 }
 
 class _CsrfToken {
@@ -435,6 +573,14 @@ class ApiConnectionException implements Exception {
 
   @override
   String toString() => message;
+}
+
+/// The server refused the workspace company, so the request did not run.
+class CompanyAccessException extends ApiConnectionException {
+  /// Keeps the refusal [code] and shows its Arabic explanation.
+  CompanyAccessException(this.code) : super(companyAccessMessages[code]!);
+
+  final String code;
 }
 
 /// The closure sees only [files] (no client state), so it can be sent.
