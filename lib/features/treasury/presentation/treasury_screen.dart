@@ -334,7 +334,7 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
   Future<void> _newMovement([String? initialType]) async {
     if (_selected == null || !await _optionsForSheet() || !mounted) return;
     final selected = _selected;
-    if (selected == null) return;
+    if (selected == null || !selected.active) return;
     final saved = await showAppSheet<bool>(
       context,
       tall: true,
@@ -342,7 +342,7 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
       builder: (context) => _MovementSheet(
         repository: widget.repository,
         treasury: selected,
-        treasuries: _treasuries,
+        treasuries: _treasuries.where((t) => t.active).toList(),
         custodyOptions: _custodyOptions,
         expenseOptions: _expenseOptions,
         canOperate: _canOperate,
@@ -621,7 +621,7 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
         concealable: true,
       ),
       quickActions: [
-        if (_canOperate || _canApprove) ...[
+        if (selected.active && (_canOperate || _canApprove)) ...[
           AppQuickAction(
             label: 'حركة جديدة',
             icon: LucideIcons.plus,
@@ -637,7 +637,7 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
       ],
       actionsPanel: AnimatedCrossFade(
         duration: AppMotion.duration(context, AppMotion.expand),
-        crossFadeState: _quickActionsOpen
+        crossFadeState: selected.active && _quickActionsOpen
             ? CrossFadeState.showSecond
             : CrossFadeState.showFirst,
         firstChild: const SizedBox(width: double.infinity),
