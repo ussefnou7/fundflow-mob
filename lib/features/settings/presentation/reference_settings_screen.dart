@@ -981,7 +981,10 @@ class _ReferenceFormSheetState extends State<_ReferenceFormSheet> {
                   ('PROJECT', 'مشروع', LucideIcons.hardHat),
                   ('OFFICE', 'مكتب', LucideIcons.building2),
                 ],
-                onChanged: (value) => setState(() => _type = value),
+                // A centre keeps the type it was created with (CC-04C).
+                onChanged: widget.record == null
+                    ? (value) => setState(() => _type = value)
+                    : null,
               ),
             ],
             if (widget.section == SettingsSection.expenseCategories) ...[
