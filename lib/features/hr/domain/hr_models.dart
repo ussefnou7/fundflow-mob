@@ -410,9 +410,18 @@ class HrToday {
       onBoundPhone == true &&
       deviceStatus == 'ACTIVE';
 
-  /// The next punch the employee is expected to make.
-  String get nextPunch =>
-      punches.isEmpty || punches.last.punchType == 'OUT' ? 'IN' : 'OUT';
+  /// The next punch the employee is expected to make. A check-in held for being
+  /// outside the shift's hours is not an arrival: the real one is still due.
+  String get nextPunch {
+    final counted = punches.where(
+      (punch) =>
+          !(punch.punchType == 'IN' &&
+              punch.status == 'PENDING' &&
+              punch.trustFlags.contains('OUTSIDE_WINDOW')),
+    );
+    return counted.isEmpty || counted.last.punchType == 'OUT' ? 'IN' : 'OUT';
+  }
+
   bool get stillIn => punches.isNotEmpty && punches.last.punchType == 'IN';
   bool get needsPlace => attendanceType != 'FREE';
 }

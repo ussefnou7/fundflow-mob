@@ -44,6 +44,29 @@ void main() {
     expect(clock.now()!.hour, 9);
   });
 
+  test('a check-in held outside the shift hours leaves the arrival due', () {
+    HrToday day(List<Map<String, dynamic>> punches) =>
+        HrToday.fromJson({'punches': punches});
+    Map<String, dynamic> checkIn(String status, List<String> flags) => {
+      'id': status,
+      'punchType': 'IN',
+      'status': status,
+      'punchedAt': '2026-12-21T01:45:00+02:00',
+      'trustFlags': flags,
+    };
+
+    final early = checkIn('PENDING', ['OUTSIDE_WINDOW']);
+    expect(day([early]).nextPunch, 'IN');
+    expect(day([early, checkIn('ACCEPTED', [])]).nextPunch, 'OUT');
+    // Held for its place only, it is still the arrival.
+    expect(
+      day([
+        checkIn('PENDING', ['OUT_OF_RANGE']),
+      ]).nextPunch,
+      'OUT',
+    );
+  });
+
   testWidgets('punch screen shows the day and punches out', (tester) async {
     _setPhone(tester);
     final repository = _FakeHrRepository();
