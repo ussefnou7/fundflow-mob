@@ -21,6 +21,15 @@ company memberships. The choice lives only in this workspace's memory (see
 [Company selection](#company-selection)); the company-scoped screens are
 rebuilt for the new company.
 
+The drawer lists its groups in the same order as the web sidebar: the board,
+tasks, approvals, custody, finance, contractors and extracts, projects,
+purchasing and stores, HR, clients and inspections, then settings. Reference
+screens such as stores, suppliers and materials close their group. Unlike the
+web, the drawer has no module hub pages: every screen opens straight from the
+menu, so a phone user reaches it in one tap. `_WorkspaceShellState._leading`
+holds the order and `_WorkspaceDrawerState._groupFor` the groups. The shared
+plan is in the backend repository's `docs/navigation-menu.md`.
+
 ## Authorization
 
 The mobile app uses the same permission codes returned by the web context API.

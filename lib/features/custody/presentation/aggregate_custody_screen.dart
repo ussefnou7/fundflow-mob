@@ -369,7 +369,7 @@ class _AggregateCustodyScreenState extends State<AggregateCustodyScreen> {
       categories: _options?.categories ?? const [],
     );
     return AppScreen(
-      title: 'مجمع العهد',
+      title: 'مُجمّع العُهد',
       actions: [
         if (_canOnBehalf)
           AppAddButton(

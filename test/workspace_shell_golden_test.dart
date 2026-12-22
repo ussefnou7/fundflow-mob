@@ -55,6 +55,8 @@ void main() {
           'SETTINGS_MANAGE',
           'TREASURY_VIEW',
           'CRM_INSPECTION_DASHBOARD',
+          // A second CRM page, so the group opens as a menu of its own.
+          'CRM_LEAD_VIEW',
         },
         memberships: [
           WorkspaceMembership(
@@ -108,14 +110,16 @@ void main() {
     // Groups start collapsed; open the custody group to see its pages.
     await tester.tap(find.text('إدارة العهد'));
     await tester.pumpAndSettle();
-    expect(find.text('مجمع العهد'), findsOneWidget);
+    expect(find.text('مُجمّع العُهد'), findsOneWidget);
     expect(find.text('الإعدادات'), findsOneWidget);
     expect(find.text('العهد'), findsOneWidget);
     expect(find.text('المالية'), findsOneWidget);
-    expect(find.text('العملاء'), findsOneWidget);
+    expect(find.text('الخزن'), findsNothing);
+    expect(find.text('المقاولون والمستخلصات'), findsOneWidget);
+    expect(find.text('العملاء والمعاينات'), findsOneWidget);
     expect(find.text('العهدة'), findsOneWidget);
     expect(find.text('وحدات القياس'), findsNothing);
-    expect(find.text('الخزن'), findsNothing);
+    expect(find.text('دفعات المقاولين'), findsNothing);
     expect(find.text('تسجيل الخروج'), findsNothing);
     await expectLater(
       find.byType(MaterialApp),
@@ -125,19 +129,26 @@ void main() {
     await tester.tap(find.text('الإعدادات'));
     await tester.pumpAndSettle();
     expect(find.text('وحدات القياس'), findsOneWidget);
+    expect(find.text('المقاولون'), findsNothing);
     expect(find.text('العهدة'), findsNothing);
-    expect(find.text('الخزن'), findsNothing);
 
+    // The treasury is finance's only page; contractor payments left it.
     await tester.tap(find.text('المالية'));
     await tester.pumpAndSettle();
     expect(find.text('الخزن'), findsOneWidget);
-    expect(find.text('وحدات القياس'), findsNothing);
-    expect(find.text('العهدة'), findsNothing);
+    expect(find.text('دفعات المقاولين'), findsNothing);
 
-    await tester.tap(find.text('العملاء'));
+    // Contractors left settings for their own group, with the payments.
+    await tester.tap(find.text('المقاولون والمستخلصات'));
+    await tester.pumpAndSettle();
+    expect(find.text('المقاولون'), findsOneWidget);
+    expect(find.text('دفعات المقاولين'), findsOneWidget);
+    expect(find.text('وحدات القياس'), findsNothing);
+
+    await tester.tap(find.text('العملاء والمعاينات'));
     await tester.pumpAndSettle();
     expect(find.text('لوحة المعاينات'), findsOneWidget);
-    expect(find.text('الخزن'), findsNothing);
+    expect(find.text('دفعات المقاولين'), findsNothing);
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/workspace_crm_menu_390x844.png'),

@@ -198,7 +198,7 @@ void main() {
 
     await tester.tap(find.byTooltip('العودة لأرصدة العهد'));
     await tester.pumpAndSettle();
-    expect(find.text('مجمع العهد'), findsOneWidget);
+    expect(find.text('مُجمّع العُهد'), findsOneWidget);
     expect(find.text('كريم يوسف'), findsOneWidget);
   });
 
@@ -221,7 +221,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('مجمع العهد'), findsOneWidget);
+    expect(find.text('مُجمّع العُهد'), findsOneWidget);
     expect(find.text('صرف باسم موظف'), findsOneWidget);
     expect(find.byIcon(LucideIcons.flag), findsOneWidget);
     await expectLater(
