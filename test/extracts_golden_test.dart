@@ -335,6 +335,22 @@ class _FakeExtractRepository extends ExtractRepository {
     contractors: [contractor],
     centers: [center],
     units: [unit],
+    lineTypes: [
+      ExtractLineType(
+        id: 'line-type-work',
+        code: 'WORK',
+        name: 'أعمال',
+        behaviour: 'WORK',
+        systemKey: 'WORK',
+      ),
+      ExtractLineType(
+        id: 'line-type-penalty',
+        code: 'PENALTY',
+        name: 'غرامة',
+        behaviour: 'DEDUCTION',
+        systemKey: 'PENALTY',
+      ),
+    ],
   );
 
   @override
@@ -358,7 +374,9 @@ class _FakeExtractRepository extends ExtractRepository {
       items: const [
         ExtractItem(
           id: 'item-1',
-          type: 'WORK',
+          lineTypeId: 'line-type-work',
+          lineTypeName: 'أعمال',
+          behaviour: 'WORK',
           lineNo: 1,
           description: 'أعمال المحارة الداخلية',
           unitId: 'unit-1',
@@ -372,7 +390,9 @@ class _FakeExtractRepository extends ExtractRepository {
         ),
         ExtractItem(
           id: 'item-2',
-          type: 'WORK',
+          lineTypeId: 'line-type-work',
+          lineTypeName: 'أعمال',
+          behaviour: 'WORK',
           lineNo: 2,
           description: 'أعمال معالجة إضافية',
           unitId: 'unit-1',
@@ -385,7 +405,9 @@ class _FakeExtractRepository extends ExtractRepository {
         ),
         ExtractItem(
           id: 'item-3',
-          type: 'WORK',
+          lineTypeId: 'line-type-work',
+          lineTypeName: 'أعمال',
+          behaviour: 'WORK',
           lineNo: 3,
           description: 'أعمال الدهانات',
           unitId: 'unit-1',

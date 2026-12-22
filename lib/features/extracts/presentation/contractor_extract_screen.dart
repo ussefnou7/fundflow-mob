@@ -504,7 +504,7 @@ class _ContractorExtractCardState extends State<ContractorExtractCard> {
   List<ExtractItem> get _measurable => widget.extract.items
       .where(
         (i) =>
-            i.type == 'WORK' &&
+            i.behaviour == 'WORK' &&
             i.status == 'APPROVED' &&
             i.pendingMeasurementId == null,
       )
@@ -1194,18 +1194,15 @@ class _ItemRow extends StatelessWidget {
                       ),
                     ),
                     if (item.status == 'PENDING' ||
-                        item.type == 'RETURN' ||
-                        item.type == 'PENALTY') ...[
+                        item.behaviour == 'DEDUCTION') ...[
                       const SizedBox(height: 4),
                       Wrap(
                         spacing: 4,
                         children: [
                           if (item.status == 'PENDING')
                             const AppTag('بند مضاف', tone: AppTone.warning),
-                          if (item.type == 'RETURN')
-                            const AppTag('مرتجع', tone: AppTone.danger),
-                          if (item.type == 'PENALTY')
-                            const AppTag('خصم', tone: AppTone.danger),
+                          if (item.behaviour == 'DEDUCTION')
+                            AppTag(item.lineTypeName, tone: AppTone.danger),
                         ],
                       ),
                     ],
@@ -1215,7 +1212,7 @@ class _ItemRow extends StatelessWidget {
               const SizedBox(width: 10),
               if (showFinancials)
                 _TotalCell(item)
-              else if (item.type == 'WORK')
+              else if (item.behaviour == 'WORK')
                 Text(
                   '${_displayPercent(item.percentage)}%',
                   textDirection: TextDirection.ltr,
@@ -1227,7 +1224,7 @@ class _ItemRow extends StatelessWidget {
                 ),
             ],
           ),
-          if (item.type == 'WORK') ...[
+          if (item.behaviour == 'WORK') ...[
             const SizedBox(height: 10),
             if (measuring && draft != null)
               AppTextField(
@@ -1758,9 +1755,27 @@ class _CreateExtractSheetState extends State<_CreateExtractSheet> {
         : DateTime.parse(extract.extractDate);
     _note.text = extract?.note ?? '';
     _lines = extract == null
-        ? [_DraftLine()]
+        ? [_DraftLine(_defaultLineTypeId)]
         : [for (final item in extract.items) _DraftLine.fromItem(item)];
   }
+
+  // A new line starts as the company's seeded «أعمال», or its first work type.
+  String get _defaultLineTypeId {
+    final types = widget.options.lineTypes;
+    final work =
+        types.where((type) => type.systemKey == 'WORK').firstOrNull ??
+        types.where((type) => type.behaviour == 'WORK').firstOrNull;
+    return work?.id ?? '';
+  }
+
+  // The company type a draft line picked, null when the options no longer list it.
+  ExtractLineType? _lineTypeOf(_DraftLine line) => widget.options.lineTypes
+      .where((type) => type.id == line.lineTypeId)
+      .firstOrNull;
+
+  // The behaviour that decides the draft line's sign: the picked type's, else the saved copy.
+  String _behaviourOf(_DraftLine line) =>
+      _lineTypeOf(line)?.behaviour ?? line.behaviour;
 
   @override
   void dispose() {
@@ -1777,7 +1792,9 @@ class _CreateExtractSheetState extends State<_CreateExtractSheet> {
       final amount =
           (ExactDecimal.tryParse(line.quantity.text) ?? ExactDecimal.zero) *
           (ExactDecimal.tryParse(line.rate.text) ?? ExactDecimal.zero);
-      total = line.type == 'WORK' ? total + amount : total + -amount;
+      total = extractLineDeducts(_behaviourOf(line))
+          ? total + -amount
+          : total + amount;
     }
     return total.money();
   }
@@ -1792,7 +1809,7 @@ class _CreateExtractSheetState extends State<_CreateExtractSheet> {
       final items = [
         for (final line in _lines)
           ExtractLineInput(
-            type: line.type,
+            lineTypeId: line.lineTypeId,
             description: line.description.text,
             unitId: line.unitId,
             quantity: line.quantity.text,
@@ -1906,7 +1923,9 @@ class _CreateExtractSheetState extends State<_CreateExtractSheet> {
               index: index,
               line: line,
               units: widget.options.units,
-              canClient: widget.canClient,
+              lineTypes: widget.options.lineTypes,
+              canClient:
+                  widget.canClient && _lineTypeOf(line)?.billsClient != false,
               canRemove: _lines.length > 1,
               onChanged: () => setState(() {}),
               onRemove: () => setState(() {
@@ -1917,7 +1936,8 @@ class _CreateExtractSheetState extends State<_CreateExtractSheet> {
           ],
           AppAddButton(
             label: 'إضافة بند',
-            onPressed: () => setState(() => _lines.add(_DraftLine())),
+            onPressed: () =>
+                setState(() => _lines.add(_DraftLine(_defaultLineTypeId))),
             secondary: true,
           ),
           const SizedBox(height: 12),
@@ -1946,10 +1966,12 @@ class _CreateExtractSheetState extends State<_CreateExtractSheet> {
 }
 
 class _DraftLine {
-  _DraftLine();
+  _DraftLine(this.lineTypeId);
 
   _DraftLine.fromItem(ExtractItem item) {
-    type = item.type;
+    lineTypeId = item.lineTypeId;
+    lineTypeName = item.lineTypeName;
+    behaviour = item.behaviour;
     unitId = item.unitId;
     percentage = item.percentage;
     description.text = item.description;
@@ -1958,7 +1980,11 @@ class _DraftLine {
     clientRate.text = item.clientRate ?? '';
   }
 
-  String type = 'WORK', unitId = '';
+  String lineTypeId = '', unitId = '';
+
+  /// The saved line's own type name and behaviour, kept so a type the company
+  /// has since switched off still shows and counts while the line is edited.
+  String lineTypeName = '', behaviour = 'WORK';
   String? percentage;
   final description = TextEditingController(),
       quantity = TextEditingController(),
@@ -1977,6 +2003,7 @@ class _DraftLineCard extends StatelessWidget {
     required this.index,
     required this.line,
     required this.units,
+    required this.lineTypes,
     required this.canClient,
     required this.canRemove,
     required this.onChanged,
@@ -1985,6 +2012,9 @@ class _DraftLineCard extends StatelessWidget {
   final int index;
   final _DraftLine line;
   final List<ReferenceRecord> units;
+
+  /// The company's active types; the settlement is left out, it has its own action.
+  final List<ExtractLineType> lineTypes;
   final bool canClient, canRemove;
   final VoidCallback onChanged, onRemove;
   @override
@@ -2019,14 +2049,18 @@ class _DraftLineCard extends StatelessWidget {
         AppSelect<String>(
           label: 'النوع *',
           searchable: false,
-          value: line.type,
-          options: const [
-            AppSelectOption(value: 'WORK', label: 'أعمال'),
-            AppSelectOption(value: 'RETURN', label: 'مرتجع'),
-            AppSelectOption(value: 'PENALTY', label: 'خصم'),
+          value: line.lineTypeId.isEmpty ? null : line.lineTypeId,
+          options: [
+            for (final type in lineTypes)
+              if (type.behaviour != 'SETTLEMENT')
+                AppSelectOption(value: type.id, label: type.name),
+            if (line.lineTypeName.isNotEmpty &&
+                !lineTypes.any((type) => type.id == line.lineTypeId))
+              AppSelectOption(value: line.lineTypeId, label: line.lineTypeName),
           ],
           onChanged: (v) {
-            line.type = v ?? 'WORK';
+            if (v == null) return;
+            line.lineTypeId = v;
             onChanged();
           },
         ),

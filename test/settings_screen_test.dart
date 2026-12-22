@@ -390,7 +390,9 @@ class _FakeContractorSettingsRepository extends SettingsRepository {
         items: [
           ExtractItem(
             id: 'item-1',
-            type: 'WORK',
+            lineTypeId: 'line-type-work',
+            lineTypeName: 'أعمال',
+            behaviour: 'WORK',
             lineNo: 1,
             description: 'فاتورة توريدات كهرباء',
             unitId: 'unit-1',

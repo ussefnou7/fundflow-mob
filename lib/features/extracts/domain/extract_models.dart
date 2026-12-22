@@ -1,10 +1,52 @@
 import '../../../core/format/exact_decimal.dart';
 import '../../settings/domain/settings_models.dart';
 
+/// A company's own extract line type, as /api/settings/extracts/line-types
+/// and the extract form options send it.
+class ExtractLineType {
+  const ExtractLineType({
+    required this.id,
+    required this.code,
+    required this.name,
+    required this.behaviour,
+    this.billsClient = true,
+    this.systemKey,
+  });
+
+  factory ExtractLineType.fromJson(Map<String, dynamic> json) =>
+      ExtractLineType(
+        id: json['id'].toString(),
+        code: json['code']?.toString() ?? '',
+        name: json['name']?.toString() ?? '',
+        behaviour: json['behaviour']?.toString() ?? 'WORK',
+        billsClient: json['billsClient'] != false,
+        systemKey: json['systemKey']?.toString(),
+      );
+
+  final String id;
+  final String code;
+  final String name;
+
+  /// WORK, DEDUCTION or SETTLEMENT: the fixed rule under the company's name.
+  final String behaviour;
+
+  /// False on a deduction the company keeps off the client's side.
+  final bool billsClient;
+
+  /// WORK, RETURN, PENALTY or SETTLEMENT for a seeded type, null for one the
+  /// company added.
+  final String? systemKey;
+}
+
+/// Whether a line of this behaviour takes from what the contractor is owed.
+bool extractLineDeducts(String behaviour) => behaviour != 'WORK';
+
 class ExtractItem {
   const ExtractItem({
     required this.id,
-    required this.type,
+    required this.lineTypeId,
+    required this.lineTypeName,
+    required this.behaviour,
     required this.lineNo,
     required this.description,
     required this.unitId,
@@ -18,11 +60,15 @@ class ExtractItem {
     this.clientRate,
     this.percentage,
     this.amount,
+    this.billsClient,
   });
 
   factory ExtractItem.fromJson(Map<String, dynamic> json) => ExtractItem(
     id: json['id'].toString(),
-    type: json['type']?.toString() ?? 'WORK',
+    lineTypeId: json['lineTypeId']?.toString() ?? '',
+    lineTypeName: json['lineTypeName']?.toString() ?? '',
+    behaviour: json['behaviour']?.toString() ?? 'WORK',
+    billsClient: json['billsClient'] as bool?,
     lineNo: (json['lineNo'] as num?)?.toInt() ?? 0,
     description: json['description']?.toString() ?? '',
     unitId: json['unitId'].toString(),
@@ -39,7 +85,15 @@ class ExtractItem {
   );
 
   final String id;
-  final String type;
+  final String lineTypeId;
+  final String lineTypeName;
+
+  /// The line's own copy of its type's behaviour from when it was saved.
+  final String behaviour;
+
+  /// Null unless the user holds the client price; false when the line stays
+  /// off the client's side.
+  final bool? billsClient;
   final int lineNo;
   final String description;
   final String unitId;
@@ -135,17 +189,27 @@ class ExtractOptions {
     required this.contractors,
     required this.centers,
     required this.units,
+    this.lineTypes = const [],
   });
 
   factory ExtractOptions.fromJson(Map<String, dynamic> json) => ExtractOptions(
     contractors: _records(json['contractors']),
     centers: _records(json['centers']),
     units: _records(json['units']),
+    lineTypes: (json['lineTypes'] as List? ?? const [])
+        .whereType<Map>()
+        .map(
+          (type) => ExtractLineType.fromJson(Map<String, dynamic>.from(type)),
+        )
+        .toList(growable: false),
   );
 
   final List<ReferenceRecord> contractors;
   final List<ReferenceRecord> centers;
   final List<ReferenceRecord> units;
+
+  /// The company's active line types, the settlement included.
+  final List<ExtractLineType> lineTypes;
 
   static List<ReferenceRecord> _records(dynamic value) =>
       (value as List? ?? const [])
@@ -158,7 +222,7 @@ class ExtractOptions {
 
 class ExtractLineInput {
   const ExtractLineInput({
-    required this.type,
+    required this.lineTypeId,
     required this.description,
     required this.unitId,
     required this.quantity,
@@ -167,7 +231,7 @@ class ExtractLineInput {
     this.clientRate,
   });
 
-  final String type;
+  final String lineTypeId;
   final String description;
   final String unitId;
   final String quantity;
@@ -176,7 +240,7 @@ class ExtractLineInput {
   final String? clientRate;
 
   Map<String, dynamic> toJson() => {
-    'type': type,
+    'lineTypeId': lineTypeId,
     'description': description.trim(),
     'unitId': unitId,
     'quantity': ExactDecimal.parse(quantity).toString(),
