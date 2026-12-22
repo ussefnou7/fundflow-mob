@@ -440,7 +440,8 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
       dismissible: false,
       builder: (context) => _ReverseSheet(
         title: 'عكس الحركة',
-        subtitle: entry.referenceNo,
+        // A split project inflow and its fees receipt are reversed together.
+        subtitle: '${entry.referenceNo} · الوارد المقسوم بيتعكس مع سند أتعابه',
         today: _expenseOptions?.today ?? formatIsoDate(DateTime.now()),
         onSave: (date, reason) => widget.repository.reverseOperation(
           operationId: entry.operationId,
@@ -570,7 +571,10 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
       );
     }
     final pending =
-        _movements?.items.where((item) => item.status == 'PENDING').length ?? 0;
+        _movements?.items
+            .where((item) => item.status == 'PENDING' && !item.followsInflow)
+            .length ??
+        0;
     final page = _activePage;
     final split = _balances?.$1 == selected.id ? _balances!.$2 : null;
     final canStartIntercompany =
@@ -790,7 +794,7 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
             subtitle: item.recipientName ?? item.destinationTreasuryName,
           ),
           Text(item.creatorName ?? '—'),
-          item.status == 'PENDING' && _canApprove
+          item.status == 'PENDING' && _canApprove && !item.followsInflow
               ? const AppTag('بانتظارك', tone: AppTone.warning)
               : Text(
                   item.reviewerName ?? '—',
@@ -1511,6 +1515,8 @@ class _MovementDetailState extends State<_MovementDetail> {
                       ('المقاول', m.contractorName!),
                     if (m.depositKind != null)
                       ('نوع الإيداع', _depositKindLabel(m.depositKind!)),
+                    if (m.followsInflow)
+                      ('مرتبط بـ', 'وارد المشروع اللي اتقسم منه'),
                     ('البيان', m.description ?? '—'),
                     ('أنشأها', m.creatorName ?? '—'),
                     if (m.reviewerName != null) ('راجعها', m.reviewerName!),
@@ -1567,7 +1573,13 @@ class _MovementDetailState extends State<_MovementDetail> {
                 ),
               ),
             ],
-            if (widget.workflow != null) ...[
+            if (m.followsInflow) ...[
+              const SizedBox(height: 14),
+              Text(
+                'سند الأتعاب بيتعتمد ويترفض ويتعكس مع وارد المشروع اللي اتقسم منه.',
+                style: TextStyle(color: tokens.muted),
+              ),
+            ] else if (widget.workflow != null) ...[
               const SizedBox(height: 14),
               WorkflowPanel(
                 repository: widget.workflow!,

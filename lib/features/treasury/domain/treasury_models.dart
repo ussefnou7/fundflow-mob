@@ -56,6 +56,7 @@ class TreasuryMovement {
     this.contractorName,
     this.depositKind,
     this.docType = 'TREASURY_OPERATION',
+    this.feeReceiptOfId,
   });
 
   factory TreasuryMovement.fromJson(Map<String, dynamic> json) =>
@@ -82,6 +83,7 @@ class TreasuryMovement {
         depositKind: json['depositKind']?.toString(),
         version: (json['version'] as num?)?.toInt() ?? 0,
         docType: json['docType']?.toString() ?? 'TREASURY_OPERATION',
+        feeReceiptOfId: json['feeReceiptOfId']?.toString(),
       );
 
   final String id;
@@ -108,6 +110,13 @@ class TreasuryMovement {
   /// TREASURY_DISBURSEMENT or CONTRACTOR_PAYMENT.
   final String docType;
 
+  /// On a fees receipt split from an inclusive project inflow: that inflow.
+  /// The receipt is approved, rejected and reversed with it, never alone.
+  final String? feeReceiptOfId;
+
+  /// Whether this is a fees receipt that follows its inflow's decision.
+  bool get followsInflow => feeReceiptOfId != null;
+
   TreasuryMovement copyWith({String? status}) => TreasuryMovement(
     id: id,
     treasuryId: treasuryId,
@@ -129,6 +138,7 @@ class TreasuryMovement {
     contractorName: contractorName,
     depositKind: depositKind,
     docType: docType,
+    feeReceiptOfId: feeReceiptOfId,
   );
 }
 
