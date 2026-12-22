@@ -38,6 +38,7 @@ import '../../settings/domain/settings_models.dart';
 import '../../settings/presentation/reference_settings_screen.dart';
 import '../../scm/domain/scm_models.dart';
 import '../../scm/presentation/scm_materials_screen.dart';
+import '../../scm/presentation/scm_quotations_screen.dart';
 import '../../scm/presentation/scm_screens.dart';
 import '../../treasury/presentation/contractor_payments_screen.dart';
 import '../../treasury/presentation/treasury_screen.dart';
@@ -556,6 +557,20 @@ class _WorkspaceShellState extends State<WorkspaceShell>
                   repository: scm,
                   canManage: workspace.permissions.contains('SETTINGS_MANAGE'),
                   catalogAccess: catalogAccess,
+                ),
+              ),
+            );
+          }
+          if (QuotationAccess(workspace.permissions).read) {
+            pages.add(
+              _ShellPage(
+                'عروض الأسعار',
+                LucideIcons.fileSpreadsheet,
+                () => ScmQuotationEstimatesScreen(
+                  scm: scm,
+                  permissions: workspace.permissions,
+                  currentUserId: widget.auth.user!.id,
+                  workflow: widget.workspace.workflow,
                 ),
               ),
             );
@@ -1892,6 +1907,7 @@ class _WorkspaceDrawerState extends State<_WorkspaceDrawer> {
   static const _financeLabels = {'الخزن', 'دفعات المقاولين', 'المستخلصات'};
   static const _scmLabels = {
     'الخامات',
+    'عروض الأسعار',
     'طلبات الشراء',
     'أوامر الشراء',
     'أوامر الاستلام',

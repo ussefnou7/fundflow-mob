@@ -13,6 +13,7 @@ class ScmLineDraft {
   ScmLineDraft({
     this.id,
     this.requestLineId,
+    this.materialQuotationLineId,
     this.materialId = '',
     this.unitId = '',
     String quantity = '',
@@ -25,6 +26,7 @@ class ScmLineDraft {
   factory ScmLineDraft.copyOf(ScmLineDraft value) => ScmLineDraft(
     id: value.id,
     requestLineId: value.requestLineId,
+    materialQuotationLineId: value.materialQuotationLineId,
     materialId: value.materialId,
     unitId: value.unitId,
     quantity: value.quantity.text,
@@ -34,6 +36,9 @@ class ScmLineDraft {
 
   final String? id;
   final String? requestLineId;
+
+  /// The approved material quotation line this order line buys from.
+  final String? materialQuotationLineId;
   String materialId;
   String unitId;
   final TextEditingController quantity;

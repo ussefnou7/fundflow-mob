@@ -953,6 +953,7 @@ class _PurchaseDocumentSheetState extends State<_PurchaseDocumentSheet> {
           'quantity': ExactDecimal.parse(line.quantity.text).toString(),
           'unitPrice': ExactDecimal.parse(line.unitPrice.text).toString(),
           if (!_cash) 'requestLineId': line.requestLineId,
+          if (!_cash) 'materialQuotationLineId': line.materialQuotationLineId,
           if (line.notes.text.trim().isNotEmpty)
             'notes': line.notes.text.trim(),
         },
@@ -1651,6 +1652,7 @@ String _workflowDocType(ScmDocumentKind kind) => switch (kind) {
 ScmLineDraft _draftFromLine(ScmDocumentLine line) => ScmLineDraft(
   id: line.id,
   requestLineId: line.requestLineId,
+  materialQuotationLineId: line.materialQuotationLineId,
   materialId: line.material.id,
   unitId: line.unitRef.id,
   quantity: line.quantity ?? '',

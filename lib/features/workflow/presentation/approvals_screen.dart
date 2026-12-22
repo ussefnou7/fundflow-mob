@@ -13,7 +13,11 @@ import '../../../core/widgets/app_swipe_action.dart';
 import '../../custody/domain/custody_models.dart' show shortDate;
 import '../../scm/data/scm_repository.dart';
 import '../../scm/domain/scm_models.dart';
+import '../../scm/presentation/scm_quotations_screen.dart';
 import '../../scm/presentation/scm_screens.dart';
+import '../../scm/domain/quotation_models.dart';
+import '../../../core/navigation/app_page_route.dart';
+import '../../../core/widgets/app_toast.dart';
 import '../../../core/widgets/app_decision.dart';
 import '../data/workflow_repository.dart';
 import '../domain/workflow_models.dart';
@@ -151,6 +155,8 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
 
   /// How to reach the full document, or null when this user cannot open it.
   VoidCallback? _documentOpener(WorkflowInboxRow row) {
+    final quotationType = _quotationType(row.docType);
+    if (quotationType != null) return _quotationOpener(row, quotationType);
     final scmKind = _scmKind(row.docType);
     if (scmKind != null) {
       final scm = widget.scm;
@@ -173,6 +179,36 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
     final openPage = widget.onOpenPage;
     if (page == null || openPage == null) return null;
     return () => openPage(page);
+  }
+
+  /// Opens the quotation's item with its other quotations beside it, so the
+  /// approver compares before deciding; null when this user cannot read quotations.
+  VoidCallback? _quotationOpener(WorkflowInboxRow row, QuotationType type) {
+    final scm = widget.scm;
+    if (scm == null || !QuotationAccess(widget.permissions).read) return null;
+    return () async {
+      try {
+        final quotation = await scm.quotations.quotation(type, row.docId);
+        if (!mounted) return;
+        await Navigator.of(context).push(
+          AppPageRoute(
+            builder: (_) => QuotationItemScreen(
+              scm: scm,
+              itemId: quotation.estimateItemId,
+              initialType: type,
+              permissions: widget.permissions,
+              currentUserId: widget.currentUserId,
+              workflow: widget.repository,
+            ),
+          ),
+        );
+        if (mounted) await _load();
+      } catch (error) {
+        if (mounted) {
+          showAppToast(context, error.toString(), tone: AppTone.danger);
+        }
+      }
+    };
   }
 
   /// Mirrors who may read each purchasing document on the server.
@@ -388,6 +424,13 @@ String? _pageFor(String docType) => switch (docType) {
   'TREASURY_DISBURSEMENT' ||
   'INTERCOMPANY_LOAN_PAYOUT' ||
   'INTERCOMPANY_LOAN_REPAYMENT' => 'الخزن',
+  _ => null,
+};
+
+/// The quotation type behind an approval row, or null for any other document.
+QuotationType? _quotationType(String docType) => switch (docType) {
+  'MATERIAL_QUOTATION' => QuotationType.material,
+  'CONTRACTOR_QUOTATION' => QuotationType.contractor,
   _ => null,
 };
 
