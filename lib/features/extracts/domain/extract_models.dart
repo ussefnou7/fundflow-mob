@@ -4,7 +4,7 @@ import '../../settings/domain/settings_models.dart';
 class ExtractItem {
   const ExtractItem({
     required this.id,
-    required this.kind,
+    required this.type,
     required this.lineNo,
     required this.description,
     required this.unitId,
@@ -22,7 +22,7 @@ class ExtractItem {
 
   factory ExtractItem.fromJson(Map<String, dynamic> json) => ExtractItem(
     id: json['id'].toString(),
-    kind: json['kind']?.toString() ?? 'WORK',
+    type: json['type']?.toString() ?? 'WORK',
     lineNo: (json['lineNo'] as num?)?.toInt() ?? 0,
     description: json['description']?.toString() ?? '',
     unitId: json['unitId'].toString(),
@@ -39,7 +39,7 @@ class ExtractItem {
   );
 
   final String id;
-  final String kind;
+  final String type;
   final int lineNo;
   final String description;
   final String unitId;
@@ -158,7 +158,7 @@ class ExtractOptions {
 
 class ExtractLineInput {
   const ExtractLineInput({
-    required this.kind,
+    required this.type,
     required this.description,
     required this.unitId,
     required this.quantity,
@@ -167,7 +167,7 @@ class ExtractLineInput {
     this.clientRate,
   });
 
-  final String kind;
+  final String type;
   final String description;
   final String unitId;
   final String quantity;
@@ -176,7 +176,7 @@ class ExtractLineInput {
   final String? clientRate;
 
   Map<String, dynamic> toJson() => {
-    'kind': kind,
+    'type': type,
     'description': description.trim(),
     'unitId': unitId,
     'quantity': ExactDecimal.parse(quantity).toString(),

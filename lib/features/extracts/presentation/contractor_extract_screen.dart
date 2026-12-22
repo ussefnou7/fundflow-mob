@@ -504,7 +504,7 @@ class _ContractorExtractCardState extends State<ContractorExtractCard> {
   List<ExtractItem> get _measurable => widget.extract.items
       .where(
         (i) =>
-            i.kind == 'WORK' &&
+            i.type == 'WORK' &&
             i.status == 'APPROVED' &&
             i.pendingMeasurementId == null,
       )
@@ -1194,17 +1194,17 @@ class _ItemRow extends StatelessWidget {
                       ),
                     ),
                     if (item.status == 'PENDING' ||
-                        item.kind == 'RETURN' ||
-                        item.kind == 'PENALTY') ...[
+                        item.type == 'RETURN' ||
+                        item.type == 'PENALTY') ...[
                       const SizedBox(height: 4),
                       Wrap(
                         spacing: 4,
                         children: [
                           if (item.status == 'PENDING')
                             const AppTag('بند مضاف', tone: AppTone.warning),
-                          if (item.kind == 'RETURN')
+                          if (item.type == 'RETURN')
                             const AppTag('مرتجع', tone: AppTone.danger),
-                          if (item.kind == 'PENALTY')
+                          if (item.type == 'PENALTY')
                             const AppTag('خصم', tone: AppTone.danger),
                         ],
                       ),
@@ -1215,7 +1215,7 @@ class _ItemRow extends StatelessWidget {
               const SizedBox(width: 10),
               if (showFinancials)
                 _TotalCell(item)
-              else if (item.kind == 'WORK')
+              else if (item.type == 'WORK')
                 Text(
                   '${_displayPercent(item.percentage)}%',
                   textDirection: TextDirection.ltr,
@@ -1227,7 +1227,7 @@ class _ItemRow extends StatelessWidget {
                 ),
             ],
           ),
-          if (item.kind == 'WORK') ...[
+          if (item.type == 'WORK') ...[
             const SizedBox(height: 10),
             if (measuring && draft != null)
               AppTextField(
@@ -1777,7 +1777,7 @@ class _CreateExtractSheetState extends State<_CreateExtractSheet> {
       final amount =
           (ExactDecimal.tryParse(line.quantity.text) ?? ExactDecimal.zero) *
           (ExactDecimal.tryParse(line.rate.text) ?? ExactDecimal.zero);
-      total = line.kind == 'WORK' ? total + amount : total + -amount;
+      total = line.type == 'WORK' ? total + amount : total + -amount;
     }
     return total.money();
   }
@@ -1792,7 +1792,7 @@ class _CreateExtractSheetState extends State<_CreateExtractSheet> {
       final items = [
         for (final line in _lines)
           ExtractLineInput(
-            kind: line.kind,
+            type: line.type,
             description: line.description.text,
             unitId: line.unitId,
             quantity: line.quantity.text,
@@ -1949,7 +1949,7 @@ class _DraftLine {
   _DraftLine();
 
   _DraftLine.fromItem(ExtractItem item) {
-    kind = item.kind;
+    type = item.type;
     unitId = item.unitId;
     percentage = item.percentage;
     description.text = item.description;
@@ -1958,7 +1958,7 @@ class _DraftLine {
     clientRate.text = item.clientRate ?? '';
   }
 
-  String kind = 'WORK', unitId = '';
+  String type = 'WORK', unitId = '';
   String? percentage;
   final description = TextEditingController(),
       quantity = TextEditingController(),
@@ -2019,14 +2019,14 @@ class _DraftLineCard extends StatelessWidget {
         AppSelect<String>(
           label: 'النوع *',
           searchable: false,
-          value: line.kind,
+          value: line.type,
           options: const [
             AppSelectOption(value: 'WORK', label: 'أعمال'),
             AppSelectOption(value: 'RETURN', label: 'مرتجع'),
             AppSelectOption(value: 'PENALTY', label: 'خصم'),
           ],
           onChanged: (v) {
-            line.kind = v ?? 'WORK';
+            line.type = v ?? 'WORK';
             onChanged();
           },
         ),

@@ -358,7 +358,7 @@ class _FakeExtractRepository extends ExtractRepository {
       items: const [
         ExtractItem(
           id: 'item-1',
-          kind: 'WORK',
+          type: 'WORK',
           lineNo: 1,
           description: 'أعمال المحارة الداخلية',
           unitId: 'unit-1',
@@ -372,7 +372,7 @@ class _FakeExtractRepository extends ExtractRepository {
         ),
         ExtractItem(
           id: 'item-2',
-          kind: 'WORK',
+          type: 'WORK',
           lineNo: 2,
           description: 'أعمال معالجة إضافية',
           unitId: 'unit-1',
@@ -385,7 +385,7 @@ class _FakeExtractRepository extends ExtractRepository {
         ),
         ExtractItem(
           id: 'item-3',
-          kind: 'WORK',
+          type: 'WORK',
           lineNo: 3,
           description: 'أعمال الدهانات',
           unitId: 'unit-1',
