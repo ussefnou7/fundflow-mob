@@ -103,3 +103,7 @@ The workspace listener updates the API company and cache before loading approval
 Other errors, including `409` replies, remain ordinary action errors.
 
 Run `flutter test test/company_access_test.dart test/company_request_test.dart test/security_regression_test.dart test/workspace_test.dart` to check company selection, refusals, context changes and financial retries.
+
+### Cost direction options
+
+Treasury invoices and custody review read `costDirectionEnabled`, `costDirectionInternalOnly` and `labels` from `/api/settings/cost-directions/options` for the selected company. Deploy with the matching CC-04E.2-A backend. Inactive labels remain available for historical display.

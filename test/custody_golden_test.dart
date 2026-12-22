@@ -423,6 +423,11 @@ Future<void> _loadFonts() async {
 }
 
 class _FakeCustodyRepository extends CustodyRepository {
+  // The reference image covers a company with optional labels switched off.
+  @override
+  Future<DirectionOptions> directionOptions() async =>
+      const DirectionOptions(false, true, []);
+
   _FakeCustodyRepository()
     : super(ApiClient(dio: Dio(), cookieJar: CookieJar()));
 

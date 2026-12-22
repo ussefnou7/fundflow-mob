@@ -2054,7 +2054,51 @@ class _MovementSheetState extends State<_MovementSheet> {
   String? _destinationTreasuryId;
   String? _recipientId;
   String? _categoryId;
-  String _costDirection = 'PROJECTS';
+  String? _costDirectionId;
+  DirectionOptions? _directions;
+  List<ExpenseReference>? _categories;
+  int _choiceRequest = 0;
+
+  // Discard stale responses after the centre, evidence or operation changes.
+  Future<void> _selectInvoiceCenter(String? id) async {
+    final request = ++_choiceRequest;
+    setState(() {
+      _centerId = id;
+      _costDirectionId = null;
+      _categoryId = null;
+      _categories = null;
+      _directions = null;
+      _error = null;
+    });
+    if (id == null || _evidenceType != 'INVOICE') return;
+    try {
+      final categories = await widget.repository.invoiceCategories(id);
+      if (!mounted || request != _choiceRequest) return;
+      setState(() => _categories = categories);
+      final directions = await widget.repository.directionOptions();
+      if (mounted && request == _choiceRequest) {
+        setState(() => _directions = directions);
+      }
+    } catch (error) {
+      if (mounted && request == _choiceRequest) {
+        setState(() {
+          _categories ??= [];
+          _error = error.toString();
+        });
+      }
+    }
+  }
+
+  // The label policy depends on this centre, never the operator's other assignments.
+  bool get _showDirection =>
+      _directions?.visible(
+        widget.expenseOptions?.centers
+            .where((c) => c.id == _centerId)
+            .firstOrNull
+            ?.type,
+      ) ??
+      false;
+
   String _evidenceType = 'CONTRACTOR';
   String? _contractorId;
   String _entryDate = '';
@@ -2091,8 +2135,13 @@ class _MovementSheetState extends State<_MovementSheet> {
   bool get _directExpense => _type == 'DIRECT_EXPENSE';
   bool get _return => _type == 'CUSTODY_RETURN';
 
+  // Only invoice submissions require a current eligible category.
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
+    if (_directExpense && _evidenceType == 'INVOICE' && _categoryId == null) {
+      setState(() => _error = 'اختر بند صرف متاحًا لهذا المركز');
+      return;
+    }
     if (_directExpense && _evidenceType == 'INVOICE' && _invoices.isEmpty) {
       setState(() => _error = 'اختر صورة فاتورة واحدة على الأقل');
       return;
@@ -2110,8 +2159,8 @@ class _MovementSheetState extends State<_MovementSheet> {
           description: _description.text,
           method: _method,
           centerId: _centerId!,
-          categoryId: _categoryId!,
-          costDirection: _costDirection,
+          categoryId: _categoryId,
+          costDirectionId: _costDirectionId,
           evidenceType: _evidenceType,
           contractorId: _contractorId,
           invoicePaths: _invoices.map((file) => file.path).toList(),
@@ -2155,7 +2204,10 @@ class _MovementSheetState extends State<_MovementSheet> {
     }
   }
 
+  // Reset all centre-dependent choices when moving between treasury forms.
   void _selectType(String value) {
+    _choiceRequest++;
+    _costDirectionId = null;
     setState(() {
       _type = value;
       _centerId = null;
@@ -2169,6 +2221,7 @@ class _MovementSheetState extends State<_MovementSheet> {
     });
   }
 
+  // Show one selector for eligible parents and children on invoice payments.
   @override
   Widget build(BuildContext context) {
     final people = (widget.custodyOptions?.people ?? const <CustodyPerson>[])
@@ -2332,27 +2385,30 @@ class _MovementSheetState extends State<_MovementSheet> {
                 'مركز التكلفة',
                 _centerId,
                 widget.expenseOptions?.centers ?? const [],
-                (value) => setState(() => _centerId = value),
+                _selectInvoiceCenter,
               ),
-              const SizedBox(height: 12),
-              _referenceSelect(
-                'بند الصرف',
-                _categoryId,
-                widget.expenseOptions?.categories ?? const [],
-                (value) => setState(() => _categoryId = value),
-              ),
-              const SizedBox(height: 12),
-              _select(
-                label: 'اتجاه التكلفة',
-                value: _costDirection,
-                options: const {
-                  'ADMINISTRATION': 'إدارة',
-                  'CUSTODY': 'عهدة',
-                  'PROJECTS': 'مشروعات',
-                  'SNAGLIST': 'عقبات',
-                },
-                onChanged: (value) => setState(() => _costDirection = value!),
-              ),
+              if (_evidenceType == 'INVOICE' && _centerId != null) ...[
+                const SizedBox(height: 12),
+                if (_categories == null)
+                  const LinearProgressIndicator()
+                else if (_categories!.isEmpty)
+                  const Text('لا توجد بنود متاحة لهذا المركز')
+                else
+                  _referenceSelect(
+                    'بند الصرف',
+                    _categoryId,
+                    _categories!,
+                    (value) => setState(() => _categoryId = value),
+                  ),
+                if (_showDirection)
+                  _referenceSelect(
+                    'اتجاه التكلفة',
+                    _costDirectionId,
+                    _directions!.labels.where((item) => item.active).toList(),
+                    (value) => setState(() => _costDirectionId = value),
+                    required: false,
+                  ),
+              ],
               if (!widget.contractorPayment) ...[
                 const SizedBox(height: 14),
                 const _Label('نوع المستند'),
@@ -2362,11 +2418,12 @@ class _MovementSheetState extends State<_MovementSheet> {
                     ('CONTRACTOR', 'مقاول', LucideIcons.users),
                     ('INVOICE', 'فاتورة', LucideIcons.receipt),
                   ],
-                  onChanged: (value) => setState(() {
+                  onChanged: (value) {
                     _evidenceType = value;
                     _contractorId = null;
                     _invoices = const [];
-                  }),
+                    _selectInvoiceCenter(_centerId);
+                  },
                 ),
               ],
               const SizedBox(height: 12),

@@ -920,6 +920,7 @@ class _PurchaseDocumentSheetState extends State<_PurchaseDocumentSheet> {
     setState(() => _images = picked.take(5).toList(growable: false));
   }
 
+  // Validate the invoice before serializing prices or uploading attachments.
   Future<void> _save() async {
     if (_linesKey.currentState?.hasOpenDraft == true) {
       setState(() => _error = 'احفظ أو ألغِ البند المفتوح أولًا');
@@ -930,6 +931,15 @@ class _PurchaseDocumentSheetState extends State<_PurchaseDocumentSheet> {
       return;
     }
     if (!_form.currentState!.validate()) return;
+    if (_cash) {
+      final problem = cashPurchasePriceError(
+        _lines.map((line) => line.unitPrice.text),
+      );
+      if (problem != null) {
+        setState(() => _error = problem);
+        return;
+      }
+    }
     setState(() {
       _saving = true;
       _error = null;

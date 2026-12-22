@@ -266,6 +266,19 @@ class _LedgerDetailState extends State<_LedgerDetail> {
   final _reason = TextEditingController();
   late final _amount = TextEditingController();
   String? _categoryId;
+  String? _costDirectionId;
+  DirectionOptions? _directions;
+
+  // Load optional labels separately so a lookup failure does not hide the expense itself.
+  Future<void> _loadDirections() async {
+    try {
+      final options = await widget.repository.directionOptions();
+      if (mounted) setState(() => _directions = options);
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    }
+  }
+
   String _date = '';
   _Mode _mode = _Mode.view;
   bool _loading = false;
@@ -280,6 +293,10 @@ class _LedgerDetailState extends State<_LedgerDetail> {
   void initState() {
     super.initState();
     _categoryId = _item.categoryId;
+    _costDirectionId = _item.costDirectionId;
+    if (_expense && (widget.actions != null || _costDirectionId != null)) {
+      _loadDirections();
+    }
     if (_expense) _refresh();
   }
 
@@ -306,6 +323,7 @@ class _LedgerDetailState extends State<_LedgerDetail> {
   void _adopt(LedgerItem item) {
     _item = item;
     _categoryId = item.categoryId;
+    _costDirectionId = item.costDirectionId;
     _description.text = item.description;
   }
 
@@ -350,6 +368,7 @@ class _LedgerDetailState extends State<_LedgerDetail> {
           () => widget.repository.editExpense(
             expense: _item,
             categoryId: categoryId,
+            costDirectionId: _costDirectionId,
             description: _description.text,
           ),
         );
@@ -445,7 +464,16 @@ class _LedgerDetailState extends State<_LedgerDetail> {
           (_expense ? 'تاريخ المصروف' : 'التاريخ', shortDate(_item.entryDate)),
           if (_expense) ...[
             ('مركز التكلفة', _item.center),
-            ('اتجاه التكلفة', costDirectionLabel(_item.costDirection)),
+            if (_directions?.visible(_item.centerType) == true &&
+                _item.costDirectionId != null)
+              (
+                'اتجاه التكلفة',
+                _directions!.labels
+                        .where((label) => label.id == _item.costDirectionId)
+                        .firstOrNull
+                        ?.name ??
+                    '—',
+              ),
             ('بند الصرف', _item.category),
             ('المقاول / المستند', _item.contractor),
           ] else
@@ -591,6 +619,7 @@ class _LedgerDetailState extends State<_LedgerDetail> {
     ];
   }
 
+  // Optional company labels follow the expense centre during review.
   List<Widget> _editFields() {
     final categories = widget.actions?.categories ?? const [];
     return [
@@ -616,6 +645,21 @@ class _LedgerDetailState extends State<_LedgerDetail> {
               onChanged: (value) => setState(() => _categoryId = value),
               validator: (value) => value == null ? 'اختر بند الصرف' : null,
             ),
+            if (_directions?.visible(_item.centerType) == true)
+              AppSelect<String>(
+                label: 'اتجاه التكلفة',
+                value: _costDirectionId ?? '',
+                enabled: !_busy,
+                options: [
+                  const AppSelectOption(value: '', label: 'بدون تحديد'),
+                  for (final label in _directions!.labels)
+                    if (label.active || label.id == _item.costDirectionId)
+                      AppSelectOption(value: label.id, label: label.name),
+                ],
+                onChanged: (value) => setState(
+                  () => _costDirectionId = value == '' ? null : value,
+                ),
+              ),
             const SizedBox(height: 12),
             AppTextField(
               label: 'البيان',
@@ -1100,13 +1144,6 @@ class _InvoiceThumb extends StatelessWidget {
     ),
   );
 }
-
-String costDirectionLabel(String? value) => switch (value) {
-  'OFFICE' => 'إدارة',
-  'PROJECT' => 'مشروع',
-  null || '' => '—',
-  _ => value,
-};
 
 String dateTimeLabel(String value) {
   final date = DateTime.tryParse(value)?.toLocal();

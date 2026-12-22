@@ -2079,7 +2079,7 @@ class _DraftLineCard extends StatelessWidget {
           const SizedBox(height: 10),
           AppTextField(
             label: 'سعر العميل',
-            hint: line.kind == 'PENALTY' ? '0' : line.rate.text,
+            hint: line.rate.text,
             controller: line.clientRate,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             inputFormatters: [_decimalFormatter],

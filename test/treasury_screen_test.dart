@@ -124,7 +124,8 @@ void main() {
 
     await tester.tap(find.text('صرف مباشر').last);
     await tester.pumpAndSettle();
-    expect(find.text('بند الصرف'), findsOneWidget);
+    // The invoice choices require a selected centre.
+    expect(find.text('بند الصرف'), findsNothing);
     expect(find.text('نوع المستند'), findsOneWidget);
 
     await tester.tap(find.text('تحويل بين الخزن'));

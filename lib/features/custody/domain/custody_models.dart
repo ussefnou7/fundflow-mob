@@ -125,6 +125,7 @@ class CustodyBalance {
 }
 
 class LedgerItem {
+  /// Represents a custody movement and its optional reporting label.
   const LedgerItem({
     required this.id,
     required this.ownerName,
@@ -142,7 +143,8 @@ class LedgerItem {
     this.categoryId,
     this.status,
     this.note,
-    this.costDirection,
+    this.centerType,
+    this.costDirectionId,
     this.evidenceType,
     this.contractorId,
     this.isSnag = false,
@@ -160,6 +162,7 @@ class LedgerItem {
     this.sourceType,
   });
 
+  /// Keeps the selected centre type for the optional direction policy.
   factory LedgerItem.fromExpense(Map<String, dynamic> json) => LedgerItem(
     id: json['id'].toString(),
     ownerName: json['ownerName']?.toString() ?? '—',
@@ -186,7 +189,8 @@ class LedgerItem {
     categoryId: json['categoryId']?.toString(),
     status: json['status']?.toString() ?? 'APPROVED',
     note: json['note']?.toString(),
-    costDirection: json['costDirection']?.toString(),
+    centerType: json['centerType']?.toString(),
+    costDirectionId: json['costDirectionId']?.toString(),
     evidenceType: json['evidenceType']?.toString(),
     contractorId: json['contractorId']?.toString(),
     isSnag: json['isSnag'] == true,
@@ -281,7 +285,8 @@ class LedgerItem {
   final String? categoryId;
   final String? status;
   final String? note;
-  final String? costDirection;
+  final String? centerType;
+  final String? costDirectionId;
   final String? evidenceType;
   final String? contractorId;
   final bool isSnag;
@@ -692,4 +697,37 @@ class CompanyCustodyBalance {
   final String code;
   final String? currencyCode;
   final String remaining;
+}
+
+/// The company controls visibility independently of the expense owner.
+class DirectionOptions {
+  /// Keeps existing inactive names available when displaying posted expenses.
+  const DirectionOptions(
+    this.costDirectionEnabled,
+    this.costDirectionInternalOnly,
+    this.labels,
+  );
+
+  /// Reads both switches without inferring a policy from label names.
+  factory DirectionOptions.fromJson(Map<String, dynamic> json) =>
+      DirectionOptions(
+        json['costDirectionEnabled'] == true,
+        json['costDirectionInternalOnly'] != false,
+        (json['labels'] as List? ?? const [])
+            .whereType<Map>()
+            .map(
+              (value) =>
+                  ExpenseReference.fromJson(Map<String, dynamic>.from(value)),
+            )
+            .toList(),
+      );
+  final bool costDirectionEnabled;
+  final bool costDirectionInternalOnly;
+  final List<ExpenseReference> labels;
+
+  /// Applies to the selected centre even when the owner also works in another office.
+  bool visible(String? type) =>
+      costDirectionEnabled &&
+      type != null &&
+      (!costDirectionInternalOnly || type == 'OFFICE');
 }

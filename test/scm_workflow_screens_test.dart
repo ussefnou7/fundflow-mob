@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fundflow_mob/core/network/api_client.dart';
 import 'package:fundflow_mob/core/theme/app_theme.dart';
+import 'package:fundflow_mob/core/widgets/app_select.dart';
+import 'package:fundflow_mob/core/widgets/app_text_field.dart';
 import 'package:fundflow_mob/features/scm/data/scm_repository.dart';
 import 'package:fundflow_mob/features/scm/domain/scm_models.dart';
 import 'package:fundflow_mob/features/scm/presentation/scm_screens.dart';
@@ -14,7 +16,19 @@ import 'package:fundflow_mob/features/workflow/domain/workflow_models.dart';
 import 'package:fundflow_mob/features/workflow/presentation/approvals_screen.dart';
 import 'package:fundflow_mob/features/workflow/presentation/workflow_panel.dart';
 
+// Covers SCM document forms, their validation and workflow actions.
 void main() {
+  // Reject even an extra zero while preserving valid four-place inputs.
+  test('cash purchase identifies the first price beyond four places', () {
+    expect(cashPurchasePriceError(['0', '1.2345']), isNull);
+    for (final price in ['1.23456', '1.23450']) {
+      expect(
+        cashPurchasePriceError(['100', price]),
+        'سعر الوحدة في البند رقم 2 يقبل 4 منازل عشرية بحد أقصى',
+      );
+    }
+  });
+
   test('units for the material sheets are read from every page', () async {
     final requested = <Uri>[];
     final dio = Dio(BaseOptions(baseUrl: 'http://localhost'));
@@ -295,7 +309,8 @@ void main() {
     expect(find.text('حفظ الأمر'), findsOneWidget);
   });
 
-  testWidgets('cash buyer can open invoice form with attachments', (
+  // The cash invoice must flag the offending line before it tries to upload.
+  testWidgets('cash buyer sees the price refusal on the invoice form', (
     tester,
   ) async {
     await pump(
@@ -319,6 +334,44 @@ void main() {
     expect(find.text('مصاريف النقل'), findsOneWidget);
     expect(find.text('إرفاق صور الفاتورة'), findsOneWidget);
     expect(find.text('حفظ الفاتورة'), findsOneWidget);
+
+    // Use the first available fixture option for the requested field.
+    Future<void> chooseFirst(String label) async {
+      final select = tester.widget<AppSelect<String>>(
+        find.byWidgetPredicate(
+          (widget) => widget is AppSelect<String> && widget.label == label,
+        ),
+      );
+      select.onChanged(select.options.first.value);
+      await tester.pumpAndSettle();
+    }
+
+    // Enter the unrounded text in the line editor.
+    Future<void> enterNumber(String label, String value) async {
+      final field = find.byWidgetPredicate(
+        (widget) => widget is AppTextField && widget.label == label,
+      );
+      await tester.ensureVisible(field);
+      await tester.enterText(field, value);
+      await tester.pumpAndSettle();
+    }
+
+    await chooseFirst('المخزن *');
+    await tester.ensureVisible(find.text('إضافة بند'));
+    await tester.tap(find.text('إضافة بند'));
+    await tester.pumpAndSettle();
+    await chooseFirst('الخامة *');
+    await enterNumber('الكمية *', '1000');
+    await enterNumber('سعر الوحدة *', '1.23456');
+    await tester.ensureVisible(find.text('حفظ البند'));
+    await tester.tap(find.text('حفظ البند'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('حفظ الفاتورة'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('سعر الوحدة في البند رقم 1 يقبل 4 منازل عشرية بحد أقصى'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('materials screen opens complete add material form', (

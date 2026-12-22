@@ -4,11 +4,19 @@ import '../../../core/cache/last_seen_cache.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_error.dart';
 import '../domain/treasury_models.dart';
+import '../../custody/domain/custody_models.dart';
 
 class TreasuryRepository {
   const TreasuryRepository(this._client, {LastSeenCache? cache})
     : _cache = cache;
   final ApiClient _client;
+
+  /// Loads company-specific choices without granting settings management access.
+  Future<DirectionOptions> directionOptions() async =>
+      DirectionOptions.fromJson(
+        requireMap(await _client.get('/settings/cost-directions/options')),
+      );
+
   final LastSeenCache? _cache;
 
   Future<List<TreasuryAccount>> list() async {
@@ -269,6 +277,31 @@ class TreasuryRepository {
     );
   }
 
+  /// Lists main categories and children once, with parent names to disambiguate children.
+  Future<List<ExpenseReference>> invoiceCategories(String centerId) async {
+    final data = requireList(
+      await _client.get('/treasuries/expense-categories?centerId=$centerId'),
+    );
+    final categories = data
+        .whereType<Map>()
+        .map(
+          (item) => ExpenseReference.fromJson(Map<String, dynamic>.from(item)),
+        )
+        .toList();
+    final names = {for (final item in categories) item.id: item.name};
+    return [
+      for (final item in categories)
+        ExpenseReference(
+          id: item.id,
+          code: item.code,
+          name: item.parentId == null
+              ? item.name
+              : '${names[item.parentId]} / ${item.name}',
+        ),
+    ];
+  }
+
+  /// Contractor payments have no invoice category or reporting direction.
   Future<void> createDirectExpense({
     required String treasuryId,
     required String amount,
@@ -276,8 +309,8 @@ class TreasuryRepository {
     required String description,
     required String method,
     required String centerId,
-    required String categoryId,
-    required String costDirection,
+    String? categoryId,
+    String? costDirectionId,
     required String evidenceType,
     String? contractorId,
     List<String> invoicePaths = const [],
@@ -292,8 +325,8 @@ class TreasuryRepository {
           'description': description.trim(),
           'method': method,
           'centerId': centerId,
-          'categoryId': categoryId,
-          'costDirection': costDirection,
+          if (evidenceType == 'INVOICE') 'categoryId': categoryId,
+          if (evidenceType == 'INVOICE') 'costDirectionId': costDirectionId,
           'evidenceType': evidenceType,
           'contractorId': evidenceType == 'CONTRACTOR' ? contractorId : null,
         },

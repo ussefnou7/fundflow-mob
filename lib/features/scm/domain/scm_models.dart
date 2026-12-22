@@ -1,3 +1,17 @@
+import 'package:fundflow_mob/core/format/exact_decimal.dart';
+
+/// Checks the original input before serialization can drop trailing zeros.
+String? cashPurchasePriceError(Iterable<String> prices) {
+  var lineNumber = 0;
+  for (final price in prices) {
+    lineNumber++;
+    if (ExactDecimal.parse(price).scale > 4) {
+      return 'سعر الوحدة في البند رقم $lineNumber يقبل 4 منازل عشرية بحد أقصى';
+    }
+  }
+  return null;
+}
+
 class ScmRef {
   const ScmRef({required this.id, required this.name, this.code});
 

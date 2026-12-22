@@ -10,6 +10,13 @@ class CustodyRepository {
   const CustodyRepository(this._client, {LastSeenCache? cache})
     : _cache = cache;
   final ApiClient _client;
+
+  /// Loads company-specific choices without granting settings management access.
+  Future<DirectionOptions> directionOptions() async =>
+      DirectionOptions.fromJson(
+        requireMap(await _client.get('/settings/cost-directions/options')),
+      );
+
   final LastSeenCache? _cache;
 
   Future<DashboardData> dashboard() async => DashboardData.fromJson(
@@ -136,7 +143,9 @@ class CustodyRepository {
     return Uint8List.fromList(response.data!);
   }
 
+  /// Sends the label selected during review alongside the existing category.
   Future<LedgerItem> editExpense({
+    required String? costDirectionId,
     required LedgerItem expense,
     required String categoryId,
     required String description,
@@ -146,7 +155,7 @@ class CustodyRepository {
         'centerId': expense.centerId,
         'categoryId': categoryId,
         'description': description.trim(),
-        'costDirection': expense.costDirection,
+        'costDirectionId': costDirectionId,
         'version': expense.version,
       }),
     ),
