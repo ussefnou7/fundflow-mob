@@ -38,6 +38,35 @@ class ExtractLineType {
   final String? systemKey;
 }
 
+/// The extract operations a company allows (/api/settings/extracts/operations
+/// and `operations` in the extract options). Every switch is on until the
+/// company saves otherwise; one turned off refuses the operation on new work.
+class ExtractOperationSettings {
+  const ExtractOperationSettings({
+    this.settlementEnabled = true,
+    this.twoPricesEnabled = true,
+    this.marginCollectedEnabled = true,
+    this.version = -1,
+  });
+
+  factory ExtractOperationSettings.fromJson(Map<String, dynamic>? json) =>
+      json == null
+      ? const ExtractOperationSettings()
+      : ExtractOperationSettings(
+          settlementEnabled: json['settlementEnabled'] != false,
+          twoPricesEnabled: json['twoPricesEnabled'] != false,
+          marginCollectedEnabled: json['marginCollectedEnabled'] != false,
+          version: (json['version'] as num?)?.toInt() ?? -1,
+        );
+
+  final bool settlementEnabled;
+
+  /// A client rate other than the contractor's on a line.
+  final bool twoPricesEnabled;
+  final bool marginCollectedEnabled;
+  final int version;
+}
+
 /// Whether a line of this behaviour takes from what the contractor is owed.
 bool extractLineDeducts(String behaviour) => behaviour != 'WORK';
 
@@ -190,6 +219,7 @@ class ExtractOptions {
     required this.centers,
     required this.units,
     this.lineTypes = const [],
+    this.operations = const ExtractOperationSettings(),
   });
 
   factory ExtractOptions.fromJson(Map<String, dynamic> json) => ExtractOptions(
@@ -202,6 +232,11 @@ class ExtractOptions {
           (type) => ExtractLineType.fromJson(Map<String, dynamic>.from(type)),
         )
         .toList(growable: false),
+    operations: ExtractOperationSettings.fromJson(
+      json['operations'] is Map
+          ? Map<String, dynamic>.from(json['operations'] as Map)
+          : null,
+    ),
   );
 
   final List<ReferenceRecord> contractors;
@@ -210,6 +245,9 @@ class ExtractOptions {
 
   /// The company's active line types, the settlement included.
   final List<ExtractLineType> lineTypes;
+
+  /// The operations the company allows; the sheets hide what is off.
+  final ExtractOperationSettings operations;
 
   static List<ReferenceRecord> _records(dynamic value) =>
       (value as List? ?? const [])
