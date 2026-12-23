@@ -1,4 +1,3 @@
-import '../../extracts/domain/extract_models.dart';
 import 'settings_models.dart';
 
 // The single cost centre screen (FundFlow docs/client-extracts.md §4.6). Every
@@ -18,7 +17,7 @@ Map<String, dynamic>? _map(Object? value) =>
 class CostCenterFinancialDetail {
   const CostCenterFinancialDetail({
     required this.center,
-    required this.extracts,
+    required this.extractCount,
     required this.contractors,
     required this.snag,
     required this.administrative,
@@ -39,9 +38,7 @@ class CostCenterFinancialDetail {
     final profits = _map(json['profits']);
     return CostCenterFinancialDetail(
       center: ReferenceRecord.fromJson(json),
-      extracts: _maps(
-        json['extracts'],
-      ).map(ContractorExtract.fromJson).toList(growable: false),
+      extractCount: (json['extractCount'] as num?)?.toInt() ?? 0,
       clientOwed: json['clientOwed']?.toString(),
       client: client == null ? null : ClientAccount.fromJson(client),
       contract: contract == null
@@ -88,7 +85,10 @@ class CostCenterFinancialDetail {
   }
 
   final ReferenceRecord center;
-  final List<ContractorExtract> extracts;
+
+  /// Every extract on the centre; the extracts tab pages them from
+  /// /api/contractor-extracts.
+  final int extractCount;
 
   /// Null without CONTRACTOR_EXTRACT_CLIENT_PRICE, like [client] and [profits].
   final String? clientOwed;

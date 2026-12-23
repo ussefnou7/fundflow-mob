@@ -20,13 +20,14 @@ class ExtractRepository {
   );
 
   /// One page of extracts, newest first (GET /api/contractor-extracts). The
-  /// filters, [waiting] (something to approve) and the [search] text run on
-  /// the server. Only the plain opening page is saved for the next first
-  /// paint.
+  /// filters, [waiting] (something to approve), [status] (one approval
+  /// status) and the [search] text run on the server. Only the plain opening
+  /// page is saved for the next first paint.
   Future<ApiPage<ContractorExtract>> page({
     String? contractorId,
     String? centerId,
     bool waiting = false,
+    String? status,
     String search = '',
     int page = 0,
     int size = 20,
@@ -35,6 +36,7 @@ class ExtractRepository {
       contractorId: contractorId,
       centerId: centerId,
       waiting: waiting,
+      status: status,
       search: search,
       page: page,
       size: size,
@@ -78,6 +80,7 @@ class ExtractRepository {
     String? contractorId,
     String? centerId,
     bool waiting = false,
+    String? status,
     String search = '',
     required int page,
     required int size,
@@ -86,6 +89,7 @@ class ExtractRepository {
       'contractorId': contractorId,
     if (centerId != null && centerId.isNotEmpty) 'centerId': centerId,
     if (waiting) 'waiting': 'true',
+    if (status != null && status.isNotEmpty) 'status': status,
     if (search.trim().isNotEmpty) 'q': search.trim(),
     'page': '$page',
     'size': '$size',

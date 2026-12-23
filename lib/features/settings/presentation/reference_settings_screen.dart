@@ -247,6 +247,7 @@ class _ReferenceSettingsScreenState extends State<ReferenceSettingsScreen> {
         widget.section == SettingsSection.contractors) {
       return ContractorDetailScreen(
         repository: widget.repository,
+        extracts: widget.extracts,
         contractorId: _openedContractorId!,
         onBack: () => setState(() => _openedContractorId = null),
       );

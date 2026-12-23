@@ -1,4 +1,3 @@
-import '../../extracts/domain/extract_models.dart';
 import 'settings_models.dart';
 
 class ContractorFinancialDetail {
@@ -8,7 +7,7 @@ class ContractorFinancialDetail {
     required this.settled,
     required this.debt,
     required this.projectCount,
-    required this.extracts,
+    required this.extractCount,
   });
 
   factory ContractorFinancialDetail.fromJson(Map<String, dynamic> json) =>
@@ -18,13 +17,7 @@ class ContractorFinancialDetail {
         settled: json['settled']?.toString() ?? '0',
         debt: json['debt']?.toString() ?? '0',
         projectCount: (json['projectCount'] as num?)?.toInt() ?? 0,
-        extracts: (json['extracts'] as List? ?? const [])
-            .whereType<Map>()
-            .map(
-              (item) =>
-                  ContractorExtract.fromJson(Map<String, dynamic>.from(item)),
-            )
-            .toList(growable: false),
+        extractCount: (json['extractCount'] as num?)?.toInt() ?? 0,
       );
 
   final ReferenceRecord contractor;
@@ -32,5 +25,8 @@ class ContractorFinancialDetail {
   final String settled;
   final String debt;
   final int projectCount;
-  final List<ContractorExtract> extracts;
+
+  /// Every extract of the contractor; the screen pages them from
+  /// /api/contractor-extracts.
+  final int extractCount;
 }

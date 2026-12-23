@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fundflow_mob/core/network/api_client.dart';
+import 'package:fundflow_mob/core/network/api_page.dart';
+import 'package:fundflow_mob/features/extracts/data/extract_repository.dart';
 import 'package:fundflow_mob/core/theme/app_theme.dart';
 import 'package:fundflow_mob/features/extracts/domain/extract_models.dart';
 import 'package:fundflow_mob/features/settings/data/settings_repository.dart';
@@ -62,6 +64,7 @@ void main() {
               section: SettingsSection.costCenters,
               canManage: true,
               canOpenCenter: true,
+              extracts: _FakeExtractRepository(),
             ),
           ),
         ),
@@ -129,6 +132,7 @@ void main() {
               repository: _FakeContractorSettingsRepository(),
               section: SettingsSection.contractors,
               canManage: true,
+              extracts: _FakeExtractRepository(),
             ),
           ),
         ),
@@ -252,23 +256,7 @@ class _FakeSettingsRepository extends SettingsRepository {
           debt: '17500.00',
           extractCount: 1,
         ),
-        extracts: [
-          ContractorExtract(
-            id: 'extract-1',
-            contractorId: 'contractor-1',
-            contractorName: 'المقاول أحمد',
-            centerId: 'center-1',
-            centerName: 'مشروع العاصمة',
-            extractNo: 7,
-            extractDate: '2026-10-26',
-            status: 'APPROVED',
-            version: 1,
-            financialsVisible: true,
-            net: '17500.00',
-            outstanding: '17500.00',
-            items: [],
-          ),
-        ],
+        extractCount: 1,
         clientOwed: '42000.00',
         client: ClientAccount(
           charged: '67000.00',
@@ -374,37 +362,7 @@ class _FakeContractorSettingsRepository extends SettingsRepository {
     settled: '24063.00',
     debt: '1977.00',
     projectCount: 1,
-    extracts: [
-      ContractorExtract(
-        id: 'extract-1',
-        contractorId: 'contractor-1',
-        contractorName: 'بيومي',
-        centerId: 'center-1',
-        centerName: 'مصنع SIPS',
-        extractNo: 6,
-        extractDate: '2026-10-23',
-        status: 'APPROVED',
-        version: 1,
-        financialsVisible: true,
-        net: '26040.00',
-        outstanding: '1977.00',
-        items: [
-          ExtractItem(
-            id: 'item-1',
-            lineTypeId: 'line-type-work',
-            lineTypeName: 'أعمال',
-            behaviour: 'WORK',
-            lineNo: 1,
-            description: 'فاتورة توريدات كهرباء',
-            unitId: 'unit-1',
-            unitName: 'مقطوعية',
-            quantity: '1',
-            rate: '26040.00',
-            amount: '26040.00',
-          ),
-        ],
-      ),
-    ],
+    extractCount: 1,
   );
 }
 
@@ -451,4 +409,74 @@ class _FakeUnitsSettingsRepository extends SettingsRepository {
     savedInputMode = inputMode;
     return unit;
   }
+}
+
+/// Serves the extracts the screens page from the extracts list: the centre's
+/// extract for a centre, the contractor's for a contractor.
+class _FakeExtractRepository extends ExtractRepository {
+  _FakeExtractRepository()
+    : super(ApiClient(dio: Dio(), cookieJar: CookieJar()));
+
+  // One page holding the fixture extract of the asked contractor or centre.
+  @override
+  Future<ApiPage<ContractorExtract>> page({
+    String? contractorId,
+    String? centerId,
+    bool waiting = false,
+    String? status,
+    String search = '',
+    int page = 0,
+    int size = 20,
+  }) async => ApiPage(
+    items: [if (contractorId != null) _contractorExtract else _centreExtract],
+    total: 1,
+    page: page,
+    size: size,
+  );
+
+  static const _centreExtract = ContractorExtract(
+    id: 'extract-1',
+    contractorId: 'contractor-1',
+    contractorName: 'المقاول أحمد',
+    centerId: 'center-1',
+    centerName: 'مشروع العاصمة',
+    extractNo: 7,
+    extractDate: '2026-10-26',
+    status: 'APPROVED',
+    version: 1,
+    financialsVisible: true,
+    net: '17500.00',
+    outstanding: '17500.00',
+    items: [],
+  );
+
+  static const _contractorExtract = ContractorExtract(
+    id: 'extract-1',
+    contractorId: 'contractor-1',
+    contractorName: 'بيومي',
+    centerId: 'center-1',
+    centerName: 'مصنع SIPS',
+    extractNo: 6,
+    extractDate: '2026-10-23',
+    status: 'APPROVED',
+    version: 1,
+    financialsVisible: true,
+    net: '26040.00',
+    outstanding: '1977.00',
+    items: [
+      ExtractItem(
+        id: 'item-1',
+        lineTypeId: 'line-type-work',
+        lineTypeName: 'أعمال',
+        behaviour: 'WORK',
+        lineNo: 1,
+        description: 'فاتورة توريدات كهرباء',
+        unitId: 'unit-1',
+        unitName: 'مقطوعية',
+        quantity: '1',
+        rate: '26040.00',
+        amount: '26040.00',
+      ),
+    ],
+  );
 }

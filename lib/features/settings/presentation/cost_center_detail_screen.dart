@@ -1,10 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../../../core/format/arabic_search.dart';
 import '../../../core/format/exact_decimal.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/format/app_value.dart';
+import '../../../core/network/api_page.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_filter.dart';
 import '../../../core/widgets/app_screen.dart';
@@ -126,7 +128,9 @@ class _CostCenterDetailScreenState extends State<CostCenterDetailScreen> {
       'المقاولون',
       count: detail.contractors.items.length,
     ),
-    AppTab(_Tab.extracts, 'مستخلصات المقاولين', count: detail.extracts.length),
+    // The extracts are read through the extracts list, so they need its permission.
+    if (widget.extracts != null)
+      AppTab(_Tab.extracts, 'مستخلصات المقاولين', count: detail.extractCount),
     if (_showClientPayments(detail))
       const AppTab(_Tab.clientPayments, 'دفعات العميل'),
     AppTab(_Tab.snag, 'الـ Snag', count: detail.snag.items.length),
@@ -189,7 +193,10 @@ class _CostCenterDetailScreenState extends State<CostCenterDetailScreen> {
             centerId: center.id,
           ),
           _Tab.contractors => _ContractorsTable(detail: detail),
-          _Tab.extracts => _CenterExtracts(extracts: detail.extracts),
+          _Tab.extracts => _CenterExtracts(
+            repository: widget.extracts!,
+            centerId: detail.center.id,
+          ),
           _Tab.clientPayments => ClientPaymentsTab(
             repository: widget.extracts!,
             workflow: widget.workflow,
@@ -860,11 +867,13 @@ class _Fact extends StatelessWidget {
   );
 }
 
-/// The centre's extracts: search, status filter and the expandable cards
-/// shared with the extracts screen.
+/// The centre's extracts, one page at a time from the server: the search,
+/// the status filter and the paging all run there; the cards are the ones
+/// the extracts screen shows.
 class _CenterExtracts extends StatefulWidget {
-  const _CenterExtracts({required this.extracts});
-  final List<ContractorExtract> extracts;
+  const _CenterExtracts({required this.repository, required this.centerId});
+  final ExtractRepository repository;
+  final String centerId;
 
   @override
   State<_CenterExtracts> createState() => _CenterExtractsState();
@@ -876,24 +885,58 @@ class _CenterExtractsState extends State<_CenterExtracts> {
   String? _expandedId;
   int _page = 0;
   int _pageSize = 10;
+  ApiPage<ContractorExtract>? _extracts;
+  Object? _error;
+  bool _loading = true;
+  Timer? _searchPause;
+
+  /// Counts the requests so an older answer never replaces a newer one.
+  int _request = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
 
   @override
   void dispose() {
+    _searchPause?.cancel();
     _search.dispose();
     super.dispose();
   }
 
-  List<ContractorExtract> get _filtered {
-    final query = normalizeArabic(_search.text);
-    return widget.extracts
-        .where((extract) {
-          if (_status.isNotEmpty && extract.status != _status) return false;
-          if (query.isEmpty) return true;
-          return normalizeArabic(extract.contractorName).contains(query) ||
-              '${extract.extractNo}'.contains(query) ||
-              extract.extractDate.contains(query);
-        })
-        .toList(growable: false);
+  /// Loads the current page of the centre's extracts with the filters shown.
+  Future<void> _load() async {
+    final request = ++_request;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final found = await widget.repository.page(
+        centerId: widget.centerId,
+        status: _status,
+        search: _search.text,
+        page: _page,
+        size: _pageSize,
+      );
+      if (mounted && request == _request) setState(() => _extracts = found);
+    } catch (error) {
+      if (mounted && request == _request) setState(() => _error = error);
+    } finally {
+      if (mounted && request == _request) setState(() => _loading = false);
+    }
+  }
+
+  /// Waits for the typing to pause, then asks the server from the first page.
+  void _searchChanged(String _) {
+    _searchPause?.cancel();
+    _searchPause = Timer(const Duration(milliseconds: 300), () {
+      if (!mounted) return;
+      _page = 0;
+      _load();
+    });
   }
 
   Future<void> _openFilters() async {
@@ -930,18 +973,13 @@ class _CenterExtractsState extends State<_CenterExtracts> {
       _pageSize = result.$2;
       _page = 0;
     });
+    _load();
   }
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    final filtered = _filtered;
-    final lastPage = filtered.isEmpty ? 0 : (filtered.length - 1) ~/ _pageSize;
-    if (_page > lastPage) _page = lastPage;
-    final visible = filtered
-        .skip(_page * _pageSize)
-        .take(_pageSize)
-        .toList(growable: false);
+    final visible = _extracts?.items ?? const <ContractorExtract>[];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -951,7 +989,7 @@ class _CenterExtractsState extends State<_CenterExtracts> {
           controller: _search,
           prefixIcon: LucideIcons.search,
           textInputAction: TextInputAction.search,
-          onChanged: (_) => setState(() => _page = 0),
+          onChanged: _searchChanged,
         ),
         const SizedBox(height: 10),
         AppFilterBar(
@@ -963,13 +1001,22 @@ class _CenterExtractsState extends State<_CenterExtracts> {
             _ => '',
           },
           onOpen: _openFilters,
-          onClear: () => setState(() {
-            _status = '';
-            _page = 0;
-          }),
+          onClear: () {
+            setState(() {
+              _status = '';
+              _page = 0;
+            });
+            _load();
+          },
         ),
         const SizedBox(height: 12),
-        if (visible.isEmpty)
+        if (_error != null) ...[
+          MessagePanel(message: _error.toString(), onRetry: _load),
+          const SizedBox(height: 12),
+        ],
+        if (_loading && _extracts == null)
+          const AppSkeletonList(rows: 2)
+        else if (visible.isEmpty)
           Container(
             decoration: BoxDecoration(
               color: Colors.white,
@@ -1000,8 +1047,12 @@ class _CenterExtractsState extends State<_CenterExtracts> {
         AppPagination(
           page: _page,
           size: _pageSize,
-          total: filtered.length,
-          onChanged: (page) => setState(() => _page = page),
+          total: _extracts?.total ?? 0,
+          disabled: _loading,
+          onChanged: (page) {
+            setState(() => _page = page);
+            _load();
+          },
         ),
       ],
     );

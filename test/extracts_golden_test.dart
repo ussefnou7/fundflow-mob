@@ -360,6 +360,7 @@ class _FakeExtractRepository extends ExtractRepository {
     String? contractorId,
     String? centerId,
     bool waiting = false,
+    String? status,
     String search = '',
     int page = 0,
     int size = 20,
