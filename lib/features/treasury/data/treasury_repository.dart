@@ -190,6 +190,28 @@ class TreasuryRepository {
     );
   }
 
+  /// The active company's project centres, for naming the project of a loan it
+  /// sends. The server lists only the active company's centres.
+  Future<List<({String id, String code, String name})>> loanProjects() async {
+    final page = requireMap(
+      await _client.get(
+        '/settings/cost-centers?active=true&type=PROJECT&page=0&size=100',
+      ),
+    );
+    return (page['items'] as List? ?? const [])
+        .whereType<Map>()
+        .map(
+          (item) => (
+            id: item['id'].toString(),
+            code: item['code']?.toString() ?? '',
+            name: item['name']?.toString() ?? '',
+          ),
+        )
+        .toList(growable: false);
+  }
+
+  /// Records a transfer between two companies. [loanCostCenterId] is the
+  /// lender's own project, sent only with a loan payout the lender executes.
   Future<void> createIntercompanyTransfer({
     required String mode,
     required String fromCompanyId,
@@ -202,6 +224,7 @@ class TreasuryRepository {
     required String entryDate,
     required String description,
     String? loanId,
+    String? loanCostCenterId,
   }) async {
     requireMap(
       await _client.postJson('/intercompany/transfers', {
@@ -216,6 +239,7 @@ class TreasuryRepository {
         'loanId': purpose == 'LOAN_REPAYMENT' ? loanId : null,
         'entryDate': entryDate,
         'description': description.trim().isEmpty ? null : description.trim(),
+        'loanCostCenterId': loanCostCenterId,
       }),
     );
   }

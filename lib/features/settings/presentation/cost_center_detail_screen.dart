@@ -275,6 +275,8 @@ class _SummaryCards extends StatelessWidget {
     final contract = detail.contract;
     final overContract = contract != null && _negative(contract.remaining);
     final profits = detail.profits;
+    // Present only on a centre opened by accepting another company's assignments.
+    final executed = detail.executedAssignments;
     AppValue amount(String value) =>
         AppValue.money(value.replaceFirst('-', ''), currency: '');
     AppValue signed(String value) => AppValue.money(value, currency: '');
@@ -318,6 +320,21 @@ class _SummaryCards extends StatelessWidget {
           ('الخارج', signed(detail.actual.spent)),
         ],
       ),
+      if (executed != null)
+        AppStatCard(
+          label: 'الإسناد الوارد',
+          icon: LucideIcons.handshake,
+          value: signed(executed.due),
+          caption: 'مستحق لنا من الشركة المسندة',
+          accent: const Color(0xff287f8d),
+          tintValue: true,
+          breakdown: [
+            ('المستخلصات المعتمدة', signed(executed.claimed)),
+            ('المقبوض', signed(executed.received)),
+            ('تكلفة التنفيذ', signed(executed.cost)),
+            ('الربح', signed(executed.profit)),
+          ],
+        ),
       if (profits != null)
         AppStatCard(
           label: 'الأرباح',

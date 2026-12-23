@@ -1724,6 +1724,16 @@ class _IntercompanyTransferSheetState
   late String _entryDate;
   bool _saving = false;
   String? _error;
+  String _loanCostCenterId = '';
+  List<({String id, String code, String name})> _loanProjects = const [];
+
+  /// The lender may name one of its own projects when it sends a loan; only
+  /// the active company's centres can be listed, so only when it pays.
+  bool get _choosesLoanProject =>
+      widget.purpose == 'LOAN_DISBURSEMENT' &&
+      widget.loan == null &&
+      _mode == 'EXECUTE' &&
+      _fromCompanyId == widget.options.activeCompanyId;
 
   List<IntercompanyCompanyOption> get _senders => widget.options.companies
       .where((company) => company.canApprove)
@@ -1750,6 +1760,19 @@ class _IntercompanyTransferSheetState
     } else {
       _mode = _senders.isNotEmpty ? 'EXECUTE' : 'REQUEST';
       _setDefaultCompanies();
+    }
+    if (widget.purpose == 'LOAN_DISBURSEMENT' && loan == null) {
+      _loadLoanProjects();
+    }
+  }
+
+  // Fetches the active company's projects; the field stays optional if this fails.
+  Future<void> _loadLoanProjects() async {
+    try {
+      final projects = await widget.repository.loanProjects();
+      if (mounted) setState(() => _loanProjects = projects);
+    } catch (_) {
+      // The project is optional: without the list the loan is sent without one.
     }
   }
 
@@ -1804,6 +1827,9 @@ class _IntercompanyTransferSheetState
         loanId: widget.loan?.id,
         entryDate: _entryDate,
         description: _description.text,
+        loanCostCenterId: _choosesLoanProject && _loanCostCenterId.isNotEmpty
+            ? _loanCostCenterId
+            : null,
       );
       if (mounted) Navigator.pop(context, true);
     } catch (error) {
@@ -1954,6 +1980,26 @@ class _IntercompanyTransferSheetState
               onChanged: (value) => setState(() => _toTreasuryId = value),
               validator: (value) => value == null ? 'اختر الخزنة' : null,
             ),
+            if (_choosesLoanProject) ...[
+              const SizedBox(height: 12),
+              AppSelect<String>(
+                label: 'مشروع السلفة',
+                placeholder: 'اختياري',
+                value: _loanCostCenterId.isEmpty ? null : _loanCostCenterId,
+                enabled: !_saving,
+                options: [
+                  const AppSelectOption(value: '', label: 'بدون مشروع'),
+                  for (final project in _loanProjects)
+                    AppSelectOption(
+                      value: project.id,
+                      label: project.name,
+                      subtitle: project.code,
+                    ),
+                ],
+                onChanged: (value) =>
+                    setState(() => _loanCostCenterId = value ?? ''),
+              ),
+            ],
             if (_mode == 'EXECUTE') ...[
               const SizedBox(height: 12),
               AppAmountField(

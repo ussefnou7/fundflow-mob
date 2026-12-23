@@ -26,6 +26,7 @@ class CostCenterFinancialDetail {
     this.client,
     this.contract,
     this.profits,
+    this.executedAssignments,
   });
 
   factory CostCenterFinancialDetail.fromJson(Map<String, dynamic> json) {
@@ -36,6 +37,7 @@ class CostCenterFinancialDetail {
     final client = _map(json['client']);
     final contract = _map(json['contract']);
     final profits = _map(json['profits']);
+    final executed = _map(json['executedAssignments']);
     return CostCenterFinancialDetail(
       center: ReferenceRecord.fromJson(json),
       extractCount: (json['extractCount'] as num?)?.toInt() ?? 0,
@@ -81,6 +83,15 @@ class CostCenterFinancialDetail {
         spent: _s(actual['spent']),
         difference: _s(actual['difference']),
       ),
+      executedAssignments: executed == null
+          ? null
+          : (
+              claimed: _s(executed['claimed']),
+              received: _s(executed['received']),
+              due: _s(executed['due']),
+              cost: _s(executed['cost']),
+              profit: _s(executed['profit']),
+            ),
     );
   }
 
@@ -122,6 +133,19 @@ class CostCenterFinancialDetail {
 
   /// [difference] is deposits − spent: cash, not profit.
   final ({String deposits, String spent, String difference}) actual;
+
+  /// Only on a centre the company opened by accepting another company's
+  /// assignments; null on every other. claimed: their approved extracts at this
+  /// company's price; received: the payments it confirmed; due = claimed −
+  /// received; cost: its own spending on the centre; profit = claimed − cost.
+  final ({
+    String claimed,
+    String received,
+    String due,
+    String cost,
+    String profit,
+  })?
+  executedAssignments;
 }
 
 class ClientAccount {
