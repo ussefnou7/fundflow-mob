@@ -105,6 +105,7 @@ class ScmDocumentLine {
     required this.description,
     required this.unit,
     this.requestLineId,
+    this.materialQuotationLineId,
     this.quantity,
     this.approvedQuantity,
     this.receivedQuantity,
@@ -130,11 +131,15 @@ class ScmDocumentLine {
         total: json['lineTotal']?.toString(),
         notes: json['notes']?.toString(),
         requestLineId: json['requestLineId']?.toString(),
+        materialQuotationLineId: json['materialQuotationLineId']?.toString(),
       );
 
   final String id, description, unit;
   final ScmRef material, unitRef;
   final String? requestLineId;
+
+  /// The approved material quotation line an order line buys from; sent back on every edit.
+  final String? materialQuotationLineId;
   final String? quantity, approvedQuantity, receivedQuantity, unitPrice, total;
   final String? notes;
 }

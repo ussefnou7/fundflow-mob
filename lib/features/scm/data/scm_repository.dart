@@ -1,11 +1,15 @@
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_error.dart';
 import '../domain/scm_models.dart';
+import 'quotation_repository.dart';
 
 class ScmRepository {
   const ScmRepository(this._client);
 
   final ApiClient _client;
+
+  /// The quotations on estimate items, through the same company-scoped client.
+  QuotationRepository get quotations => QuotationRepository(_client);
 
   Future<ScmPage<ScmDocumentSummary>> documents(
     ScmDocumentKind kind, {
