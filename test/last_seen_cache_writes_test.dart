@@ -44,16 +44,21 @@ void main() {
       expect(await repository.cachedInbox(), isNotNull);
     });
 
-    test('contractor extracts: the unfiltered list only', () async {
+    test('contractor extracts: the plain opening page only', () async {
       final cache = _RecordingCache();
-      final repository = ExtractRepository(_client(<Object>[]), cache: cache);
+      final repository = ExtractRepository(
+        _client({'items': <Object>[], 'total': 0, 'page': 0, 'size': 20}),
+        cache: cache,
+      );
 
-      await repository.list();
-      await repository.list(contractorId: 'c-1');
-      await repository.list(centerId: 'cc-1');
+      await repository.page();
+      await repository.page(page: 1);
+      await repository.page(contractorId: 'c-1');
+      await repository.page(waiting: true);
+      await repository.page(search: 'أحمد');
 
-      expect(cache.written, ['extracts::']);
-      expect(await repository.cachedList(), isNotNull);
+      expect(cache.written, ['extracts::page=0&size=20']);
+      expect(await repository.cachedOpeningPage(), isNotNull);
     });
   });
 

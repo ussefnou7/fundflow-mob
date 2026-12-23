@@ -2,6 +2,7 @@ import 'dart:async';
 
 import '../../../core/cache/last_seen_cache.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/network/api_page.dart';
 import '../../../core/network/api_error.dart';
 import '../../../core/format/exact_decimal.dart';
 import '../domain/client_payment_models.dart';
@@ -18,53 +19,77 @@ class ExtractRepository {
     requireMap(await _client.get('/contractor-extracts/options')),
   );
 
-  Future<List<ContractorExtract>> list({
+  /// One page of extracts, newest first (GET /api/contractor-extracts). The
+  /// filters, [waiting] (something to approve) and the [search] text run on
+  /// the server. Only the plain opening page is saved for the next first
+  /// paint.
+  Future<ApiPage<ContractorExtract>> page({
     String? contractorId,
     String? centerId,
+    bool waiting = false,
+    String search = '',
+    int page = 0,
+    int size = 20,
   }) async {
-    final query = <String, String>{
-      if (contractorId != null && contractorId.isNotEmpty)
-        'contractorId': contractorId,
-      if (centerId != null && centerId.isNotEmpty) 'centerId': centerId,
-    };
-    final suffix = query.isEmpty ? '' : '?${Uri(queryParameters: query).query}';
-    final json = requireList(await _client.get('/contractor-extracts$suffix'));
-    // Only the unfiltered list paints the screen's opening; it is kept whole
-    // because the rows show their items (waiting count, expanded lines).
-    if (query.isEmpty) unawaited(_cache?.write('extracts::$suffix', json));
-    return json
-        .whereType<Map>()
-        .map(
-          (item) => ContractorExtract.fromJson(Map<String, dynamic>.from(item)),
-        )
-        .toList(growable: false);
+    final query = _pageQuery(
+      contractorId: contractorId,
+      centerId: centerId,
+      waiting: waiting,
+      search: search,
+      page: page,
+      size: size,
+    );
+    final json = requireMap(
+      await _client.get(
+        '/contractor-extracts?${Uri(queryParameters: query).query}',
+      ),
+    );
+    final opening = page == 0 && query.keys.every({'page', 'size'}.contains);
+    if (opening) {
+      unawaited(
+        _cache?.write('extracts::${Uri(queryParameters: query).query}', json),
+      );
+    }
+    return ApiPage.fromJson(json, ContractorExtract.fromJson);
   }
 
-  Future<(List<ContractorExtract>, DateTime)?> cachedList({
-    String? contractorId,
-    String? centerId,
+  /// The saved opening page of [size] rows and when it was saved, if any.
+  Future<(ApiPage<ContractorExtract>, DateTime)?> cachedOpeningPage({
+    int size = 20,
   }) async {
-    final query = <String, String>{
-      if (contractorId != null && contractorId.isNotEmpty)
-        'contractorId': contractorId,
-      if (centerId != null && centerId.isNotEmpty) 'centerId': centerId,
-    };
-    final suffix = query.isEmpty ? '' : '?${Uri(queryParameters: query).query}';
-    final cached = await _cache?.read('extracts::$suffix');
-    if (cached?.data case final List data) {
+    final query = _pageQuery(page: 0, size: size);
+    final cached = await _cache?.read(
+      'extracts::${Uri(queryParameters: query).query}',
+    );
+    if (cached?.data case final Map data) {
       return (
-        data
-            .whereType<Map>()
-            .map(
-              (item) =>
-                  ContractorExtract.fromJson(Map<String, dynamic>.from(item)),
-            )
-            .toList(growable: false),
+        ApiPage.fromJson(
+          Map<String, dynamic>.from(data),
+          ContractorExtract.fromJson,
+        ),
         cached!.savedAt,
       );
     }
     return null;
   }
+
+  // Builds the list's query string, leaving out the filters that are not set.
+  static Map<String, String> _pageQuery({
+    String? contractorId,
+    String? centerId,
+    bool waiting = false,
+    String search = '',
+    required int page,
+    required int size,
+  }) => {
+    if (contractorId != null && contractorId.isNotEmpty)
+      'contractorId': contractorId,
+    if (centerId != null && centerId.isNotEmpty) 'centerId': centerId,
+    if (waiting) 'waiting': 'true',
+    if (search.trim().isNotEmpty) 'q': search.trim(),
+    'page': '$page',
+    'size': '$size',
+  };
 
   Future<ContractorExtract> get(String id) async => ContractorExtract.fromJson(
     requireMap(await _client.get('/contractor-extracts/$id')),

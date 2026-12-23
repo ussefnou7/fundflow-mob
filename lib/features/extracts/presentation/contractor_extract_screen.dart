@@ -1,10 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/interaction/app_feedback.dart';
+import '../../../core/network/api_page.dart';
 import '../../../core/widgets/app_buttons.dart';
-import '../../../core/format/arabic_search.dart';
 import '../../../core/format/exact_decimal.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_date_picker.dart';
@@ -53,7 +55,17 @@ class ContractorExtractScreen extends StatefulWidget {
 class _ContractorExtractScreenState extends State<ContractorExtractScreen> {
   final _search = TextEditingController();
   ExtractOptions? _options;
-  List<ContractorExtract> _extracts = const [];
+
+  /// The page on screen; the filters, the search and the page run on the
+  /// server.
+  ApiPage<ContractorExtract> _extracts = const ApiPage.empty(size: 10);
+
+  /// An extract opened from a link that is not on the current page.
+  ContractorExtract? _requested;
+  Timer? _searchPause;
+
+  /// Counts requests so that a slower answer to an older filter is dropped.
+  int _request = 0;
   String _contractorId = '', _centerId = '', _approval = '';
   Object? _error;
   int _page = 0, _pageSize = 10;
@@ -66,22 +78,6 @@ class _ContractorExtractScreenState extends State<ContractorExtractScreen> {
       widget.permissions.contains('CONTRACTOR_EXTRACT_CREATE');
   bool get _canClient =>
       widget.permissions.contains('CONTRACTOR_EXTRACT_CLIENT_PRICE');
-  List<ContractorExtract> get _filtered {
-    final query = normalizeArabic(_search.text);
-    return _extracts
-        .where((extract) {
-          if (_approval == 'waiting' &&
-              extract.status != 'PENDING' &&
-              _waitingCount(extract) == 0) {
-            return false;
-          }
-          return query.isEmpty ||
-              normalizeArabic(extract.contractorName).contains(query) ||
-              normalizeArabic(extract.centerName).contains(query) ||
-              '${extract.extractNo}'.contains(query);
-        })
-        .toList(growable: false);
-  }
 
   /// The extract whose page is open, inside this screen.
   String? _opened;
@@ -97,13 +93,15 @@ class _ContractorExtractScreenState extends State<ContractorExtractScreen> {
   /// to it; an extract not in the list yet is fetched on its own.
   Future<void> _takeRequest() async {
     final id = _extractRequests.value;
-    if (id == null || !mounted || (_loading && _extracts.isEmpty)) return;
+    if (id == null || !mounted || (_loading && _extracts.items.isEmpty)) {
+      return;
+    }
     _extractRequests.value = null;
-    if (!_extracts.any((row) => row.id == id)) {
+    if (!_extracts.items.any((row) => row.id == id)) {
       try {
         final extract = await widget.repository.get(id);
         if (!mounted) return;
-        setState(() => _extracts = [extract, ..._extracts]);
+        setState(() => _requested = extract);
       } catch (error) {
         if (mounted) showAppErrorToast(context, error);
         return;
@@ -115,22 +113,24 @@ class _ContractorExtractScreenState extends State<ContractorExtractScreen> {
   @override
   void dispose() {
     _extractRequests.removeListener(_takeRequest);
+    _searchPause?.cancel();
     _search.dispose();
     super.dispose();
   }
 
+  /// Loads the filter choices and the first page; the saved opening page
+  /// paints first while they arrive.
   Future<void> _initialize() async {
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final fresh = Future.wait([
-        widget.repository.options(),
-        widget.repository.list(),
-      ]);
-      if (_extracts.isEmpty) {
-        final cached = await widget.repository.cachedList();
+      final fresh = Future.wait([widget.repository.options(), _fetchPage()]);
+      if (_extracts.items.isEmpty && _isOpeningPage) {
+        final cached = await widget.repository.cachedOpeningPage(
+          size: _pageSize,
+        );
         if (cached != null && mounted) {
           setState(() {
             _extracts = cached.$1;
@@ -142,7 +142,7 @@ class _ContractorExtractScreenState extends State<ContractorExtractScreen> {
       if (!mounted) return;
       setState(() {
         _options = values[0] as ExtractOptions;
-        _extracts = values[1] as List<ContractorExtract>;
+        _extracts = values[1] as ApiPage<ContractorExtract>;
         _cachedAt = null;
       });
     } catch (error) {
@@ -152,30 +152,61 @@ class _ContractorExtractScreenState extends State<ContractorExtractScreen> {
     }
   }
 
+  /// Whether the screen shows the plain first page, the one worth saving.
+  bool get _isOpeningPage =>
+      _page == 0 &&
+      _contractorId.isEmpty &&
+      _centerId.isEmpty &&
+      _approval.isEmpty &&
+      _search.text.trim().isEmpty;
+
+  /// Asks the server for the page the filters, the search and [_page] name.
+  Future<ApiPage<ContractorExtract>> _fetchPage() => widget.repository.page(
+    contractorId: _contractorId,
+    centerId: _centerId,
+    waiting: _approval == 'waiting',
+    search: _search.text,
+    page: _page,
+    size: _pageSize,
+  );
+
+  /// Reloads the current page, dropping an answer overtaken by a newer one.
   Future<void> _refresh() async {
+    final request = ++_request;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final rows = await widget.repository.list(
-        contractorId: _contractorId,
-        centerId: _centerId,
-      );
-      if (mounted) setState(() => _extracts = rows);
+      final found = await _fetchPage();
+      if (mounted && request == _request) {
+        setState(() {
+          _extracts = found;
+          _cachedAt = null;
+        });
+      }
     } catch (error) {
-      if (mounted) setState(() => _error = error);
+      if (mounted && request == _request) setState(() => _error = error);
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && request == _request) setState(() => _loading = false);
     }
   }
 
-  void _replace(ContractorExtract changed) => setState(
-    () => _extracts = [
-      for (final row in _extracts)
-        if (row.id == changed.id) changed else row,
-    ],
-  );
+  /// Goes back to the first page and asks the server once the typing pauses.
+  void _searchChanged() {
+    _searchPause?.cancel();
+    _searchPause = Timer(const Duration(milliseconds: 300), () {
+      if (!mounted) return;
+      setState(() => _page = 0);
+      _refresh();
+    });
+  }
+
+  /// Swaps a changed extract into the page in place, keeping the page.
+  void _replace(ContractorExtract changed) => setState(() {
+    _extracts = _extracts.replacing((row) => row.id == changed.id, changed);
+    if (_requested?.id == changed.id) _requested = changed;
+  });
   Future<void> _reloadOne(String id) async =>
       _replace(await widget.repository.get(id));
 
@@ -190,7 +221,7 @@ class _ContractorExtractScreenState extends State<ContractorExtractScreen> {
         options: _options!,
         initialContractorId: _contractorId,
         initialCenterId: _centerId,
-        canClient: _canClient,
+        canClient: _canClient && _options!.operations.twoPricesEnabled,
       ),
     );
     if (saved == true && mounted) {
@@ -210,7 +241,7 @@ class _ContractorExtractScreenState extends State<ContractorExtractScreen> {
         options: _options!,
         initialContractorId: extract.contractorId,
         initialCenterId: extract.centerId,
-        canClient: _canClient,
+        canClient: _canClient && _options!.operations.twoPricesEnabled,
         extract: extract,
       ),
     );
@@ -281,7 +312,11 @@ class _ContractorExtractScreenState extends State<ContractorExtractScreen> {
       },
     );
     if (result == null || !mounted) return;
-    final reload = result.$1 != _centerId || result.$2 != _contractorId;
+    final reload =
+        result.$1 != _centerId ||
+        result.$2 != _contractorId ||
+        result.$3 != _approval ||
+        result.$4 != _pageSize;
     setState(() {
       _centerId = result.$1;
       _contractorId = result.$2;
@@ -294,19 +329,14 @@ class _ContractorExtractScreenState extends State<ContractorExtractScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final opened = _extracts.where((row) => row.id == _opened).firstOrNull;
+    final opened =
+        _extracts.items.where((row) => row.id == _opened).firstOrNull ??
+        (_requested?.id == _opened ? _requested : null);
     if (opened != null) return _detail(opened);
-    final filtered = _filtered;
-    final start = _page * _pageSize;
-    final visible = start >= filtered.length
-        ? const <ContractorExtract>[]
-        : filtered.sublist(
-            start,
-            (start + _pageSize).clamp(0, filtered.length),
-          );
+    final visible = _extracts.items;
     return AppScreen(
       title: 'مستخلصات المقاولين',
-      subtitle: '${_extracts.length} مستخلص',
+      subtitle: '${_extracts.total} مستخلص',
       actions: [
         if (_canCreate)
           AppAddButton(
@@ -326,7 +356,7 @@ class _ContractorExtractScreenState extends State<ContractorExtractScreen> {
           controller: _search,
           prefixIcon: LucideIcons.search,
           textInputAction: TextInputAction.search,
-          onChanged: (_) => setState(() => _page = 0),
+          onChanged: (_) => _searchChanged(),
         ),
         const SizedBox(height: 10),
         AppFilterBar(
@@ -334,7 +364,10 @@ class _ContractorExtractScreenState extends State<ContractorExtractScreen> {
           summary: _summary,
           onOpen: _openFilters,
           onClear: () {
-            final reload = _centerId.isNotEmpty || _contractorId.isNotEmpty;
+            final reload =
+                _centerId.isNotEmpty ||
+                _contractorId.isNotEmpty ||
+                _approval.isNotEmpty;
             setState(() {
               _centerId = '';
               _contractorId = '';
@@ -344,12 +377,12 @@ class _ContractorExtractScreenState extends State<ContractorExtractScreen> {
             if (reload) _refresh();
           },
         ),
-        if (_loading && _extracts.isNotEmpty)
+        if (_loading && _extracts.items.isNotEmpty)
           const LinearProgressIndicator(minHeight: 2),
         const SizedBox(height: 12),
         if (_error != null)
           AppErrorPanel(error: _error, onRetry: _initialize)
-        else if (_loading && _extracts.isEmpty)
+        else if (_loading && _extracts.items.isEmpty)
           const AppSkeletonList()
         else if (visible.isEmpty)
           const AppEmptyState(
@@ -368,6 +401,7 @@ class _ContractorExtractScreenState extends State<ContractorExtractScreen> {
               workflow: widget.workflow,
               permissions: widget.permissions,
               units: _options?.units ?? const [],
+              twoPricesEnabled: _options?.operations.twoPricesEnabled ?? true,
               onToggle: () => setState(() => _opened = extract.id),
               onChanged: _replace,
               onReload: () => _reloadOne(extract.id),
@@ -380,9 +414,12 @@ class _ContractorExtractScreenState extends State<ContractorExtractScreen> {
           AppPagination(
             page: _page,
             size: _pageSize,
-            total: filtered.length,
+            total: _extracts.total,
             disabled: _loading,
-            onChanged: (v) => setState(() => _page = v),
+            onChanged: (v) {
+              setState(() => _page = v);
+              _refresh();
+            },
           ),
         ],
         const SizedBox(height: 24),
@@ -414,6 +451,7 @@ class _ContractorExtractScreenState extends State<ContractorExtractScreen> {
           workflow: widget.workflow,
           permissions: widget.permissions,
           units: _options?.units ?? const [],
+          twoPricesEnabled: _options?.operations.twoPricesEnabled ?? true,
           onToggle: () {},
           onChanged: _replace,
           onReload: () => _reloadOne(extract.id),
@@ -457,6 +495,7 @@ class ContractorExtractCard extends StatefulWidget {
     this.workflow,
     this.permissions = const {},
     this.units = const [],
+    this.twoPricesEnabled = true,
     this.onChanged,
     this.onReload,
     this.onPrice,
@@ -475,6 +514,11 @@ class ContractorExtractCard extends StatefulWidget {
   final WorkflowRepository? workflow;
   final Set<String> permissions;
   final List<ReferenceRecord> units;
+
+  /// The company's two-prices switch; off hides the client rate when an added
+  /// line is approved. Screens without the extract options leave it on and
+  /// let the server refuse a second price.
+  final bool twoPricesEnabled;
   final ValueChanged<ContractorExtract>? onChanged;
   final Future<void> Function()? onReload;
   final VoidCallback? onPrice, onReject;
@@ -642,7 +686,10 @@ class _ContractorExtractCardState extends State<ContractorExtractCard> {
     if (decision == 'APPROVED') {
       final values = await showAppSheet<(String, String?)>(
         context,
-        builder: (_) => _ReviewItemSheet(item: item, canClient: _canClient),
+        builder: (_) => _ReviewItemSheet(
+          item: item,
+          canClient: _canClient && widget.twoPricesEnabled,
+        ),
       );
       if (values == null || !mounted) return;
       rate = values.$1;

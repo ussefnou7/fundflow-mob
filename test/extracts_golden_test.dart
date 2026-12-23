@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fundflow_mob/core/network/api_client.dart';
+import 'package:fundflow_mob/core/network/api_page.dart';
 import 'package:fundflow_mob/core/theme/app_theme.dart';
 import 'package:fundflow_mob/features/extracts/data/extract_repository.dart';
 import 'package:fundflow_mob/features/extracts/domain/extract_models.dart';
@@ -296,11 +297,11 @@ class _FakeExtractRepository extends ExtractRepository {
   }) async {
     decisions.add(decision);
     status = decision;
-    return (await list()).first;
+    return _extract();
   }
 
   @override
-  Future<ContractorExtract> get(String id) async => (await list()).first;
+  Future<ContractorExtract> get(String id) async => _extract();
 
   static const contractor = ReferenceRecord(
     id: 'contractor-1',
@@ -353,71 +354,77 @@ class _FakeExtractRepository extends ExtractRepository {
     ],
   );
 
+  // Serves the one extract as the only row of the first page.
   @override
-  Future<List<ContractorExtract>> list({
+  Future<ApiPage<ContractorExtract>> page({
     String? contractorId,
     String? centerId,
-  }) async => [
-    ContractorExtract(
-      id: 'extract-1',
-      contractorId: 'contractor-1',
-      contractorName: 'المقاول أحمد',
-      centerId: 'center-1',
-      centerName: 'مشروع العاصمة',
-      extractNo: 7,
-      extractDate: '2026-10-26',
-      status: status,
-      version: 2,
-      financialsVisible: financialsVisible,
-      net: financialsVisible ? '720.00' : null,
-      outstanding: financialsVisible ? '320.00' : null,
-      items: const [
-        ExtractItem(
-          id: 'item-1',
-          lineTypeId: 'line-type-work',
-          lineTypeName: 'أعمال',
-          behaviour: 'WORK',
-          lineNo: 1,
-          description: 'أعمال المحارة الداخلية',
-          unitId: 'unit-1',
-          unitName: 'متر مربع',
-          quantity: '120',
-          rate: '10',
-          percentage: '0.60',
-          amount: '720',
-          pendingPercentage: '0.80',
-          pendingMeasurementId: 'measurement-1',
-        ),
-        ExtractItem(
-          id: 'item-2',
-          lineTypeId: 'line-type-work',
-          lineTypeName: 'أعمال',
-          behaviour: 'WORK',
-          lineNo: 2,
-          description: 'أعمال معالجة إضافية',
-          unitId: 'unit-1',
-          unitName: 'متر مربع',
-          quantity: '20',
-          rate: '12',
-          percentage: '0',
-          amount: '0',
-          status: 'PENDING',
-        ),
-        ExtractItem(
-          id: 'item-3',
-          lineTypeId: 'line-type-work',
-          lineTypeName: 'أعمال',
-          behaviour: 'WORK',
-          lineNo: 3,
-          description: 'أعمال الدهانات',
-          unitId: 'unit-1',
-          unitName: 'متر مربع',
-          quantity: '50',
-          rate: '8',
-          percentage: '0.25',
-          amount: '100',
-        ),
-      ],
-    ),
-  ];
+    bool waiting = false,
+    String search = '',
+    int page = 0,
+    int size = 20,
+  }) async => ApiPage(items: [_extract()], total: 1, page: page, size: size);
+
+  // The extract every screen in this test shows, in its current status.
+  ContractorExtract _extract() => ContractorExtract(
+    id: 'extract-1',
+    contractorId: 'contractor-1',
+    contractorName: 'المقاول أحمد',
+    centerId: 'center-1',
+    centerName: 'مشروع العاصمة',
+    extractNo: 7,
+    extractDate: '2026-10-26',
+    status: status,
+    version: 2,
+    financialsVisible: financialsVisible,
+    net: financialsVisible ? '720.00' : null,
+    outstanding: financialsVisible ? '320.00' : null,
+    items: const [
+      ExtractItem(
+        id: 'item-1',
+        lineTypeId: 'line-type-work',
+        lineTypeName: 'أعمال',
+        behaviour: 'WORK',
+        lineNo: 1,
+        description: 'أعمال المحارة الداخلية',
+        unitId: 'unit-1',
+        unitName: 'متر مربع',
+        quantity: '120',
+        rate: '10',
+        percentage: '0.60',
+        amount: '720',
+        pendingPercentage: '0.80',
+        pendingMeasurementId: 'measurement-1',
+      ),
+      ExtractItem(
+        id: 'item-2',
+        lineTypeId: 'line-type-work',
+        lineTypeName: 'أعمال',
+        behaviour: 'WORK',
+        lineNo: 2,
+        description: 'أعمال معالجة إضافية',
+        unitId: 'unit-1',
+        unitName: 'متر مربع',
+        quantity: '20',
+        rate: '12',
+        percentage: '0',
+        amount: '0',
+        status: 'PENDING',
+      ),
+      ExtractItem(
+        id: 'item-3',
+        lineTypeId: 'line-type-work',
+        lineTypeName: 'أعمال',
+        behaviour: 'WORK',
+        lineNo: 3,
+        description: 'أعمال الدهانات',
+        unitId: 'unit-1',
+        unitName: 'متر مربع',
+        quantity: '50',
+        rate: '8',
+        percentage: '0.25',
+        amount: '100',
+      ),
+    ],
+  );
 }
