@@ -317,6 +317,7 @@ class _SummaryCards extends StatelessWidget {
           breakdown: [
             ('الأتعاب', signed(profits.fees)),
             ('فرق الأسعار', signed(profits.priceDifference)),
+            ('خصومات على المقاول', signed(profits.contractorDeductions)),
             ('التوفير من المقاولين', signed(profits.savings)),
           ],
         ),

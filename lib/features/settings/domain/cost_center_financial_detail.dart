@@ -52,6 +52,7 @@ class CostCenterFinancialDetail {
           : (
               fees: _s(profits['fees']),
               priceDifference: _s(profits['priceDifference']),
+              contractorDeductions: _s(profits['contractorDeductions']),
               savings: _s(profits['savings']),
               total: _s(profits['total']),
             ),
@@ -93,7 +94,16 @@ class CostCenterFinancialDetail {
   final String? clientOwed;
   final ClientAccount? client;
   final ClientContractSummary? contract;
-  final ({String fees, String priceDifference, String savings, String total})?
+
+  /// Each profit source on its own line; contractorDeductions are deductions
+  /// the company kept off the client («خصومات على المقاول»).
+  final ({
+    String fees,
+    String priceDifference,
+    String contractorDeductions,
+    String savings,
+    String total,
+  })?
   profits;
   final ({
     String due,

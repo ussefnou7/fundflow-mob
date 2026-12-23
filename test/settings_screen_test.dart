@@ -306,6 +306,7 @@ class _FakeSettingsRepository extends SettingsRepository {
         profits: (
           fees: '5000.00',
           priceDifference: '3500.00',
+          contractorDeductions: '0',
           savings: '0',
           total: '8500.00',
         ),
