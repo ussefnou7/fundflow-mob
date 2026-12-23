@@ -3,8 +3,51 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fundflow_mob/core/network/api_client.dart';
 import 'package:fundflow_mob/features/extracts/data/extract_repository.dart';
+import 'package:fundflow_mob/features/settings/data/settings_repository.dart';
 
 void main() {
+  // The page's lines and both balances come from the server's own names.
+  test(
+    'the client statement reads one page with its opening and closing balance',
+    () async {
+      final asked = <Uri>[];
+      final repository = SettingsRepository(
+        _client(asked, {
+          'items': [
+            {
+              'date': '2026-10-26',
+              'kind': 'CONTRACTOR_EXTRACT',
+              'documentId': 'extract-1',
+              'reference': '7',
+              'description': 'أعمال المحارة',
+              'party': 'المقاول أحمد',
+              'charge': '67000.00',
+              'credit': '0',
+              'balance': '42000.00',
+            },
+          ],
+          'total': 51,
+          'page': 1,
+          'size': 50,
+          'openingBalance': '-25000.00',
+          'closingBalance': '42000.00',
+        }),
+      );
+
+      final statement = await repository.clientStatement('center-1', page: 1);
+
+      expect(
+        asked.single.path,
+        '/api/settings/cost-centers/center-1/client-statement',
+      );
+      expect(asked.single.queryParameters, {'page': '1', 'size': '50'});
+      expect(statement.lines.total, 51);
+      expect(statement.lines.items.single.balance, '42000.00');
+      expect(statement.openingBalance, '-25000.00');
+      expect(statement.closingBalance, '42000.00');
+    },
+  );
+
   // The filters, the waiting flag and the search reach the server; the page
   // and the total come back from it rather than from counting rows here.
   test('the extracts list asks the server for one filtered page', () async {

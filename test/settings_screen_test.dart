@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fundflow_mob/core/network/api_client.dart';
 import 'package:fundflow_mob/core/network/api_page.dart';
+import 'package:fundflow_mob/core/network/statement_page.dart';
 import 'package:fundflow_mob/features/extracts/data/extract_repository.dart';
 import 'package:fundflow_mob/core/theme/app_theme.dart';
 import 'package:fundflow_mob/features/extracts/domain/extract_models.dart';
@@ -239,6 +240,42 @@ class _FakeSettingsRepository extends SettingsRepository {
     size: size,
   );
 
+  // The whole two-line statement as its only page, owing 42,000 at the end.
+  @override
+  Future<StatementPage<ClientMovement>> clientStatement(
+    String centerId, {
+    int page = 0,
+    int size = 50,
+  }) async => StatementPage(
+    lines: ApiPage(
+      items: const [
+        ClientMovement(
+          date: '2026-10-20',
+          kind: 'DEPOSIT',
+          description: 'دفعة مقدمة',
+          charge: '0',
+          credit: '25000.00',
+          balance: '-25000.00',
+        ),
+        ClientMovement(
+          date: '2026-10-26',
+          kind: 'CONTRACTOR_EXTRACT',
+          reference: '7',
+          party: 'المقاول أحمد',
+          description: 'أعمال المحارة',
+          charge: '67000.00',
+          credit: '0',
+          balance: '42000.00',
+        ),
+      ],
+      total: 2,
+      page: page,
+      size: size,
+    ),
+    openingBalance: '0',
+    closingBalance: '42000.00',
+  );
+
   @override
   Future<CostCenterFinancialDetail> costCenterFinancial(String id) async =>
       const CostCenterFinancialDetail(
@@ -270,26 +307,7 @@ class _FakeSettingsRepository extends SettingsRepository {
               remaining: '42000.00',
             ),
           ],
-          movements: [
-            ClientMovement(
-              date: '2026-10-20',
-              kind: 'DEPOSIT',
-              description: 'دفعة مقدمة',
-              charge: '0',
-              credit: '25000.00',
-              balance: '-25000.00',
-            ),
-            ClientMovement(
-              date: '2026-10-26',
-              kind: 'CONTRACTOR_EXTRACT',
-              reference: '7',
-              party: 'المقاول أحمد',
-              description: 'أعمال المحارة',
-              charge: '67000.00',
-              credit: '0',
-              balance: '42000.00',
-            ),
-          ],
+          movementCount: 2,
         ),
         profits: (
           fees: '5000.00',

@@ -130,7 +130,7 @@ class ClientAccount {
     required this.credited,
     required this.balance,
     required this.months,
-    required this.movements,
+    required this.movementCount,
   });
 
   factory ClientAccount.fromJson(Map<String, dynamic> json) => ClientAccount(
@@ -146,15 +146,16 @@ class ClientAccount {
           remaining: _s(month['remaining']),
         ),
     ],
-    movements: _maps(
-      json['movements'],
-    ).map(ClientMovement.fromJson).toList(growable: false),
+    movementCount: (json['movementCount'] as num?)?.toInt() ?? 0,
   );
 
   final String charged, credited, balance;
   final List<({String month, String charged, String covered, String remaining})>
   months;
-  final List<ClientMovement> movements;
+
+  /// The statement's lines; the tab pages them from
+  /// /api/settings/cost-centers/{id}/client-statement.
+  final int movementCount;
 }
 
 class ClientMovement {

@@ -7,6 +7,7 @@ import '../../../core/format/exact_decimal.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/format/app_value.dart';
 import '../../../core/network/api_page.dart';
+import '../../../core/network/statement_page.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_filter.dart';
 import '../../../core/widgets/app_screen.dart';
@@ -120,7 +121,7 @@ class _CostCenterDetailScreenState extends State<CostCenterDetailScreen> {
       AppTab(
         _Tab.client,
         'كشف حساب العميل',
-        count: detail.client!.movements.length,
+        count: detail.client!.movementCount,
       ),
     if (_showContract(detail)) const AppTab(_Tab.contract, 'العقد'),
     AppTab(
@@ -187,7 +188,11 @@ class _CostCenterDetailScreenState extends State<CostCenterDetailScreen> {
             child: LinearProgressIndicator(minHeight: 2),
           ),
         switch (tab) {
-          _Tab.client => _ClientStatement(client: detail.client!),
+          _Tab.client => _ClientStatement(
+            repository: widget.repository,
+            centerId: detail.center.id,
+            client: detail.client!,
+          ),
           _Tab.contract => _ContractTab(
             repository: widget.repository,
             centerId: center.id,
@@ -458,13 +463,61 @@ class _Heading extends StatelessWidget {
   );
 }
 
-class _ClientStatement extends StatelessWidget {
-  const _ClientStatement({required this.client});
+/// The client's statement: the months, then the lines one page at a time
+/// from the server with the balance carried in from the pages before.
+class _ClientStatement extends StatefulWidget {
+  const _ClientStatement({
+    required this.repository,
+    required this.centerId,
+    required this.client,
+  });
+  final SettingsRepository repository;
+  final String centerId;
   final ClientAccount client;
 
   @override
+  State<_ClientStatement> createState() => _ClientStatementState();
+}
+
+class _ClientStatementState extends State<_ClientStatement> {
+  static const _pageSize = 50;
+  int _page = 0;
+  StatementPage<ClientMovement>? _lines;
+  Object? _error;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  /// Loads the current page of the statement; an older answer is dropped.
+  Future<void> _load() async {
+    final page = _page;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final lines = await widget.repository.clientStatement(
+        widget.centerId,
+        page: page,
+        size: _pageSize,
+      );
+      if (mounted && page == _page) setState(() => _lines = lines);
+    } catch (error) {
+      if (mounted && page == _page) setState(() => _error = error);
+    } finally {
+      if (mounted && page == _page) setState(() => _loading = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    if (client.movements.isEmpty) {
+    final client = widget.client;
+    final lines = _lines;
+    if (client.movementCount == 0) {
       return const AppDataTable<ClientMovement>(
         rows: [],
         columns: [],
@@ -496,8 +549,23 @@ class _ClientStatement extends StatelessWidget {
         ),
         const SizedBox(height: 14),
         const _Heading('كشف الحركات'),
+        if (_error != null) ...[
+          MessagePanel(message: _error.toString(), onRetry: _load),
+          const SizedBox(height: 12),
+        ],
+        if (lines != null && lines.lines.page > 0)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(
+              children: [
+                const Expanded(child: Text('رصيد ما قبل الصفحة')),
+                _amount(lines.openingBalance, strong: true),
+              ],
+            ),
+          ),
         AppDataTable<ClientMovement>(
-          rows: client.movements,
+          loading: _loading && lines == null,
+          rows: lines?.lines.items ?? const [],
           columns: const [
             AppTableColumn('التاريخ', 100),
             AppTableColumn('النوع', 140),
@@ -522,6 +590,16 @@ class _ClientStatement extends StatelessWidget {
             _zero(line.credit) ? const Text('—') : _amount(line.credit),
             _amount(line.balance, strong: true),
           ],
+        ),
+        AppPagination(
+          page: _page,
+          size: _pageSize,
+          total: lines?.lines.total ?? client.movementCount,
+          disabled: _loading,
+          onChanged: (page) {
+            setState(() => _page = page);
+            _load();
+          },
         ),
       ],
     );

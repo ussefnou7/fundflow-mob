@@ -1,5 +1,6 @@
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_error.dart';
+import '../../../core/network/statement_page.dart';
 import '../domain/cost_center_financial_detail.dart';
 import '../domain/contractor_financial_detail.dart';
 import '../domain/settings_models.dart';
@@ -85,6 +86,21 @@ class SettingsRepository {
       CostCenterFinancialDetail.fromJson(
         requireMap(await _client.get('/settings/cost-centers/$id/financials')),
       );
+
+  /// One page of the centre's client statement, oldest first, with the
+  /// balance before and after the page from the server.
+  Future<StatementPage<ClientMovement>> clientStatement(
+    String centerId, {
+    int page = 0,
+    int size = 50,
+  }) async => StatementPage.fromJson(
+    requireMap(
+      await _client.get(
+        '/settings/cost-centers/$centerId/client-statement?page=$page&size=$size',
+      ),
+    ),
+    ClientMovement.fromJson,
+  );
 
   /// The centre's client contract, or null when it has none yet.
   Future<ClientContract?> clientContract(String centerId) async {
