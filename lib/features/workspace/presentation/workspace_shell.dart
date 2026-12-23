@@ -398,7 +398,7 @@ class _WorkspaceShellState extends State<WorkspaceShell>
         if (workspace.permissions.contains('CUSTODY_COMPANY_VIEW')) {
           pages.add(
             _ShellPage(
-              'مجمع العهد',
+              'مُجمّع العُهد',
               LucideIcons.layers,
               () => AggregateCustodyScreen(
                 repository: widget.workspace.custody,
@@ -937,18 +937,47 @@ class _WorkspaceShellState extends State<WorkspaceShell>
     return false;
   }
 
-  /// The menu's order: the board, the tasks, the HR screens, the approvals
-  /// inbox, then everything else as built. Without the board the employee's
-  /// own attendance comes first, since it is what they open the app for.
+  /// The menu's order, the same as the web sidebar's (agreed 23 Dec 2026):
+  /// the board, the tasks, the approvals inbox, then custody, finance,
+  /// contractors and extracts, projects, purchasing, HR, clients and
+  /// inspections, and settings. Reference screens close each group. A page
+  /// left out keeps the order it was built in, after the listed ones. Without
+  /// the board the employee's own attendance comes first, since it is what
+  /// they open the app for.
   static const _leading = [
     'لوحة المتابعة',
     'المهام',
+    'طلبات الموافقة',
+    'العهدة',
+    'طلبات العهدة',
+    'مُجمّع العُهد',
+    'الخزن',
+    'المقاولون',
+    'المستخلصات',
+    'دفعات المقاولين',
+    'مراكز التكلفة',
+    plansLabel,
+    'طلبات الشراء',
+    'أوامر الشراء',
+    'أوامر الاستلام',
+    'الفواتير النقدية',
+    'أرصدة المخازن',
+    'المخازن',
+    'الموردون',
+    'الخامات',
     'لوحة الموارد البشرية',
     'الحضور',
     'الطلبات',
     'قسائم المرتب',
     'ملف الموظف',
-    'طلبات الموافقة',
+    'لوحة المعاينات',
+    'المعاينات',
+    'متابعات اليوم',
+    'العملاء',
+    'الاجتماعات',
+    'المستخدمون',
+    'بنود الصرف',
+    'وحدات القياس',
   ];
 
   static void _arrange(List<_ShellPage> pages) {
@@ -1471,8 +1500,8 @@ class _WorkspaceShellState extends State<WorkspaceShell>
     } else if (kind.startsWith('EXPENSE_') ||
         kind == 'SETTLED_EXPENSE_REJECTED' ||
         kind == 'SETTLED_EXPENSE_EDITED') {
-      final hasAggregate = pages.any((page) => page.label == 'مجمع العهد');
-      _selectPage(pages, hasAggregate ? 'مجمع العهد' : 'العهدة');
+      final hasAggregate = pages.any((page) => page.label == 'مُجمّع العُهد');
+      _selectPage(pages, hasAggregate ? 'مُجمّع العُهد' : 'العهدة');
     }
   }
 
@@ -1906,14 +1935,9 @@ class _WorkspaceDrawer extends StatefulWidget {
 class _WorkspaceDrawerState extends State<_WorkspaceDrawer> {
   double _swipe = 0;
   bool _swipeClosed = false;
-  static const _settingsLabels = {
-    'المستخدمون',
-    'بنود الصرف',
-    'وحدات القياس',
-    'المقاولون',
-  };
+  static const _settingsLabels = {'المستخدمون', 'بنود الصرف', 'وحدات القياس'};
   static const _projectLabels = {'مراكز التكلفة', plansLabel};
-  static const _custodyLabels = {'العهدة', 'طلبات العهدة', 'مجمع العهد'};
+  static const _custodyLabels = {'العهدة', 'طلبات العهدة', 'مُجمّع العُهد'};
   static const _hrLabels = {
     'لوحة الموارد البشرية',
     'الحضور',
@@ -1921,7 +1945,12 @@ class _WorkspaceDrawerState extends State<_WorkspaceDrawer> {
     'قسائم المرتب',
     'ملف الموظف',
   };
-  static const _financeLabels = {'الخزن', 'دفعات المقاولين', 'المستخلصات'};
+  static const _financeLabels = {'الخزن'};
+  static const _contractingLabels = {
+    'المقاولون',
+    'المستخلصات',
+    'دفعات المقاولين',
+  };
   static const _scmLabels = {
     'الخامات',
     'عروض الأسعار',
@@ -1947,6 +1976,7 @@ class _WorkspaceDrawerState extends State<_WorkspaceDrawer> {
     if (_hrLabels.contains(label)) return 'hr';
     if (_custodyLabels.contains(label)) return 'custody';
     if (_financeLabels.contains(label)) return 'finance';
+    if (_contractingLabels.contains(label)) return 'contracting';
     if (_scmLabels.contains(label)) return 'scm';
     if (_crmLabels.contains(label)) return 'crm';
     if (_projectLabels.contains(label)) return 'projects';
@@ -1997,12 +2027,25 @@ class _WorkspaceDrawerState extends State<_WorkspaceDrawer> {
           if (_groupFor(widget.pages[itemIndex].label) == group) itemIndex,
       ];
       final (label, subtitle, icon) = switch (group) {
-        'finance' => ('المالية', 'الحسابات والخزن', LucideIcons.landmark),
-        'scm' => ('المشتريات', 'المخازن والخامات', LucideIcons.packageSearch),
-        'crm' => ('العملاء', 'المعاينات والمتابعة', LucideIcons.contact),
+        'finance' => ('المالية', 'الخزن وحركتها', LucideIcons.landmark),
+        'contracting' => (
+          'المقاولون والمستخلصات',
+          'المستخلصات والدفعات',
+          LucideIcons.handshake,
+        ),
+        'scm' => (
+          'المشتريات والمخازن',
+          'الشراء والمخازن والخامات',
+          LucideIcons.packageSearch,
+        ),
+        'crm' => (
+          'العملاء والمعاينات',
+          'المعاينات والمتابعة',
+          LucideIcons.contact,
+        ),
         'projects' => (
-          'إدارة المشروعات',
-          'المشروعات والتكاليف',
+          'إدارة المشاريع',
+          'مراكز التكلفة والخطط',
           LucideIcons.briefcase,
         ),
         'settings' => ('الإعدادات', 'البيانات الأساسية', LucideIcons.settings),

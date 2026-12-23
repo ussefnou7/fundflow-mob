@@ -22,7 +22,7 @@ import 'team_day_screen.dart';
 abstract final class BoardTargets {
   static const approvals = 'طلبات الموافقة';
   static const custodyRequests = 'طلبات العهدة';
-  static const aggregateCustody = 'مجمع العهد';
+  static const aggregateCustody = 'مُجمّع العُهد';
   static const treasuries = 'الخزن';
   static const extracts = 'المستخلصات';
   static const purchaseRequests = 'طلبات الشراء';
