@@ -190,13 +190,23 @@ class TreasuryRepository {
     );
   }
 
-  /// The active company's project centres, for naming the project of a loan it
-  /// sends. The server lists only the active company's centres.
-  Future<List<({String id, String code, String name})>> loanProjects() async {
+  /// The first page of the active company's active projects matching [query]
+  /// by code or name, for naming the project of a loan it sends. The server
+  /// lists only the active company's centres.
+  Future<List<({String id, String code, String name})>> loanProjects({
+    String query = '',
+  }) async {
+    final params = Uri(
+      queryParameters: {
+        'active': 'true',
+        'type': 'PROJECT',
+        'q': query.trim(),
+        'page': '0',
+        'size': '20',
+      },
+    ).query;
     final page = requireMap(
-      await _client.get(
-        '/settings/cost-centers?active=true&type=PROJECT&page=0&size=100',
-      ),
+      await _client.get('/settings/cost-centers?$params'),
     );
     return (page['items'] as List? ?? const [])
         .whereType<Map>()

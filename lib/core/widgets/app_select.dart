@@ -42,6 +42,7 @@ class AppSelect<T> extends StatefulWidget {
     this.validator,
     this.compact = false,
     this.highlight,
+    this.onSearch,
   });
 
   final String label;
@@ -63,6 +64,11 @@ class AppSelect<T> extends StatefulWidget {
   /// treats '' and false as «all»; pass false for settings such as page size.
   final bool? highlight;
 
+  /// Set when the options come from a server-side search: receives what the
+  /// user types so the caller can refetch and pass new [options]. The menu
+  /// then shows the options as given, without filtering them again.
+  final ValueChanged<String>? onSearch;
+
   static const searchThreshold = 8;
 
   @override
@@ -74,7 +80,19 @@ class _AppSelectState<T> extends State<AppSelect<T>> {
   OverlayEntry? _overlay;
 
   bool get _searchable =>
-      widget.searchable ?? widget.options.length > AppSelect.searchThreshold;
+      widget.onSearch != null ||
+      (widget.searchable ?? widget.options.length > AppSelect.searchThreshold);
+
+  // Redraws an open menu when a server search brings new options.
+  @override
+  void didUpdateWidget(covariant AppSelect<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_overlay != null && !identical(oldWidget.options, widget.options)) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _overlay?.markNeedsBuild(),
+      );
+    }
+  }
 
   @override
   void dispose() {
@@ -147,6 +165,7 @@ class _AppSelectState<T> extends State<AppSelect<T>> {
                       value: widget.value,
                       options: widget.options,
                       searchable: searchable,
+                      onSearch: widget.onSearch,
                       onSelected: (value) {
                         _removeOverlay();
                         field.didChange(value);
@@ -284,12 +303,14 @@ class _SelectMenu<T> extends StatefulWidget {
     required this.options,
     required this.searchable,
     required this.onSelected,
+    this.onSearch,
   });
 
   final T? value;
   final List<AppSelectOption<T>> options;
   final bool searchable;
   final ValueChanged<T> onSelected;
+  final ValueChanged<String>? onSearch;
 
   static const rowHeight = 46.0;
   static const searchHeight = 58.0;
@@ -311,7 +332,9 @@ class _SelectMenuState<T> extends State<_SelectMenu<T>> {
     super.dispose();
   }
 
+  // A server search has already matched the options, on fields the menu may not show.
   bool _matches(AppSelectOption<T> option, String query) =>
+      widget.onSearch != null ||
       query.isEmpty ||
       normalizeArabic(option.label).contains(query) ||
       normalizeArabic(option.subtitle ?? '').contains(query);
@@ -355,7 +378,10 @@ class _SelectMenuState<T> extends State<_SelectMenu<T>> {
                       child: TextField(
                         autofocus: true,
                         textAlign: TextAlign.right,
-                        onChanged: (value) => setState(() => _query = value),
+                        onChanged: (value) {
+                          setState(() => _query = value);
+                          widget.onSearch?.call(value);
+                        },
                         style: const TextStyle(
                           fontSize: 13.5,
                           fontWeight: FontWeight.w600,

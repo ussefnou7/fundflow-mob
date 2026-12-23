@@ -1726,6 +1726,8 @@ class _IntercompanyTransferSheetState
   String? _error;
   String _loanCostCenterId = '';
   List<({String id, String code, String name})> _loanProjects = const [];
+  Timer? _loanProjectSearch;
+  int _loanProjectsAsked = 0;
 
   /// The lender may name one of its own projects when it sends a loan; only
   /// the active company's centres can be listed, so only when it pays.
@@ -1766,14 +1768,37 @@ class _IntercompanyTransferSheetState
     }
   }
 
-  // Fetches the active company's projects; the field stays optional if this fails.
-  Future<void> _loadLoanProjects() async {
+  // Fetches the active company's projects matching [query]; the field stays
+  // optional if this fails. A reply to an older query is dropped.
+  Future<void> _loadLoanProjects([String query = '']) async {
+    final asked = ++_loanProjectsAsked;
     try {
-      final projects = await widget.repository.loanProjects();
-      if (mounted) setState(() => _loanProjects = projects);
+      final projects = await widget.repository.loanProjects(query: query);
+      if (!mounted || asked != _loanProjectsAsked) return;
+      // Keeps the chosen project listed after a search that no longer matches it.
+      final chosen = _loanProjects
+          .where((project) => project.id == _loanCostCenterId)
+          .toList();
+      setState(
+        () => _loanProjects = [
+          ...chosen.where(
+            (project) => !projects.any((found) => found.id == project.id),
+          ),
+          ...projects,
+        ],
+      );
     } catch (_) {
       // The project is optional: without the list the loan is sent without one.
     }
+  }
+
+  // Searches the server a moment after the user stops typing.
+  void _searchLoanProjects(String query) {
+    _loanProjectSearch?.cancel();
+    _loanProjectSearch = Timer(
+      const Duration(milliseconds: 250),
+      () => _loadLoanProjects(query),
+    );
   }
 
   void _setDefaultCompanies() {
@@ -1798,8 +1823,10 @@ class _IntercompanyTransferSheetState
         '';
   }
 
+  // Releases the amount fields and stops a pending project search.
   @override
   void dispose() {
+    _loanProjectSearch?.cancel();
     _fromAmount.dispose();
     _toAmount.dispose();
     _description.dispose();
@@ -1996,6 +2023,7 @@ class _IntercompanyTransferSheetState
                       subtitle: project.code,
                     ),
                 ],
+                onSearch: _searchLoanProjects,
                 onChanged: (value) =>
                     setState(() => _loanCostCenterId = value ?? ''),
               ),
