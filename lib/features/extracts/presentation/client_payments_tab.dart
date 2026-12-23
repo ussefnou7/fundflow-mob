@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/interaction/app_feedback.dart';
+import '../../../core/network/api_page.dart';
+import '../../../core/widgets/app_pagination.dart';
 import '../../../core/widgets/app_filter.dart' show formatIsoDate;
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_buttons.dart';
@@ -50,7 +52,10 @@ class ClientPaymentsTab extends StatefulWidget {
 }
 
 class _ClientPaymentsTabState extends State<ClientPaymentsTab> {
-  List<ClientPayment>? _payments;
+  /// The page on screen; null until the first answer.
+  ApiPage<ClientPayment>? _payments;
+  int _page = 0;
+  static const _pageSize = 20;
   Object? _error;
   bool _loading = true;
 
@@ -60,6 +65,7 @@ class _ClientPaymentsTabState extends State<ClientPaymentsTab> {
     _load();
   }
 
+  /// Loads the current page of the centre's client payments from the server.
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -68,6 +74,8 @@ class _ClientPaymentsTabState extends State<ClientPaymentsTab> {
     try {
       final rows = await widget.repository.clientPayments(
         centerId: widget.centerId,
+        page: _page,
+        size: _pageSize,
       );
       if (mounted) setState(() => _payments = rows);
     } catch (error) {
@@ -124,7 +132,7 @@ class _ClientPaymentsTabState extends State<ClientPaymentsTab> {
       children: [
         AppTableHeader(
           title: 'دفعات العميل',
-          count: _payments?.length,
+          count: _payments?.total,
           addLabel: 'دفعة عميل جديدة',
           onAdd: widget.canCreate ? () => _form() : null,
         ),
@@ -141,7 +149,7 @@ class _ClientPaymentsTabState extends State<ClientPaymentsTab> {
             AppTableColumn('المرجع', 110),
             AppTableColumn('البيان', 200),
           ],
-          rows: _payments ?? const [],
+          rows: _payments?.items ?? const [],
           loading: _loading && _payments == null,
           empty: const AppEmptyState(
             icon: LucideIcons.inbox,
@@ -160,6 +168,17 @@ class _ClientPaymentsTabState extends State<ClientPaymentsTab> {
             Text(item.note, maxLines: 2, overflow: TextOverflow.ellipsis),
           ],
         ),
+        if ((_payments?.total ?? 0) > _pageSize)
+          AppPagination(
+            page: _page,
+            size: _pageSize,
+            total: _payments!.total,
+            disabled: _loading,
+            onChanged: (value) {
+              setState(() => _page = value);
+              _load();
+            },
+          ),
       ],
     );
   }

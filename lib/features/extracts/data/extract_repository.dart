@@ -204,12 +204,20 @@ class ExtractRepository {
   );
 
   /// A project's client payments to its contractors, newest first.
-  Future<List<ClientPayment>> clientPayments({required String centerId}) async {
-    final query = Uri(queryParameters: {'centerId': centerId}).query;
-    return requireList(await _client.get('/contractor-client-payments?$query'))
-        .whereType<Map>()
-        .map((item) => ClientPayment.fromJson(Map<String, dynamic>.from(item)))
-        .toList(growable: false);
+  /// One page of a centre's client payments, newest first
+  /// (GET /api/contractor-client-payments); the server pages and counts them.
+  Future<ApiPage<ClientPayment>> clientPayments({
+    required String centerId,
+    int page = 0,
+    int size = 20,
+  }) async {
+    final query = Uri(
+      queryParameters: {'centerId': centerId, 'page': '$page', 'size': '$size'},
+    ).query;
+    return ApiPage.fromJson(
+      requireMap(await _client.get('/contractor-client-payments?$query')),
+      ClientPayment.fromJson,
+    );
   }
 
   Future<ClientPayment> clientPayment(String id) async =>

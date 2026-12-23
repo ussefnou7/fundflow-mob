@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fundflow_mob/core/network/api_client.dart';
+import 'package:fundflow_mob/core/network/api_page.dart';
 import 'package:fundflow_mob/core/theme/app_theme.dart';
 import 'package:fundflow_mob/features/custody/domain/custody_models.dart';
 import 'package:fundflow_mob/features/extracts/data/extract_repository.dart';
@@ -267,23 +268,33 @@ class _FakeExtracts extends ExtractRepository {
 
   String? askedCenter;
 
+  // Answers the first page with one pending payment, recording the centre.
   @override
-  Future<List<ClientPayment>> clientPayments({required String centerId}) async {
+  Future<ApiPage<ClientPayment>> clientPayments({
+    required String centerId,
+    int page = 0,
+    int size = 20,
+  }) async {
     askedCenter = centerId;
-    return const [
-      ClientPayment(
-        id: 'client-payment-1',
-        contractorId: 'contractor-1',
-        contractorName: 'المقاول أحمد',
-        centerId: 'center-1',
-        paymentDate: '2026-12-07',
-        amount: '8000.00',
-        note: 'دفعة من المالك مباشرة',
-        status: 'PENDING',
-        version: 0,
-        createdBy: 'Nou7',
-      ),
-    ];
+    return const ApiPage(
+      total: 1,
+      page: 0,
+      size: 20,
+      items: [
+        ClientPayment(
+          id: 'client-payment-1',
+          contractorId: 'contractor-1',
+          contractorName: 'المقاول أحمد',
+          centerId: 'center-1',
+          paymentDate: '2026-12-07',
+          amount: '8000.00',
+          note: 'دفعة من المالك مباشرة',
+          status: 'PENDING',
+          version: 0,
+          createdBy: 'Nou7',
+        ),
+      ],
+    );
   }
 
   @override
