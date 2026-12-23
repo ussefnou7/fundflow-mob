@@ -11,8 +11,13 @@ class ExtractLineType {
     required this.behaviour,
     this.billsClient = true,
     this.systemKey,
+    this.locked = false,
+    this.active = true,
+    this.version = 0,
   });
 
+  /// Reads a type from the extract options or from the settings list; both
+  /// send the same names.
   factory ExtractLineType.fromJson(Map<String, dynamic> json) =>
       ExtractLineType(
         id: json['id'].toString(),
@@ -21,6 +26,9 @@ class ExtractLineType {
         behaviour: json['behaviour']?.toString() ?? 'WORK',
         billsClient: json['billsClient'] != false,
         systemKey: json['systemKey']?.toString(),
+        locked: json['locked'] == true,
+        active: json['active'] != false,
+        version: (json['version'] as num?)?.toInt() ?? 0,
       );
 
   final String id;
@@ -36,6 +44,13 @@ class ExtractLineType {
   /// WORK, RETURN, PENALTY or SETTLEMENT for a seeded type, null for one the
   /// company added.
   final String? systemKey;
+
+  /// True on the settlement, which no company edits.
+  final bool locked;
+
+  /// False on a type stopped for new lines; recorded lines keep its name.
+  final bool active;
+  final int version;
 }
 
 /// The extract operations a company allows (/api/settings/extracts/operations

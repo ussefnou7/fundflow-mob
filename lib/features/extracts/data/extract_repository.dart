@@ -19,6 +19,72 @@ class ExtractRepository {
     requireMap(await _client.get('/contractor-extracts/options')),
   );
 
+  /// Every line type of the active company, stopped ones and the settlement
+  /// included (GET /api/settings/extracts/line-types).
+  Future<List<ExtractLineType>> lineTypes() async => [
+    for (final json in requireList(
+      await _client.get('/settings/extracts/line-types'),
+    ))
+      ExtractLineType.fromJson(json as Map<String, dynamic>),
+  ];
+
+  /// Adds a type under one of the fixed behaviours; [billsClient] counts on a
+  /// deduction only, the server keeps a work type on the client's side.
+  Future<ExtractLineType> createLineType({
+    required String code,
+    required String name,
+    required String behaviour,
+    required bool billsClient,
+  }) async => ExtractLineType.fromJson(
+    requireMap(
+      await _client.postJson('/settings/extracts/line-types', {
+        'code': code.trim(),
+        'name': name.trim(),
+        'behaviour': behaviour,
+        'billsClient': billsClient,
+      }),
+    ),
+  );
+
+  /// Saves an edit on the version that was read; the behaviour never changes.
+  Future<ExtractLineType> updateLineType({
+    required ExtractLineType current,
+    required String code,
+    required String name,
+    required bool billsClient,
+    required bool active,
+  }) async => ExtractLineType.fromJson(
+    requireMap(
+      await _client.putJson('/settings/extracts/line-types/${current.id}', {
+        'code': code.trim(),
+        'name': name.trim(),
+        'billsClient': billsClient,
+        'active': active,
+        'version': current.version,
+      }),
+    ),
+  );
+
+  /// The active company's operation switches; version -1 means never saved.
+  Future<ExtractOperationSettings> operationSettings() async =>
+      ExtractOperationSettings.fromJson(
+        requireMap(await _client.get('/settings/extracts/operations')),
+      );
+
+  /// Saves the three switches together on the version that was read.
+  Future<ExtractOperationSettings> saveOperationSettings(
+    ExtractOperationSettings settings,
+  ) async => ExtractOperationSettings.fromJson(
+    requireMap(
+      await _client.putJson('/settings/extracts/operations', {
+        'settlementEnabled': settings.settlementEnabled,
+        'twoPricesEnabled': settings.twoPricesEnabled,
+        'marginCollectedEnabled': settings.marginCollectedEnabled,
+        'version': settings.version,
+      }),
+    ),
+  );
+
   /// One page of extracts, newest first (GET /api/contractor-extracts). The
   /// filters, [waiting] (something to approve), [status] (one approval
   /// status) and the [search] text run on the server. Only the plain opening

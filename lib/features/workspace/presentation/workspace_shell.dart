@@ -21,6 +21,7 @@ import '../../dashboard/presentation/dashboard_screen.dart';
 import '../../crm/presentation/inspections_screen.dart';
 import '../../crm/presentation/leads_screen.dart';
 import '../../extracts/presentation/contractor_extract_screen.dart';
+import '../../extracts/presentation/extract_settings_screen.dart';
 import '../../hr/presentation/attendance_log_screen.dart';
 import '../../hr/presentation/employee_profile_screen.dart';
 import '../../hr/presentation/hr_dashboard_screen.dart';
@@ -689,6 +690,22 @@ class _WorkspaceShellState extends State<WorkspaceShell>
               ),
             );
           }
+        }
+        // The company's extract line types and operation switches.
+        final extracts = widget.workspace.extracts;
+        if (extracts != null &&
+            workspace.permissions.contains('SETTINGS_VIEW')) {
+          pages.add(
+            _ShellPage(
+              'إعدادات المستخلصات',
+              LucideIcons.slidersHorizontal,
+              () => ExtractSettingsScreen(
+                key: ValueKey('extract-settings-${workspace.activeCompanyId}'),
+                repository: extracts,
+                canManage: workspace.permissions.contains('SETTINGS_MANAGE'),
+              ),
+            ),
+          );
         }
         final users = widget.workspace.users;
         if (users != null && workspace.permissions.contains('USERS_VIEW')) {
