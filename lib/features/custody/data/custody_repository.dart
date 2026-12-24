@@ -122,6 +122,15 @@ class CustodyRepository {
     );
   }
 
+  /// Whether the active company takes custody invoices only from the cash
+  /// invoice («الفاتورة النقدية»); readable by custody entry and review.
+  Future<bool> cashInvoiceRequired() async {
+    final json = requireMap(
+      await _client.get('/settings/financial/cash-invoice'),
+    );
+    return json['cashInvoiceRequired'] == true;
+  }
+
   Future<ExpenseOptions> expenseOptions({String? ownerId}) async {
     final suffix = ownerId == null
         ? ''

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -70,6 +71,9 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
   String? _subCategoryId;
   String? _contractorId;
   String _evidenceType = 'INVOICE';
+  // When the company takes invoices only from the cash invoice, only a
+  // contractor payment is entered here.
+  bool _cashInvoiceRequired = false;
   String _entryDate = '';
   List<XFile> _invoices = const [];
   bool _loading = true;
@@ -95,7 +99,10 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
     super.dispose();
   }
 
+  // Loads the entry choices and balance; the cash invoice switch is read on
+  // its own so a failed read never blocks the form (the server still refuses).
   Future<void> _initialize() async {
+    unawaited(_loadCashInvoiceRule());
     try {
       final results = await Future.wait([
         widget.repository.expenseOptions(
@@ -117,6 +124,21 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
       if (mounted) setState(() => _error = error.toString());
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  // Hides the invoice choice when the company requires the cash invoice.
+  Future<void> _loadCashInvoiceRule() async {
+    try {
+      final required = await widget.repository.cashInvoiceRequired();
+      if (!mounted || !required) return;
+      setState(() {
+        _cashInvoiceRequired = true;
+        _evidenceType = 'CONTRACTOR';
+        _invoices = const [];
+      });
+    } catch (_) {
+      // Keep both choices; a hand-entered invoice is refused with a clear message.
     }
   }
 
@@ -438,10 +460,19 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
                       ),
                     ],
                     const _GroupTitle('المستند'),
+                    if (_cashInvoiceRequired)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(
+                          'تُسجَّل الفواتير في هذه الشركة من «الفاتورة النقدية» فقط.',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
                     AppSegmented<String>(
                       value: _evidenceType,
-                      options: const [
-                        ('INVOICE', 'فاتورة', LucideIcons.receipt),
+                      options: [
+                        if (!_cashInvoiceRequired)
+                          ('INVOICE', 'فاتورة', LucideIcons.receipt),
                         ('CONTRACTOR', 'مقاول', LucideIcons.users),
                       ],
                       onChanged: _busy
