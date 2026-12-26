@@ -15,19 +15,25 @@ class QuotableEstimate {
     required this.projectName,
     required this.costCenter,
     required this.currencyCode,
+    required this.assignee,
   });
 
   /// Reads the estimate as `GET /scm/quotations/estimates` returns it.
+  /// Only estimates asked for quotations («طلب عروض أسعار») are listed.
   factory QuotableEstimate.fromJson(Map<String, dynamic> json) =>
       QuotableEstimate(
         id: json['id']?.toString() ?? '',
         projectName: json['projectName']?.toString() ?? '—',
         costCenter: ScmRef.fromJson(json['costCenter']),
         currencyCode: json['currencyCode']?.toString() ?? 'EGP',
+        assignee: ScmRef.fromJson(json['assignee']),
       );
 
   final String id, projectName, currencyCode;
   final ScmRef costCenter;
+
+  /// The purchasing user named on the request for quotations.
+  final ScmRef assignee;
 }
 
 /// The quotation approved on an item for one type.

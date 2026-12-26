@@ -8,6 +8,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_date_picker.dart';
 import '../../../core/widgets/app_dialogs.dart';
+import '../../../core/widgets/app_refresh_page.dart';
 import '../../../core/widgets/app_screen.dart';
 import '../../../core/widgets/app_select.dart';
 import '../../../core/widgets/app_sheet.dart';
@@ -33,6 +34,13 @@ String _money(String? value) {
   final amount = value == null ? null : ExactDecimal.tryParse(value);
   return amount == null ? '—' : amount.money();
 }
+
+/// Shows a quantity without the zeros the server's number carries: 25.0 reads 25.
+String _quantity(String? value) => value == null ? '—' : formatQuantity(value);
+
+/// Shows a unit price with at least two decimals and no padding zeros after them.
+String _unitPrice(String? value) =>
+    value == null ? '—' : formatUnitPrice(value);
 
 /// Who may do what on the quotation screens, read once from the company permissions.
 class QuotationAccess {
@@ -119,7 +127,7 @@ class _ScmQuotationEstimatesScreenState
     final tokens = context.tokens;
     return AppScreen(
       title: 'عروض الأسعار',
-      subtitle: 'المقايسات المعتمدة التي لها مركز تكلفة',
+      subtitle: 'المقايسات التي طُلبت لها عروض أسعار',
       onRefresh: _load,
       body: [
         if (_error != null)
@@ -129,13 +137,14 @@ class _ScmQuotationEstimatesScreenState
             columns: const [
               AppTableColumn('المشروع', 190),
               AppTableColumn('مركز التكلفة', 170),
+              AppTableColumn('المسؤول', 150),
               AppTableColumn('العملة', 70),
             ],
             rows: _estimates ?? const [],
             loading: _loading && _estimates == null,
             empty: const AppEmptyState(
               icon: LucideIcons.fileSpreadsheet,
-              title: 'لا توجد مقايسات معتمدة لها مركز تكلفة',
+              title: 'لا توجد مقايسات طُلبت لها عروض أسعار',
             ),
             onTap: _openEstimate,
             cells: (estimate) => [
@@ -144,6 +153,7 @@ class _ScmQuotationEstimatesScreenState
                 estimate.costCenter.name,
                 style: TextStyle(color: tokens.muted),
               ),
+              Text(estimate.assignee.name),
               Text(estimate.currencyCode),
             ],
           ),
@@ -218,52 +228,57 @@ class _EstimateBoardScreenState extends State<_EstimateBoardScreen> {
     if (mounted) await _load();
   }
 
+  // Pushed over the workspace, so it brings its own page background and bar.
   @override
   Widget build(BuildContext context) {
     final board = _board;
     final currency = board?.estimate.currencyCode ?? '';
-    return AppScreen(
+    return AppDetailScaffold(
       title: board?.estimate.projectName ?? widget.title,
       subtitle: board == null
           ? null
           : 'التكلفة الفعلية ${_money(board.totalCost)} $currency',
-      onBack: () => Navigator.pop(context),
-      onRefresh: _load,
-      body: [
-        if (_error != null)
-          AppErrorPanel(error: _error, onRetry: _load)
-        else
-          AppDataTable<QuotationBoardItem>(
-            columns: const [
-              AppTableColumn('البند', 170),
-              AppTableColumn('الكمية', 80, numeric: true),
-              AppTableColumn('التكلفة الفعلية', 110, numeric: true),
-              AppTableColumn('الخامات', 120),
-              AppTableColumn('المقاولون', 120),
-            ],
-            rows: board?.items ?? const [],
-            loading: _loading && board == null,
-            empty: const AppEmptyState(
-              icon: LucideIcons.listTodo,
-              title: 'المقايسة بلا بنود',
+      body: AppRefreshPage(
+        onRefresh: _load,
+        children: [
+          if (_error != null)
+            AppErrorPanel(error: _error, onRetry: _load)
+          else
+            AppDataTable<QuotationBoardItem>(
+              columns: const [
+                AppTableColumn('البند', 170),
+                AppTableColumn('الكمية', 80, numeric: true),
+                AppTableColumn('التكلفة الفعلية', 110, numeric: true),
+                AppTableColumn('الخامات', 120),
+                AppTableColumn('المقاولون', 120),
+              ],
+              rows: board?.items ?? const [],
+              loading: _loading && board == null,
+              empty: const AppEmptyState(
+                icon: LucideIcons.listTodo,
+                title: 'المقايسة بلا بنود',
+              ),
+              onTap: _openItem,
+              cells: (item) => [
+                AppTableTitle(
+                  title: item.description,
+                  subtitle: item.unit.name,
+                ),
+                Text(_quantity(item.quantity)),
+                AppMoney(_money(item.totalCost)),
+                _QuotationStanding(
+                  count: item.materialQuotationCount,
+                  approved: item.approvedMaterialQuotation,
+                ),
+                _QuotationStanding(
+                  count: item.contractorQuotationCount,
+                  approved: item.approvedContractorQuotation,
+                ),
+              ],
             ),
-            onTap: _openItem,
-            cells: (item) => [
-              AppTableTitle(title: item.description, subtitle: item.unit.name),
-              Text(item.quantity ?? '—'),
-              AppMoney(_money(item.totalCost)),
-              _QuotationStanding(
-                count: item.materialQuotationCount,
-                approved: item.approvedMaterialQuotation,
-              ),
-              _QuotationStanding(
-                count: item.contractorQuotationCount,
-                approved: item.approvedContractorQuotation,
-              ),
-            ],
-          ),
-        const SizedBox(height: 24),
-      ],
+          const SizedBox(height: 24),
+        ],
+      ),
     );
   }
 }
@@ -471,25 +486,29 @@ class _QuotationItemScreenState extends State<QuotationItemScreen> {
     }
   }
 
+  // Pushed over the workspace, so it brings its own page background and bar.
   @override
   Widget build(BuildContext context) {
     final details = _details;
-    return AppScreen(
+    return AppDetailScaffold(
       title: details?.item.description ?? widget.title,
       subtitle: details == null
           ? null
           : '${details.estimate.projectName} · ${details.estimate.costCenter.name}',
-      onBack: () => Navigator.pop(context),
-      onRefresh: _load,
-      hero: details == null
-          ? null
-          : _ItemFacts(
+      body: AppRefreshPage(
+        onRefresh: _load,
+        children: [
+          if (_error != null)
+            AppErrorPanel(error: _error, onRetry: _load)
+          else if (_loading && details == null)
+            const AppSkeletonList(rows: 3)
+          else if (details != null) ...[
+            _ItemFacts(
               item: details.item,
               currencyCode: details.estimate.currencyCode,
             ),
-      tabs: details == null
-          ? null
-          : AppTabs<QuotationType>(
+            const SizedBox(height: AppSpace.lg),
+            AppTabs<QuotationType>(
               value: _tab,
               tabs: [
                 AppTab(
@@ -505,50 +524,47 @@ class _QuotationItemScreenState extends State<QuotationItemScreen> {
               ],
               onChanged: (type) => setState(() => _tab = type),
             ),
-      body: [
-        if (_error != null)
-          AppErrorPanel(error: _error, onRetry: _load)
-        else if (_loading && details == null)
-          const AppSkeletonList(rows: 3)
-        else if (details != null) ...[
-          if (_busy) ...[
-            const LinearProgressIndicator(minHeight: 2),
             const SizedBox(height: 10),
+            if (_busy) ...[
+              const LinearProgressIndicator(minHeight: 2),
+              const SizedBox(height: 10),
+            ],
+            _tab == QuotationType.material
+                ? _QuotationGroup(
+                    addLabel: 'عرض خامات',
+                    emptyText: 'لا توجد عروض خامات على هذا البند',
+                    approvedNote: details.item.approvedMaterialQuotation == null
+                        ? null
+                        : 'اعتُمد عرض خامات لهذا البند',
+                    canAdd:
+                        _access.manage &&
+                        details.item.approvedMaterialQuotation == null,
+                    onAdd: () => _openForm(QuotationType.material),
+                    cards: [
+                      for (final quotation in details.materialQuotations)
+                        _cardFor(quotation, details.item),
+                    ],
+                  )
+                : _QuotationGroup(
+                    addLabel: 'عرض مقاول',
+                    emptyText: 'لا توجد عروض مقاولين على هذا البند',
+                    approvedNote:
+                        details.item.approvedContractorQuotation == null
+                        ? null
+                        : 'اعتُمد عرض مقاول لهذا البند',
+                    canAdd:
+                        _access.manage &&
+                        details.item.approvedContractorQuotation == null,
+                    onAdd: () => _openForm(QuotationType.contractor),
+                    cards: [
+                      for (final quotation in details.contractorQuotations)
+                        _cardFor(quotation, details.item),
+                    ],
+                  ),
           ],
-          _tab == QuotationType.material
-              ? _QuotationGroup(
-                  addLabel: 'عرض خامات',
-                  emptyText: 'لا توجد عروض خامات على هذا البند',
-                  approvedNote: details.item.approvedMaterialQuotation == null
-                      ? null
-                      : 'اعتُمد عرض خامات لهذا البند',
-                  canAdd:
-                      _access.manage &&
-                      details.item.approvedMaterialQuotation == null,
-                  onAdd: () => _openForm(QuotationType.material),
-                  cards: [
-                    for (final quotation in details.materialQuotations)
-                      _cardFor(quotation, details.item),
-                  ],
-                )
-              : _QuotationGroup(
-                  addLabel: 'عرض مقاول',
-                  emptyText: 'لا توجد عروض مقاولين على هذا البند',
-                  approvedNote: details.item.approvedContractorQuotation == null
-                      ? null
-                      : 'اعتُمد عرض مقاول لهذا البند',
-                  canAdd:
-                      _access.manage &&
-                      details.item.approvedContractorQuotation == null,
-                  onAdd: () => _openForm(QuotationType.contractor),
-                  cards: [
-                    for (final quotation in details.contractorQuotations)
-                      _cardFor(quotation, details.item),
-                  ],
-                ),
+          const SizedBox(height: 24),
         ],
-        const SizedBox(height: 24),
-      ],
+      ),
     );
   }
 
@@ -609,13 +625,13 @@ class _ItemFacts extends StatelessWidget {
     children: [
       AppStatCard(
         label: 'الكمية',
-        value: AppValue.text('${item.quantity ?? '—'} ${item.unit.name}'),
+        value: AppValue.text('${_quantity(item.quantity)} ${item.unit.name}'),
         icon: LucideIcons.ruler,
         tone: AppTone.neutral,
       ),
       AppStatCard(
         label: 'تكلفة الوحدة',
-        value: AppValue.text(item.unitCost ?? '—'),
+        value: AppValue.text(_unitPrice(item.unitCost)),
         icon: LucideIcons.tag,
         tone: AppTone.neutral,
       ),
@@ -773,7 +789,7 @@ class _QuotationCard extends StatelessWidget {
                     child: AppTableTitle(
                       title: line.title,
                       subtitle:
-                          '${line.quantity} ${line.unit.name} × ${line.price}',
+                          '${_quantity(line.quantity)} ${line.unit.name} × ${_unitPrice(line.price)}',
                     ),
                   ),
                   AppMoney(_money(line.amount)),

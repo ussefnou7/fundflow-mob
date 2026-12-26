@@ -2,15 +2,13 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/scheduler.dart';
-import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/format/app_value.dart';
 import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_buttons.dart';
-import '../../../core/widgets/app_hero.dart';
+import '../../../core/widgets/app_panel.dart';
 import '../../../core/widgets/app_screen.dart';
 import '../../../core/widgets/app_sheet.dart';
 import '../../../core/widgets/app_stat_card.dart';
@@ -21,6 +19,7 @@ import '../application/face_liveness.dart';
 import '../application/punch_sensors.dart';
 import '../data/hr_repository.dart';
 import '../domain/hr_models.dart';
+import 'attendance_punch_card.dart';
 import 'face_consent_sheet.dart';
 import 'hr_widgets.dart';
 
@@ -42,14 +41,6 @@ class AttendancePunchScreen extends StatefulWidget {
 
   @override
   State<AttendancePunchScreen> createState() => _AttendancePunchScreenState();
-}
-
-/// The nearest allowed place and how far the phone is from it.
-class _Range {
-  const _Range({required this.place, required this.distanceM});
-  final HrPlace place;
-  final int distanceM;
-  bool get inside => distanceM <= place.radiusM;
 }
 
 class _AttendancePunchScreenState extends State<AttendancePunchScreen> {
@@ -139,13 +130,14 @@ class _AttendancePunchScreenState extends State<AttendancePunchScreen> {
     return fix;
   }
 
-  _Range? _range(HrToday today, PunchFix? fix) {
+  /// Finds the allowed place nearest to the phone.
+  PunchRange? _range(HrToday today, PunchFix? fix) {
     if (fix == null || !fix.located || today.places.isEmpty) return null;
-    _Range? best;
+    PunchRange? best;
     for (final place in today.places) {
       final distance = _distanceM(fix.lat!, fix.lng!, place.lat, place.lng);
       if (best == null || distance < best.distanceM) {
-        best = _Range(place: place, distanceM: distance);
+        best = PunchRange(place: place, distanceM: distance);
       }
     }
     return best;
@@ -389,29 +381,29 @@ class _AttendancePunchScreenState extends State<AttendancePunchScreen> {
               ],
             ),
       hero: today == null
-          ? (_error == null ? const AppHeroPlaceholder() : null)
-          : _PunchHero(
+          ? (_error == null ? const PunchCardPlaceholder() : null)
+          : PunchCard(
               today: today,
               now: now,
               punchType: _punchType(today),
-              busy: _punching || _locating || _enrolling,
+              wait: _punching || _enrolling
+                  ? PunchCardWait.sending
+                  : _locating
+                  ? PunchCardWait.locating
+                  : PunchCardWait.none,
+              fix: _fix,
+              range: _range(today, _fix),
               onPunch: _canPunch(today) && !_enrolling ? _punch : null,
               onType: _canPunch(today) && !_punching && !_locating
                   ? (type) => setState(() => _type = type)
                   : null,
+              onRefreshPlace: _locating ? null : _locate,
             ),
       body: today == null
           ? const []
           : [
-              _LocationCard(
+              _DayDetails(
                 today: today,
-                fix: _fix,
-                range: _range(today, _fix),
-                locating: _locating,
-                onRefresh: _locating ? null : _locate,
-              ),
-              const AppSectionHeader('ملخص اليوم'),
-              _DaySummary(
                 day: _day,
                 pending: today.punches
                     .where((p) => p.status == 'PENDING')
@@ -483,653 +475,55 @@ int _distanceM(double lat1, double lng1, double lat2, double lng2) {
   return (earth * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))).round();
 }
 
-class _PunchHero extends StatelessWidget {
-  const _PunchHero({
+/// What the punch card does not say about today: the hours the timesheet
+/// worked out, lateness, overtime and the punches still held for approval,
+/// which count only once approved. Shows nothing on an ordinary day.
+class _DayDetails extends StatelessWidget {
+  const _DayDetails({
     required this.today,
-    required this.now,
-    required this.punchType,
-    required this.busy,
-    required this.onPunch,
-    required this.onType,
+    required this.day,
+    required this.pending,
   });
 
   final HrToday today;
-
-  /// The server's time, null until it answered.
-  final DateTime? now;
-  final String punchType;
-  final bool busy;
-  final VoidCallback? onPunch;
-  final ValueChanged<String>? onType;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    const soft = Color(0xB8FFFFFF);
-    final shift = today.shift;
-    final punchIn = punchType == 'IN';
-    final elapsed = today.elapsedMinutes;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(24),
-        gradient: LinearGradient(
-          begin: AlignmentDirectional.topStart,
-          end: AlignmentDirectional.bottomEnd,
-          colors: [tokens.brand, tokens.brandStrong, tokens.brandDeep],
-          stops: const [0, .55, 1],
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: tokens.brandStrong.withValues(alpha: .35),
-            blurRadius: 30,
-            offset: const Offset(0, 14),
-            spreadRadius: -16,
-          ),
-        ],
-      ),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              const Icon(LucideIcons.calendarClock, size: 17, color: soft),
-              const SizedBox(width: 7),
-              Expanded(
-                child: Text(
-                  shift == null
-                      ? 'لا توجد وردية اليوم'
-                      : '${shift.name} · ${hrTimeRange(hrTime(shift.startTime), hrTime(shift.endTime))}',
-                  style: const TextStyle(
-                    color: soft,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            hrClock(now),
-            textDirection: TextDirection.ltr,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 44,
-              height: 1.2,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -1,
-              fontFeatures: [FontFeature.tabularFigures()],
-            ),
-          ),
-          if (shift?.punchFrom != null && shift?.punchTo != null)
-            Text(
-              'البصمة متاحة من ${hrClock(shift!.punchFrom)} إلى ${hrClock(shift.punchTo)}',
-              style: const TextStyle(
-                color: soft,
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          const SizedBox(height: 14),
-          _TypeSwitch(value: punchType, onChanged: onType),
-          const SizedBox(height: 16),
-          _FingerprintButton(
-            label: punchIn ? 'تسجيل الحضور' : 'تسجيل الانصراف',
-            busy: busy,
-            onPunch: onPunch,
-          ),
-          const SizedBox(height: 18),
-          Row(
-            children: [
-              Expanded(
-                child: _HeroTile(
-                  label: 'أول حضور',
-                  value: hrClock(today.firstIn),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _HeroTile(
-                  label: 'آخر انصراف',
-                  value: hrClock(today.lastOut),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _HeroTile(
-                  label: 'مدة التواجد',
-                  value: elapsed == null ? '—' : hrDuration(elapsed),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// حضور | انصراف. Preselects the punch the day expects; the employee may
-/// switch it, say to punch in again after a punch HR has not counted yet.
-class _TypeSwitch extends StatelessWidget {
-  const _TypeSwitch({required this.value, required this.onChanged});
-  final String value;
-  final ValueChanged<String>? onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    Widget option(String type, String label, IconData icon) {
-      final selected = value == type;
-      return Expanded(
-        child: Semantics(
-          button: true,
-          selected: selected,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onChanged == null || selected
-                ? null
-                : () => onChanged!(type),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              curve: Curves.easeOut,
-              height: 34,
-              decoration: BoxDecoration(
-                color: selected ? Colors.white : Colors.transparent,
-                borderRadius: BorderRadius.circular(11),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    icon,
-                    size: 15,
-                    color: selected
-                        ? tokens.brandStrong
-                        : const Color(0xCCFFFFFF),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
-                      color: selected
-                          ? tokens.brandStrong
-                          : const Color(0xCCFFFFFF),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Container(
-      width: 230,
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: .1),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.white.withValues(alpha: .12)),
-      ),
-      child: Row(
-        children: [
-          option('IN', 'حضور', LucideIcons.logIn),
-          option('OUT', 'انصراف', LucideIcons.logOut),
-        ],
-      ),
-    );
-  }
-}
-
-/// Hold to punch: the fingerprint fills from the bottom while the finger
-/// stays on it and punches once full; letting go early drains it. While the
-/// punch is on its way the print breathes.
-class _FingerprintButton extends StatefulWidget {
-  const _FingerprintButton({
-    required this.label,
-    required this.busy,
-    required this.onPunch,
-  });
-
-  final String label;
-  final bool busy;
-  final VoidCallback? onPunch;
-
-  @override
-  State<_FingerprintButton> createState() => _FingerprintButtonState();
-}
-
-class _FingerprintButtonState extends State<_FingerprintButton>
-    with SingleTickerProviderStateMixin {
-  static const _hold = Duration(milliseconds: 750);
-  late final _fill = AnimationController(vsync: this, duration: _hold)
-    ..addStatusListener(_filled);
-  bool _holding = false;
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.busy) _breathe();
-  }
-
-  @override
-  void didUpdateWidget(_FingerprintButton old) {
-    super.didUpdateWidget(old);
-    if (widget.busy && !old.busy) _breathe();
-    if (!widget.busy && old.busy) _drain();
-  }
-
-  @override
-  void dispose() {
-    _fill.dispose();
-    super.dispose();
-  }
-
-  bool get _enabled => widget.onPunch != null && !widget.busy;
-
-  void _breathe() => _fill.repeat(
-    min: .4,
-    max: 1,
-    reverse: true,
-    period: const Duration(milliseconds: 900),
-  );
-
-  void _drain() => _fill.animateBack(
-    0,
-    duration: const Duration(milliseconds: 450),
-    curve: Curves.easeOut,
-  );
-
-  void _filled(AnimationStatus status) {
-    if (status != AnimationStatus.completed || !_holding) return;
-    _holding = false;
-    _fire();
-  }
-
-  void _fire() {
-    HapticFeedback.mediumImpact();
-    widget.onPunch?.call();
-    // Stays full while the punch is under way; drains if nothing started.
-    SchedulerBinding.instance
-      ..addPostFrameCallback((_) {
-        if (mounted && !widget.busy) _drain();
-      })
-      ..scheduleFrame();
-  }
-
-  void _press() {
-    if (!_enabled) return;
-    _holding = true;
-    HapticFeedback.selectionClick();
-    _fill.animateTo(
-      1,
-      duration: _hold * (1 - _fill.value),
-      curve: Curves.linear,
-    );
-  }
-
-  void _release() {
-    if (!_holding) return;
-    _holding = false;
-    if (!widget.busy) _drain();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    final enabled = widget.onPunch != null;
-    final ink = enabled ? tokens.brandStrong : tokens.line;
-    return Semantics(
-      button: true,
-      enabled: _enabled,
-      label: widget.label,
-      hint: 'اضغط مطولًا للتسجيل',
-      onTap: _enabled ? _fire : null,
-      excludeSemantics: true,
-      child: GestureDetector(
-        onTapDown: (_) => _press(),
-        onTapUp: (_) => _release(),
-        onTapCancel: _release,
-        child: AnimatedBuilder(
-          animation: _fill,
-          builder: (context, _) {
-            final t = _fill.value;
-            return CustomPaint(
-              foregroundPainter: _Ring(t),
-              child: Container(
-                width: 172,
-                height: 172,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Colors.white.withValues(alpha: .14),
-                ),
-                child: Container(
-                  width: 156,
-                  height: 156,
-                  decoration: const BoxDecoration(
-                    color: Colors.white,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      SizedBox.square(
-                        dimension: 60,
-                        child: Stack(
-                          children: [
-                            Icon(
-                              LucideIcons.fingerprint,
-                              size: 60,
-                              color: enabled ? ink.withValues(alpha: .22) : ink,
-                            ),
-                            ClipRect(
-                              clipper: _RisingFill(t),
-                              child: Icon(
-                                LucideIcons.fingerprint,
-                                size: 60,
-                                color: ink,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        widget.busy ? 'جارٍ التسجيل…' : widget.label,
-                        style: TextStyle(
-                          color: enabled ? tokens.brandStrong : tokens.muted,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      Text(
-                        enabled ? 'اضغط مطولًا' : 'غير متاح',
-                        style: TextStyle(
-                          color: tokens.muted,
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
-        ),
-      ),
-    );
-  }
-}
-
-/// The halo around the button closing as the print fills.
-class _Ring extends CustomPainter {
-  const _Ring(this.fraction);
-  final double fraction;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (fraction <= 0) return;
-    final rect = Rect.fromCircle(
-      center: size.center(Offset.zero),
-      radius: size.shortestSide / 2 - 4,
-    );
-    canvas.drawArc(
-      rect,
-      -math.pi / 2,
-      2 * math.pi * fraction,
-      false,
-      Paint()
-        ..color = Colors.white
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 4
-        ..strokeCap = StrokeCap.round,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_Ring old) => old.fraction != fraction;
-}
-
-/// The lower [fraction] of the print, the part already "filled".
-class _RisingFill extends CustomClipper<Rect> {
-  const _RisingFill(this.fraction);
-  final double fraction;
-
-  @override
-  Rect getClip(Size size) =>
-      Rect.fromLTRB(0, size.height * (1 - fraction), size.width, size.height);
-
-  @override
-  bool shouldReclip(_RisingFill old) => old.fraction != fraction;
-}
-
-class _HeroTile extends StatelessWidget {
-  const _HeroTile({required this.label, required this.value});
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-    decoration: BoxDecoration(
-      color: Colors.white.withValues(alpha: .07),
-      borderRadius: BorderRadius.circular(14),
-      border: Border.all(color: Colors.white.withValues(alpha: .09)),
-    ),
-    child: Column(
-      children: [
-        Text(
-          label,
-          style: const TextStyle(
-            color: Color(0xB8FFFFFF),
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        Text(
-          value,
-          textDirection: TextDirection.ltr,
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 16,
-            fontWeight: FontWeight.w800,
-            fontFeatures: [FontFeature.tabularFigures()],
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
-class _LocationCard extends StatelessWidget {
-  const _LocationCard({
-    required this.today,
-    required this.fix,
-    required this.range,
-    required this.locating,
-    required this.onRefresh,
-  });
-
-  final HrToday today;
-  final PunchFix? fix;
-  final _Range? range;
-  final bool locating;
-  final VoidCallback? onRefresh;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    final (
-      IconData icon,
-      Color color,
-      String title,
-      String detail,
-      AppTag? tag,
-    ) = switch (fix) {
-      _ when !today.needsPlace => (
-        LucideIcons.globe,
-        tokens.brand,
-        'الحضور من أي مكان',
-        'لا يشترط موقع محدد لتسجيل البصمة',
-        null,
-      ),
-      _ when locating => (
-        LucideIcons.locateFixed,
-        tokens.muted,
-        'جارٍ تحديد موقعك…',
-        'تأكد من تشغيل خدمة الموقع',
-        null,
-      ),
-      final fix? when !fix.located => (
-        LucideIcons.mapPinOff,
-        AppTokens.warning,
-        'الموقع غير متاح',
-        fix.problem ?? 'تعذّر تحديد الموقع',
-        const AppTag('بدون موقع', tone: AppTone.warning),
-      ),
-      final fix? when range != null => (
-        range!.inside ? LucideIcons.mapPinCheck : LucideIcons.mapPin,
-        range!.inside ? AppTokens.success : AppTokens.warning,
-        range!.place.name,
-        'تبعد ${range!.distanceM} م · النطاق ${range!.place.radiusM} م'
-            '${fix.accuracyM == null ? '' : ' · دقة ${fix.accuracyM} م'}',
-        fix.mocked
-            ? const AppTag('موقع غير حقيقي', tone: AppTone.danger)
-            : range!.inside
-            ? const AppTag('داخل النطاق', tone: AppTone.success)
-            : const AppTag('خارج النطاق', tone: AppTone.warning),
-      ),
-      _ => (
-        LucideIcons.mapPin,
-        tokens.muted,
-        today.places.isEmpty ? 'لا توجد مواقع محددة' : 'لم يُحدَّد الموقع بعد',
-        'اضغط تحديث لتحديد موقعك',
-        null,
-      ),
-    };
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: tokens.line),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: .1),
-              borderRadius: BorderRadius.circular(13),
-            ),
-            child: Icon(icon, size: 19, color: color),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                    if (tag != null) ...[const SizedBox(width: 6), tag],
-                  ],
-                ),
-                Text(
-                  detail,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: tokens.muted,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (today.needsPlace)
-            IconButton(
-              tooltip: 'تحديث الموقع',
-              onPressed: onRefresh,
-              icon: const Icon(LucideIcons.refreshCw, size: 18),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Today as the timesheet worked it out: check-in, check-out, hours and
-/// what they made; held punches below it, as they count only once approved.
-class _DaySummary extends StatelessWidget {
-  const _DaySummary({required this.day, required this.pending});
   final HrTimesheetDay? day;
   final List<HrPunch> pending;
 
+  /// The day's results worth a card of their own.
+  List<(String, String, AppTone)> _figures(HrTimesheetDay day) {
+    final finished = day.checkIn != null && day.checkOut != null;
+    return [
+      // The card already shows the time between the two punches.
+      if (finished && day.workedMinutes != today.elapsedMinutes)
+        ('ساعات العمل', hrDuration(day.workedMinutes), AppTone.brand),
+      if (day.lateMinutes > 0)
+        ('التأخير', hrDuration(day.lateMinutes), AppTone.warning),
+      if (day.earlyLeaveMinutes > 0)
+        ('الانصراف المبكر', hrDuration(day.earlyLeaveMinutes), AppTone.warning),
+      if (day.permissionMinutes > 0)
+        ('الإذن', hrDuration(day.permissionMinutes), AppTone.info),
+      if (day.overtimeMinutes > 0)
+        ('الإضافي', hrDuration(day.overtimeMinutes), AppTone.success),
+    ];
+  }
+
+  /// Lists the results, then the held punches.
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     final day = this.day;
-    final card = BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(AppRadius.lg),
-      border: Border.all(color: tokens.line),
-    );
-    if (day == null && pending.isEmpty) {
-      return Container(
-        decoration: card,
-        child: const AppEmptyState(
-          icon: LucideIcons.fingerprint,
-          title: 'لم تُسجَّل بصمات اليوم',
-          message: 'يظهر هنا الحضور والانصراف وساعات العمل فور التسجيل.',
-        ),
-      );
-    }
     final figures = day == null
         ? const <(String, String, AppTone)>[]
-        : [
-            ('الحضور', hrClock(day.checkIn), AppTone.brand),
-            ('الانصراف', hrClock(day.checkOut), AppTone.brand),
-            (
-              'ساعات العمل',
-              day.checkIn == null || day.checkOut == null
-                  ? '—'
-                  : hrDuration(day.workedMinutes),
-              AppTone.brand,
-            ),
-            if (day.lateMinutes > 0)
-              ('التأخير', hrDuration(day.lateMinutes), AppTone.warning),
-            if (day.earlyLeaveMinutes > 0)
-              (
-                'الانصراف المبكر',
-                hrDuration(day.earlyLeaveMinutes),
-                AppTone.warning,
-              ),
-            if (day.permissionMinutes > 0)
-              ('الإذن', hrDuration(day.permissionMinutes), AppTone.info),
-            if (day.overtimeMinutes > 0)
-              ('الإضافي', hrDuration(day.overtimeMinutes), AppTone.success),
-          ];
+        : _figures(day);
+    final showDay =
+        day != null &&
+        (figures.isNotEmpty || day.missingPunch || day.status != 'PRESENT');
+    if (!showDay && pending.isEmpty) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (day != null) ...[
+        const AppSectionHeader('ملخص اليوم'),
+        if (showDay) ...[
           Row(
             children: [
               Expanded(
@@ -1166,9 +560,9 @@ class _DaySummary extends StatelessWidget {
           ],
         ],
         if (pending.isNotEmpty) ...[
-          if (day != null) const SizedBox(height: AppSpace.sm),
+          if (showDay) const SizedBox(height: AppSpace.sm),
           Container(
-            decoration: card,
+            decoration: appPanelDecoration(tokens),
             padding: const EdgeInsets.symmetric(horizontal: AppSpace.sm),
             child: Column(
               children: [
@@ -1226,7 +620,7 @@ class _ConfirmSheet extends StatefulWidget {
 
   final String punchType;
   final PunchFix fix;
-  final _Range? range;
+  final PunchRange? range;
 
   @override
   State<_ConfirmSheet> createState() => _ConfirmSheetState();

@@ -57,8 +57,8 @@ Future<void> _open(WidgetTester tester, LedgerItem item) async {
                 repository: _Repo(item),
                 actions: const LedgerReviewActions(
                   canReview: true,
+                  canReject: true,
                   canCorrect: true,
-                  categories: [],
                 ),
               ),
               child: const Text('open'),

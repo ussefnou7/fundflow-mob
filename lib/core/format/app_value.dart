@@ -146,5 +146,28 @@ String formatMoney(String value) {
   return '${negative ? '-' : ''}$whole.${fraction.substring(0, 2)}';
 }
 
+/// "2500.0000" → "2,500" and "2.5000" → "2.5": a quantity without the
+/// padding zeros of its storage scale.
+String formatQuantity(String value) => _trimScale(value, 0);
+
+/// "3.2000" → "3.20" and "1.2345" → "1.2345": a unit price keeps every digit
+/// that counts, and at least two decimals.
+String formatUnitPrice(String value) => _trimScale(value, 2);
+
+/// Groups the whole part and drops trailing zeros down to [minimumDecimals].
+/// Works on the text, so no digit is ever rounded away.
+String _trimScale(String value, int minimumDecimals) {
+  final trimmed = value.trim().replaceAll(',', '');
+  final negative = trimmed.startsWith('-');
+  final parts = (negative ? trimmed.substring(1) : trimmed).split('.');
+  final whole = _groupThousands(parts.first.isEmpty ? '0' : parts.first);
+  final significant = (parts.length > 1 ? parts[1] : '').replaceFirst(
+    RegExp(r'0+$'),
+    '',
+  );
+  final fraction = significant.padRight(minimumDecimals, '0');
+  return '${negative ? '-' : ''}$whole${fraction.isEmpty ? '' : '.$fraction'}';
+}
+
 String _groupThousands(String digits) =>
     digits.replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');

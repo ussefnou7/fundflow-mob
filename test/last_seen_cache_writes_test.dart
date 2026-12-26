@@ -57,7 +57,7 @@ void main() {
       await repository.page(waiting: true);
       await repository.page(search: 'أحمد');
 
-      expect(cache.written, ['extracts::page=0&size=20']);
+      expect(cache.written, ['extracts::summary=true&page=0&size=20']);
       expect(await repository.cachedOpeningPage(), isNotNull);
     });
   });

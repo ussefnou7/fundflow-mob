@@ -7,7 +7,7 @@
 		<key>CFBundleDevelopmentRegion</key>
 		<string>$(DEVELOPMENT_LANGUAGE)</string>
 		<key>CFBundleDisplayName</key>
-		<string>Monetizer</string>
+		<string>Tavros</string>
 		<key>CFBundleExecutable</key>
 		<string>$(EXECUTABLE_NAME)</string>
 		<key>CFBundleIdentifier</key>
@@ -15,7 +15,7 @@
 		<key>CFBundleInfoDictionaryVersion</key>
 		<string>6.0</string>
 		<key>CFBundleName</key>
-		<string>Monetizer</string>
+		<string>Tavros</string>
 		<key>CFBundlePackageType</key>
 		<string>APPL</string>
 		<key>CFBundleShortVersionString</key>
@@ -33,13 +33,13 @@
 			<string>remote-notification</string>
 		</array>
 		<key>NSPhotoLibraryUsageDescription</key>
-		<string>يحتاج تطبيق Monetizer إلى اختيار صور الفواتير وإيصالات تحويل العهدة.</string>
+		<string>يحتاج تطبيق Tavros إلى اختيار صور الفواتير وإيصالات تحويل العهدة.</string>
 		<key>NSCameraUsageDescription</key>
-		<string>يستخدم تطبيق Monetizer الكاميرا لتصوير الفواتير وإيصالات العمليات، وتستخدم الكاميرا الأمامية لالتقاط صورة وجهك عند تسجيل بصمة الحضور والانصراف للتحقق من أنك صاحب البصمة.</string>
+		<string>يستخدم تطبيق Tavros الكاميرا لتصوير الفواتير وإيصالات العمليات، وتستخدم الكاميرا الأمامية لالتقاط صورة وجهك عند تسجيل بصمة الحضور والانصراف للتحقق من أنك صاحب البصمة.</string>
 		<key>NSLocationWhenInUseUsageDescription</key>
-		<string>يستخدم تطبيق Monetizer موقعك عند تسجيل بصمة الحضور والانصراف للتحقق من وجودك في موقع العمل.</string>
+		<string>يستخدم تطبيق Tavros موقعك عند تسجيل بصمة الحضور والانصراف للتحقق من وجودك في موقع العمل.</string>
 		<key>NSFaceIDUsageDescription</key>
-		<string>يستخدم تطبيق Monetizer خاصية Face ID لتأمين الدخول إلى حسابك.</string>
+		<string>يستخدم تطبيق Tavros خاصية Face ID لتأمين الدخول إلى حسابك.</string>
 		<key>UIApplicationSceneManifest</key>
 		<dict>
 			<key>UIApplicationSupportsMultipleScenes</key>

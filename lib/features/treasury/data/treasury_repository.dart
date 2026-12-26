@@ -312,28 +312,14 @@ class TreasuryRepository {
   }
 
   /// Lists main categories and children once, with parent names to disambiguate children.
-  Future<List<ExpenseReference>> invoiceCategories(String centerId) async {
-    final data = requireList(
-      await _client.get('/treasuries/expense-categories?centerId=$centerId'),
-    );
-    final categories = data
-        .whereType<Map>()
-        .map(
-          (item) => ExpenseReference.fromJson(Map<String, dynamic>.from(item)),
-        )
-        .toList();
-    final names = {for (final item in categories) item.id: item.name};
-    return [
-      for (final item in categories)
-        ExpenseReference(
-          id: item.id,
-          code: item.code,
-          name: item.parentId == null
-              ? item.name
-              : '${names[item.parentId]} / ${item.name}',
+  Future<List<ExpenseReference>> invoiceCategories(String centerId) async =>
+      offeredCategories(
+        requireList(
+          await _client.get(
+            '/treasuries/expense-categories?centerId=$centerId',
+          ),
         ),
-    ];
-  }
+      );
 
   /// Contractor payments have no invoice category or reporting direction.
   Future<void> createDirectExpense({

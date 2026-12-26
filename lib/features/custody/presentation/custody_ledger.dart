@@ -201,18 +201,21 @@ Color? ledgerRowColor(LedgerItem item, {required bool showSnag}) {
 }
 
 /// Review permissions for the aggregate screen. Null means a read-only sheet.
+/// Rejecting is a permission of its own, apart from the review.
 class LedgerReviewActions {
+  /// Holds what the viewer may do to someone else's expense.
   const LedgerReviewActions({
     required this.canReview,
     required this.canCorrect,
-    required this.categories,
+    this.canReject = false,
   });
 
   final bool canReview;
+  final bool canReject;
   final bool canCorrect;
-  final List<ExpenseFilterOption> categories;
 
-  bool get any => canReview || canCorrect;
+  /// Whether the sheet shows any action at all.
+  bool get any => canReview || canReject || canCorrect;
 }
 
 Future<void> showLedgerDetail(
@@ -266,6 +269,8 @@ class _LedgerDetailState extends State<_LedgerDetail> {
   final _reason = TextEditingController();
   late final _amount = TextEditingController();
   String? _categoryId;
+  // Null until the expense centre's categories arrive.
+  List<ExpenseReference>? _categories;
   String? _costDirectionId;
   DirectionOptions? _directions;
 
@@ -327,7 +332,26 @@ class _LedgerDetailState extends State<_LedgerDetail> {
     _description.text = item.description;
   }
 
-  void _enter(_Mode mode) => setState(() {
+  // Loads the categories the expense's own centre offers when editing starts.
+  Future<void> _loadCategories() async {
+    final centerId = _item.centerId;
+    if (_categories != null || centerId == null) return;
+    try {
+      final categories = await widget.repository.expenseCategories(centerId);
+      if (mounted) setState(() => _categories = categories);
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    }
+  }
+
+  // Opens one of the review forms with the current values of the expense.
+  void _enter(_Mode mode) {
+    setState(() => _prepare(mode));
+    if (mode == _Mode.edit) _loadCategories();
+  }
+
+  // Fills the fields of the chosen form.
+  void _prepare(_Mode mode) {
     _mode = mode;
     _error = null;
     _reason.clear();
@@ -336,7 +360,7 @@ class _LedgerDetailState extends State<_LedgerDetail> {
       _date = _item.entryDate;
     }
     if (mode == _Mode.edit) _adopt(_item);
-  });
+  }
 
   Future<void> _run(Future<LedgerItem> Function() operation) async {
     setState(() {
@@ -606,7 +630,7 @@ class _LedgerDetailState extends State<_LedgerDetail> {
                   icon: LucideIcons.scale,
                   onTap: _busy || _loading ? null : () => _enter(_Mode.correct),
                 ),
-              if (actions.canReview && _item.status == 'APPROVED')
+              if (actions.canReject && _item.status == 'APPROVED')
                 _ActionTile(
                   label: 'رفض البند',
                   icon: LucideIcons.x,
@@ -621,7 +645,7 @@ class _LedgerDetailState extends State<_LedgerDetail> {
 
   // Optional company labels follow the expense centre during review.
   List<Widget> _editFields() {
-    final categories = widget.actions?.categories ?? const [];
+    final categories = _categories ?? const <ExpenseReference>[];
     return [
       _Section(
         title: 'تعديل البند',

@@ -593,7 +593,6 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
       hero: AppHero(
         key: const ValueKey('treasury-balance'),
         header: AppHeroSelector(
-          icon: LucideIcons.landmark,
           title: selected.name,
           subtitle: [
             selected.code,
@@ -612,13 +611,10 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
             AppMetric(
               'رصيد الخزنة',
               AppValue.money(split!.treasuryBalance, currency: ''),
-              icon: LucideIcons.landmark,
             ),
             AppMetric(
               'رصيد العهد الحالي',
               AppValue.money(split.companyCustodyBalance ?? '0', currency: ''),
-              icon: LucideIcons.wallet,
-              tone: AppTone.warning,
             ),
           ],
         ],

@@ -22,6 +22,33 @@ void main() {
     expect(context.permissions, contains('CUSTODY_COMPANY_VIEW'));
   });
 
+  // The own HR screens follow the open company: an employee in one company is none in the other.
+  test('reads where the user is an employee, per open company', () {
+    Map<String, dynamic> twoCompanies(String active) {
+      final json = _contextJson(active);
+      final memberships = (json['memberships'] as List)
+          .map((m) => Map<String, dynamic>.from(m as Map))
+          .toList();
+      memberships[0]['employee'] = true;
+      memberships[1]['employee'] = false;
+      return {...json, 'memberships': memberships};
+    }
+
+    expect(
+      WorkspaceContext.fromJson(twoCompanies('company-1')).isEmployeeHere,
+      isTrue,
+    );
+    expect(
+      WorkspaceContext.fromJson(twoCompanies('company-2')).isEmployeeHere,
+      isFalse,
+    );
+    // An older server without the field keeps the earlier behaviour.
+    expect(
+      WorkspaceContext.fromJson(_contextJson('company-2')).isEmployeeHere,
+      isTrue,
+    );
+  });
+
   test(
     'switches the backend company context and publishes the new workspace',
     () async {

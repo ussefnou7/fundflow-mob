@@ -35,7 +35,6 @@ class CustodyScreen extends StatefulWidget {
     this.initialTab = CustodyTab.moves,
     this.ownerName,
     this.onBack,
-    this.backTooltip = 'رجوع',
   });
   final CustodyRepository repository;
 
@@ -44,7 +43,6 @@ class CustodyScreen extends StatefulWidget {
 
   /// Set when the custody opens inside another screen (the aggregate).
   final VoidCallback? onBack;
-  final String backTooltip;
   final String? ownerId;
   final CustodyTab initialTab;
   final String currentUserId;
@@ -276,7 +274,6 @@ class _CustodyScreenState extends State<CustodyScreen> {
       title: !_isOwn && widget.ownerName != null ? widget.ownerName! : 'العهدة',
       subtitle: _isOwn ? null : 'عرض عهدة موظف',
       onBack: widget.onBack,
-      backTooltip: widget.backTooltip,
       onRefresh: _load,
       error: _error,
       onRetry: balance == null ? _load : _reloadTab,
@@ -287,21 +284,16 @@ class _CustodyScreenState extends State<CustodyScreen> {
           ? AppHero(
               key: const ValueKey('custody-balance'),
               label: 'الرصيد الحالي',
-              icon: LucideIcons.wallet,
               value: AppValue.money(balance.remaining),
               concealable: true,
               metrics: [
                 AppMetric(
                   'وارد معلّق',
                   AppValue.money(balance.pendingIncoming, currency: ''),
-                  icon: LucideIcons.arrowDownLeft,
-                  tone: AppTone.success,
                 ),
                 AppMetric(
                   'صادر معلّق',
                   AppValue.money(balance.pendingOutgoing, currency: ''),
-                  icon: LucideIcons.arrowUpRight,
-                  tone: AppTone.warning,
                 ),
               ],
             )

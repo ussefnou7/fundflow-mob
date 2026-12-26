@@ -331,6 +331,7 @@ class HrToday {
     this.faceAvailable = false,
     this.faceEnrolled = false,
     this.faceConsentRequired = false,
+    this.expectedOut,
   });
 
   factory HrToday.fromJson(Map<String, dynamic> json) => HrToday(
@@ -354,10 +355,15 @@ class HrToday {
     faceAvailable: json['faceAvailable'] == true,
     faceEnrolled: json['faceEnrolled'] == true,
     faceConsentRequired: json['faceConsentRequired'] == true,
+    expectedOut: _time(json['expectedOut']),
   );
 
   final HrRef? employee;
   final String status;
+
+  /// When the server expects the day to end, from the first check-in and the
+  /// shift's hours; null before any check-in.
+  final DateTime? expectedOut;
 
   /// The account's bound phone: ACTIVE, REVOKED, PENDING (bound before
   /// approvals existed), or null when it has none.
@@ -423,6 +429,34 @@ class HrToday {
   }
 
   bool get stillIn => punches.isNotEmpty && punches.last.punchType == 'IN';
+
+  /// Checked in and out, with no further punch expected.
+  bool get dayDone =>
+      nextPunch == 'IN' && punches.any((punch) => punch.punchType == 'OUT');
+
+  /// How much of the shift's time has passed at [now], from 0 to 1; null
+  /// without a shift or a server time. A shift that ends at or before its
+  /// start time ends on the next day.
+  double? shiftProgress(DateTime? now) {
+    final shift = this.shift;
+    if (shift == null || now == null) return null;
+    final start = DateTime.tryParse('${dateTrx}T${shift.startTime}');
+    final sameDayEnd = DateTime.tryParse('${dateTrx}T${shift.endTime}');
+    if (start == null || sameDayEnd == null) return null;
+    final end = sameDayEnd.isAfter(start)
+        ? sameDayEnd
+        : sameDayEnd.add(const Duration(days: 1));
+    final passed = now.difference(start).inSeconds;
+    return (passed / end.difference(start).inSeconds).clamp(0, 1).toDouble();
+  }
+
+  /// Whether [now] falls outside the hours the shift takes punches in.
+  bool outsidePunchHours(DateTime? now) {
+    final from = shift?.punchFrom, to = shift?.punchTo;
+    if (now == null || from == null || to == null) return false;
+    return now.isBefore(from) || now.isAfter(to);
+  }
+
   bool get needsPlace => attendanceType != 'FREE';
 }
 
@@ -496,6 +530,9 @@ class HrTimesheetDay {
     this.shiftEnd,
     this.checkIn,
     this.checkOut,
+    this.presenceMinutes = 0,
+    this.extraMinutes = 0,
+    this.shortageMinutes = 0,
   });
 
   factory HrTimesheetDay.fromJson(Map<String, dynamic> json) => HrTimesheetDay(
@@ -520,11 +557,23 @@ class HrTimesheetDay {
     locked: json['locked'] == true,
     lines: _maps(json['lines']).map(HrTimesheetLine.fromJson).toList(),
     version: _int(json['version']),
+    presenceMinutes: _int(json['presenceMinutes']),
+    extraMinutes: _int(json['extraMinutes']),
+    shortageMinutes: _int(json['shortageMinutes']),
   );
 
   final String id;
   final HrRef? employee;
   final String workDate;
+
+  /// From the check-in to the check-out, whatever part of it counts as work.
+  final int presenceMinutes;
+
+  /// Time beyond ordinary work, kept even when the shift does not pay it.
+  final int extraMinutes;
+
+  /// Required hours neither worked, excused nor counted as lateness.
+  final int shortageMinutes;
   final HrRef? shift;
   final DateTime? shiftStart;
   final DateTime? shiftEnd;
@@ -707,6 +756,7 @@ class HrRequestOptions {
     this.permissionTypes = const [],
     this.permissionTypeUsage = const {},
     this.missionTypes = const [],
+    this.overtimeRequestable = false,
   });
 
   factory HrRequestOptions.fromJson(Map<String, dynamic> json) =>
@@ -734,6 +784,7 @@ class HrRequestOptions {
         missionTypes: _maps(
           json['missionTypes'],
         ).map(HrMissionType.fromJson).toList(),
+        overtimeRequestable: json['overtimeRequestable'] == true,
       );
 
   final HrRef? employee;
@@ -747,6 +798,45 @@ class HrRequestOptions {
   /// Each permission type's use in the period, by its id.
   final Map<String, ({int minutes, int count})> permissionTypeUsage;
   final List<HrMissionType> missionTypes;
+
+  /// True when the shift on the asked day takes overtime only by a request.
+  final bool overtimeRequestable;
+}
+
+/// The employee's own hours over a range of attended or mission working days
+/// (`/hr/hours-balance/me`). [netMinutes] is extra less shortage, negative
+/// when hours are owed.
+class HrHoursBalance {
+  const HrHoursBalance({
+    required this.days,
+    required this.requiredMinutes,
+    required this.workedMinutes,
+    required this.lateMinutes,
+    required this.extraMinutes,
+    required this.shortageMinutes,
+    required this.netMinutes,
+  });
+
+  factory HrHoursBalance.fromJson(Map<String, dynamic> json) => HrHoursBalance(
+    days: _int(json['days']),
+    requiredMinutes: _int(json['requiredMinutes']),
+    workedMinutes: _int(json['workedMinutes']),
+    lateMinutes: _int(json['lateMinutes']),
+    extraMinutes: _int(json['extraMinutes']),
+    shortageMinutes: _int(json['shortageMinutes']),
+    netMinutes: _int(json['netMinutes']),
+  );
+
+  final int days;
+  final int requiredMinutes;
+  final int workedMinutes;
+  final int lateMinutes;
+  final int extraMinutes;
+  final int shortageMinutes;
+  final int netMinutes;
+
+  /// Whether there is any extra or short time worth showing.
+  bool get hasHours => extraMinutes > 0 || shortageMinutes > 0;
 }
 
 class HrRequest {
@@ -810,7 +900,7 @@ class HrRequest {
     version: _int(json['version']),
   );
 
-  /// LEAVE, PERMISSION, MISSION or ATTENDANCE_CORRECTION.
+  /// LEAVE, PERMISSION, MISSION, ATTENDANCE_CORRECTION or OVERTIME.
   final String requestType;
   final String id;
   final HrRef? employee;

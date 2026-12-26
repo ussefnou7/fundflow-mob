@@ -86,6 +86,7 @@ void main() {
       'contractorId': 'c-1',
       'waiting': 'true',
       'q': 'أحمد',
+      'summary': 'true',
       'page': '2',
       'size': '20',
     });

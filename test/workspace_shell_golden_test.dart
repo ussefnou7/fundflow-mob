@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fundflow_mob/app/app.dart';
 import 'package:fundflow_mob/core/network/api_client.dart';
 import 'package:fundflow_mob/core/theme/app_theme.dart';
+import 'package:fundflow_mob/features/extracts/data/extract_repository.dart';
 import 'package:fundflow_mob/features/auth/application/auth_controller.dart';
 import 'package:fundflow_mob/features/auth/domain/auth_gateway.dart';
 import 'package:fundflow_mob/features/auth/domain/auth_user.dart';
@@ -39,6 +40,7 @@ void main() {
       treasury: _FakeTreasuryRepository(),
       dashboard: dashboard,
       crm: _FakeCrmRepository(),
+      extracts: _FakeExtractRepository(),
       context: const WorkspaceContext(
         theme: FundFlowBrand.evergreen,
         companyName: 'شركة العاصمة',
@@ -103,8 +105,12 @@ void main() {
     expect(appLogo, findsOneWidget);
     // Asset images decode off the test clock; wait so the wordmark is drawn.
     await tester.runAsync(() async {
-      final image = tester.widget<Image>(appLogo).image;
-      await precacheImage(image, tester.element(appLogo));
+      final logoImage = find.descendant(
+        of: appLogo,
+        matching: find.byType(Image),
+      );
+      final image = tester.widget<Image>(logoImage).image;
+      await precacheImage(image, tester.element(logoImage));
     });
     await tester.pumpAndSettle();
     // Groups start collapsed; open the custody group to see its pages.
@@ -119,6 +125,7 @@ void main() {
     expect(find.text('العملاء والمعاينات'), findsOneWidget);
     expect(find.text('العهدة'), findsOneWidget);
     expect(find.text('وحدات القياس'), findsNothing);
+    expect(find.text('إعدادات المستخلصات'), findsNothing);
     expect(find.text('دفعات المقاولين'), findsNothing);
     expect(find.text('تسجيل الخروج'), findsNothing);
     await expectLater(
@@ -129,13 +136,17 @@ void main() {
     await tester.tap(find.text('الإعدادات'));
     await tester.pumpAndSettle();
     expect(find.text('وحدات القياس'), findsOneWidget);
+    expect(find.text('إعدادات المستخلصات'), findsOneWidget);
     expect(find.text('المقاولون'), findsNothing);
     expect(find.text('العهدة'), findsNothing);
 
-    // The treasury is finance's only page; contractor payments left it.
+    // Finance holds the treasury and the cost centres, as on the web.
+    expect(find.text('مراكز التكلفة'), findsNothing);
+    expect(find.text('إدارة المشاريع'), findsNothing);
     await tester.tap(find.text('المالية'));
     await tester.pumpAndSettle();
     expect(find.text('الخزن'), findsOneWidget);
+    expect(find.text('مراكز التكلفة'), findsOneWidget);
     expect(find.text('دفعات المقاولين'), findsNothing);
 
     // Contractors left settings for their own group, with the payments.
@@ -179,7 +190,7 @@ void main() {
     await tester.tap(find.text('العهدة'));
     await tester.pumpAndSettle();
     expect(find.text('لوحة المتابعة'), findsNothing);
-    expect(find.byTooltip('رجوع'), findsOneWidget);
+    expect(find.byTooltip('رجوع'), findsNothing);
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
@@ -204,8 +215,8 @@ void main() {
     expect(find.text('لوحة المتابعة'), findsOneWidget);
     expect(dashboard.loadCalls, dashboardLoadsBeforeLeaving);
 
-    // Reading down a page slides the bar away; the first scroll up returns
-    // it. A short screen makes the dashboard long enough to scroll.
+    // The bar stays while reading down a page. A short screen makes the
+    // dashboard long enough to scroll.
     tester.view.physicalSize = const Size(390, 120);
     await tester.pumpAndSettle();
     final menu = find.byTooltip('فتح القائمة').hitTestable();
@@ -224,14 +235,6 @@ void main() {
       tester.state<ScrollableState>(page).position.extentBefore,
       greaterThan(64),
     );
-    expect(menu, findsNothing);
-    // Pulling past the end and letting go must not bring the bar back: the
-    // page's own position corrections never move it, so it cannot bounce.
-    await tester.drag(page, const Offset(0, -2000));
-    await tester.pumpAndSettle();
-    expect(menu, findsNothing);
-    await tester.drag(page, const Offset(0, 80));
-    await tester.pumpAndSettle();
     expect(menu, findsOneWidget);
   });
 }
@@ -319,4 +322,11 @@ class _FakeDashboardRepository extends DashboardRepository {
 
 class _FakeCrmRepository extends CrmRepository {
   _FakeCrmRepository() : super(ApiClient(dio: Dio(), cookieJar: CookieJar()));
+}
+
+/// Present so the extract pages are built; the menu never calls it.
+class _FakeExtractRepository implements ExtractRepository {
+  // Fails loudly if the menu ever starts loading extracts.
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

@@ -382,6 +382,26 @@ class ExpenseReference {
   String get label => code.isEmpty ? name : '$code · $name';
 }
 
+/// Reads the categories a cost centre offers: a main category and its children
+/// are each one choice, and a child names its parent to stay recognisable.
+List<ExpenseReference> offeredCategories(List<dynamic> data) {
+  final categories = data
+      .whereType<Map>()
+      .map((item) => ExpenseReference.fromJson(Map<String, dynamic>.from(item)))
+      .toList();
+  final names = {for (final item in categories) item.id: item.name};
+  return [
+    for (final item in categories)
+      ExpenseReference(
+        id: item.id,
+        code: item.code,
+        name: item.parentId == null
+            ? item.name
+            : '${names[item.parentId]} / ${item.name}',
+      ),
+  ];
+}
+
 class CustodyPerson {
   const CustodyPerson({
     required this.id,

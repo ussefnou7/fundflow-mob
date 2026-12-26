@@ -13,6 +13,7 @@ import 'package:fundflow_mob/core/network/api_client.dart';
 import 'package:fundflow_mob/core/theme/app_theme.dart';
 
 void main() {
+  // Verifies the branded sign-in still submits the existing credentials.
   testWidgets('shows the Arabic login form and submits credentials', (
     tester,
   ) async {
@@ -28,7 +29,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('بيانات الدخول'), findsOneWidget);
+    expect(find.text('إدارة أعمال شركتك تبدأ من هنا'), findsOneWidget);
+    final login = find.widgetWithText(FilledButton, 'دخول');
+    expect(login, findsOneWidget);
     expect(find.text('تسجيل الدخول'), findsOneWidget);
     expect(find.text('كود العميل'), findsOneWidget);
     expect(find.text('اسم الدخول'), findsOneWidget);
@@ -61,7 +64,7 @@ void main() {
     await tester.enterText(fields.at(0), 'shg');
     await tester.enterText(fields.at(1), 'ahmed');
     await tester.enterText(fields.at(2), 'secret');
-    await tester.tap(find.widgetWithText(FilledButton, 'تسجيل الدخول'));
+    await tester.tap(login);
     await tester.pumpAndSettle();
 
     expect(gateway.lastTenant, 'shg');

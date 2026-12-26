@@ -31,6 +31,34 @@ commit is 195959f.
   `HR_REQUEST_*` and to «سجل الحضور» for the rest (a `*_PENDING` kind
   refreshes the approval count first).
 
+## Punch card (قرص الوردية)
+
+`presentation/attendance_punch_card.dart`, on the punch screen only.
+
+- Order: shift and standing («لم يُسجَّل الحضور», «حاضر», «تم الانصراف»), the
+  server's time, the dial, the other punch type, the place, the day's times.
+- The ring shows the share of the shift's time that has passed
+  (`HrToday.shiftProgress`), drawn on the phone from the server's clock and
+  the shift's times. It is not a record of hours worked. No shift, empty ring.
+- The centre is the hold-to-punch button (750 ms, unchanged). It turns
+  outlined once the day has a check-out (`HrToday.dayDone`), and grey when the
+  phone may not punch. The expected type is chosen; the line under it swaps it.
+- The place line says before pressing whether the punch goes with a note to
+  HR (out of range, no location, mock location). The rules are unchanged.
+- The punch hours show only when the time is outside them.
+- «ملخص اليوم» shows only what the card does not: lateness, early leave,
+  permission, overtime, a day status other than present, held punches, and
+  the worked hours when they differ from the time present.
+
+Two durations, both from the server, never calculated on the phone:
+
+| On screen | Field | Meaning |
+| --- | --- | --- |
+| «مدة التواجد» | `elapsedMinutes` (`/attendance/me/today`), not stored | first check-in to the last check-out, or to the moment of the request; held punches count |
+| «ساعات العمل» | `workedMinutes` (`hr_timesheets.worked_minutes`) | accepted punches, inside the shift only, plus permission; overtime apart; 0 until the check-out |
+
+Example, shift 8:00–16:00, in 7:30, out 17:00: present 9:30, worked 8:00.
+
 ## Face punch and the employee's consent (الموافقة على بصمة الوجه)
 
 A face is enrolled only under the employee's own consent to the server's

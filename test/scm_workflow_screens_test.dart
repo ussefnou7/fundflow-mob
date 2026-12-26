@@ -3,10 +3,24 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fundflow_mob/app/app.dart';
+import 'package:fundflow_mob/features/auth/application/auth_controller.dart';
+import 'package:fundflow_mob/features/auth/domain/auth_gateway.dart';
+import 'package:fundflow_mob/features/auth/domain/auth_user.dart';
+import 'package:fundflow_mob/features/custody/data/custody_repository.dart';
+import 'package:fundflow_mob/features/custody/domain/custody_models.dart';
+import 'package:fundflow_mob/features/workspace/application/workspace_controller.dart';
+import 'package:fundflow_mob/features/workspace/domain/workspace_context.dart';
+import 'package:fundflow_mob/core/navigation/app_page_route.dart';
+import 'package:fundflow_mob/core/widgets/app_dialogs.dart';
+import 'package:fundflow_mob/core/widgets/app_screen.dart';
+import 'package:fundflow_mob/core/format/app_value.dart';
 import 'package:fundflow_mob/core/network/api_client.dart';
 import 'package:fundflow_mob/core/theme/app_theme.dart';
 import 'package:fundflow_mob/core/widgets/app_select.dart';
 import 'package:fundflow_mob/core/widgets/app_text_field.dart';
+import 'package:fundflow_mob/features/extracts/data/extract_repository.dart';
+import 'package:fundflow_mob/features/extracts/domain/extract_models.dart';
 import 'package:fundflow_mob/features/scm/data/scm_repository.dart';
 import 'package:fundflow_mob/features/scm/domain/scm_models.dart';
 import 'package:fundflow_mob/features/scm/presentation/scm_screens.dart';
@@ -77,16 +91,21 @@ void main() {
       MaterialApp(
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light(),
-        home: Directionality(
-          textDirection: TextDirection.rtl,
-          child: Scaffold(body: SafeArea(child: child)),
-        ),
+        // Around the navigator, so pushed pages read right to left as in the app.
+        builder: (context, page) =>
+            Directionality(textDirection: TextDirection.rtl, child: page!),
+        home: Scaffold(body: SafeArea(child: child)),
       ),
     );
     await tester.pumpAndSettle();
   }
 
-  testWidgets('manager sees unified approval inbox and server actions', (
+  // Pins the inbox clock two days after the fixture row started waiting.
+  DateTime twoDaysLater() => DateTime.utc(2026, 11, 23, 12);
+
+  // Reading needs its permission: an approver without it gets no document and
+  // no way to decide blindly.
+  testWidgets('approver without the view permission cannot open or decide', (
     tester,
   ) async {
     final repository = _FakeWorkflowRepository();
@@ -96,68 +115,200 @@ void main() {
         repository: repository,
         permissions: const {'WORKFLOW_VIEW_ALL'},
         scm: _FakeScmRepository(),
+        clock: twoDaysLater,
       ),
     );
 
     expect(find.text('طلبات الموافقة'), findsOneWidget);
-    expect(find.textContaining('موافقتي'), findsNothing);
-    expect(find.textContaining('التنفيذ'), findsNothing);
-    expect(find.text('الجارية'), findsNothing);
-    expect(find.text('طلب شراء PR-104'), findsOneWidget);
-    expect(find.text('مراجعة مدير المشروع'), findsOneWidget);
+    expect(find.text('طلب شراء'), findsOneWidget);
+    expect(find.text('منذ يومين'), findsOneWidget);
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/approvals_390x844.png'),
     );
 
-    // The decision is taken right in the inbox, as on the web.
-    await tester.tap(find.text('طلب شراء PR-104'));
+    await tester.tap(find.text('طلب شراء'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.textContaining('لا تملك صلاحية عرض'), findsOneWidget);
+    expect(find.text('موافقة'), findsNothing);
+    expect(find.text('أسمنت بورتلاندي'), findsNothing);
+    expect(repository.actionCount, 0);
+    await tester.pump(const Duration(seconds: 10));
     await tester.pumpAndSettle();
-    expect(find.text('مسار الموافقة'), findsOneWidget);
-    expect(find.text('موافقة'), findsOneWidget);
-    expect(find.text('مقدم الطلب'), findsOneWidget);
-    // Without a purchasing permission there is no way into the document,
-    // so nothing fails trying to load it.
-    expect(find.text('فتح المستند'), findsNothing);
+  });
+
+  // The whole path: inbox, full document, confirmation, back to the inbox.
+  testWidgets('approver reads the document then approves it from its page', (
+    tester,
+  ) async {
+    final repository = _FakeWorkflowRepository();
+    await pump(
+      tester,
+      ApprovalsScreen(
+        repository: repository,
+        permissions: const {'SCM_REQUESTS_VIEW'},
+        scm: _FakeScmRepository(),
+        clock: twoDaysLater,
+      ),
+    );
+    final loadsBefore = repository.inboxLoads;
+    await tester.tap(find.text('طلب شراء'));
+    await tester.pumpAndSettle();
+    expect(find.text('أسمنت بورتلاندي'), findsOneWidget);
+    expect(find.text('10 طن × 500.00'), findsOneWidget);
+    expect(find.text('5,000.00'), findsOneWidget);
+    expect(find.text('100.00'), findsOneWidget);
+    expect(find.text('5,100.00'), findsNWidgets(2));
+    expect(find.text('بانتظار قرارك'), findsOneWidget);
+    expect(find.text('الخطوة 1 من 2: مراجعة مدير المشروع'), findsOneWidget);
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/scm_document_workflow_390x844.png'),
+    );
+
+    await tester.tap(find.text('موافقة'));
+    await tester.pumpAndSettle();
+    expect(find.text('طلب شراء PR-104 بقيمة 5,100.00 ج.م'), findsOneWidget);
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/approval_sheet_390x844.png'),
     );
-    await tester.tap(find.text('موافقة'));
+    await tester.tap(find.text('تأكيد موافقة'));
     await tester.pumpAndSettle();
-    expect(find.text('تأكيد موافقة'), findsOneWidget);
+    expect(repository.actions, ['APPROVE']);
+    expect(find.text('طلبات الموافقة'), findsOneWidget);
+    expect(repository.inboxLoads, loadsBefore + 1);
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
   });
 
-  testWidgets(
-    'who may read the purchase opens the full document from the inbox',
-    (tester) async {
-      await pump(
-        tester,
-        ApprovalsScreen(
-          repository: _FakeWorkflowRepository(),
-          permissions: const {'WORKFLOW_VIEW_ALL', 'SCM_REQUESTS_VIEW'},
-          scm: _FakeScmRepository(),
-        ),
-      );
-      await tester.tap(find.text('طلب شراء PR-104'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('فتح المستند'));
-      await tester.pumpAndSettle();
-      expect(find.text('أسمنت بورتلاندي'), findsWidgets);
-      expect(find.text('إجمالي الفاتورة'), findsOneWidget);
-      await expectLater(
-        find.byType(MaterialApp),
-        matchesGoldenFile('goldens/scm_document_workflow_390x844.png'),
-      );
-    },
-  );
+  // A rejection without its required reason must never reach the server.
+  testWidgets('rejecting asks for a reason first', (tester) async {
+    final repository = _FakeWorkflowRepository();
+    await pump(
+      tester,
+      ApprovalsScreen(
+        repository: repository,
+        permissions: const {'SCM_REQUESTS_VIEW'},
+        scm: _FakeScmRepository(),
+      ),
+    );
+    await tester.tap(find.text('طلب شراء'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('رفض'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('تأكيد رفض'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(repository.actions, isEmpty);
+    await tester.enterText(find.byType(TextFormField), 'السعر مرتفع');
+    await tester.tap(find.text('تأكيد رفض'));
+    await tester.pumpAndSettle();
+    expect(repository.actions, ['REJECT']);
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
+  });
 
+  // A refused decision keeps the document open so the approver can retry.
+  testWidgets('a refused decision stays on the document', (tester) async {
+    final repository = _FakeWorkflowRepository(refuse: true);
+    await pump(
+      tester,
+      ApprovalsScreen(
+        repository: repository,
+        permissions: const {'SCM_REQUESTS_VIEW'},
+        scm: _FakeScmRepository(),
+      ),
+    );
+    await tester.tap(find.text('طلب شراء'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('موافقة'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('تأكيد موافقة'));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('أسمنت بورتلاندي'), findsOneWidget);
+    expect(find.text('تمت الموافقة'), findsNothing);
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
+  });
+
+  // A receipt shows what arrived against what was ordered, and hides prices.
+  testWidgets('receipt lines read as received out of ordered', (tester) async {
+    await pump(
+      tester,
+      ScmDocumentsScreen(
+        repository: _FakeScmRepository(receipt: true),
+        kind: ScmDocumentKind.receipts,
+        permissions: const {'SCM_RECEIPTS_VIEW'},
+      ),
+    );
+    await tester.tap(find.textContaining('PR-104'));
+    await tester.pumpAndSettle();
+    expect(find.text('75'), findsOneWidget);
+    expect(find.text('من 120 طن'), findsOneWidget);
+    expect(find.text('الإجمالي'), findsNothing);
+    final bar = tester.widget<LinearProgressIndicator>(
+      find.byType(LinearProgressIndicator),
+    );
+    expect(bar.value, 0.625);
+  });
+
+  // Quantities and prices lose storage zeros only, never a digit that counts.
+  test('quantities and unit prices keep every meaningful digit', () {
+    expect(formatQuantity('2500.0000'), '2,500');
+    expect(formatQuantity('2.5000'), '2.5');
+    expect(formatQuantity('0'), '0');
+    expect(formatUnitPrice('3.2000'), '3.20');
+    expect(formatUnitPrice('1.2345'), '1.2345');
+    expect(formatUnitPrice('-1000'), '-1,000.00');
+  });
+
+  // Arabic counts days differently for one, two, few and many.
+  test('waiting time reads correctly in Arabic', () {
+    expect([0, 1, 2, 5, 12].map(approvalWaitingLabel), [
+      'اليوم',
+      'منذ يوم',
+      'منذ يومين',
+      'منذ 5 أيام',
+      'منذ 12 يومًا',
+    ]);
+  });
+
+  // The filter is applied by the server, from the first page.
+  testWidgets('document list filters by status on the server', (tester) async {
+    final repository = _FakeScmRepository();
+    await pump(
+      tester,
+      ScmDocumentsScreen(
+        repository: repository,
+        kind: ScmDocumentKind.orders,
+        permissions: const {'SCM_ORDERS_VIEW'},
+      ),
+    );
+    await tester.tap(find.text('الفلاتر'));
+    await tester.pumpAndSettle();
+    final status = tester.widget<AppSelect<String?>>(
+      find.byWidgetPredicate(
+        (widget) => widget is AppSelect<String?> && widget.label == 'الحالة',
+      ),
+    );
+    status.onChanged('SUBMITTED');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('عرض النتائج'));
+    await tester.pumpAndSettle();
+    expect(repository.requestedStatuses, [null, 'SUBMITTED']);
+    await tester.tap(find.text('مسح'));
+    await tester.pumpAndSettle();
+    expect(repository.requestedStatuses.last, isNull);
+  });
+
+  // Types without a page of their own keep the summary sheet.
   testWidgets('other document types open their workspace page', (tester) async {
     String? opened;
     await pump(
       tester,
       ApprovalsScreen(
-        repository: _FakeWorkflowRepository(docType: 'CONTRACTOR_EXTRACT'),
+        repository: _FakeWorkflowRepository(docType: 'CUSTODY_REQUEST'),
         permissions: const {'WORKFLOW_VIEW_ALL'},
         onOpenPage: (label) {
           opened = label;
@@ -170,24 +321,107 @@ void main() {
     expect(find.text('مسار الموافقة'), findsOneWidget);
     await tester.tap(find.text('فتح المستند'));
     await tester.pumpAndSettle();
-    expect(opened, 'المستخلصات');
+    expect(opened, 'طلبات العهدة');
   });
 
-  testWidgets('a notification opens its approval sheet straight away', (
+  // An extract is read in full, then approved from its own page.
+  testWidgets('an extract opens its page and is approved there', (
+    tester,
+  ) async {
+    final repository = _FakeWorkflowRepository(docType: 'CONTRACTOR_EXTRACT');
+    await pump(
+      tester,
+      ApprovalsScreen(
+        repository: repository,
+        permissions: const {
+          'CONTRACTOR_EXTRACT_VIEW',
+          'CONTRACTOR_EXTRACT_APPROVE',
+        },
+        extracts: _FakeExtractRepository(status: 'PENDING'),
+      ),
+    );
+    await tester.tap(find.textContaining('PR-104').first);
+    await tester.pumpAndSettle();
+    expect(find.text('محارة داخلية'), findsOneWidget);
+    expect(find.text('بانتظار قرارك'), findsOneWidget);
+    await tester.tap(find.text('موافقة'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('تأكيد موافقة'));
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
+    expect(repository.actions, ['APPROVE']);
+    expect(repository.inboxLoads, 2);
+    expect(find.text('طلبات الموافقة'), findsOneWidget);
+  });
+
+  // A notification names only the batch; its extract comes from the inbox.
+  testWidgets('a measurement opens its review on the extract', (tester) async {
+    final repository = _FakeWorkflowRepository(
+      docType: 'MEASUREMENT_BATCH',
+      parentDocId: 'extract-1',
+    );
+    final extracts = _FakeExtractRepository(batchId: 'request-1');
+    await pump(
+      tester,
+      ApprovalsScreen(
+        repository: repository,
+        permissions: const {
+          'CONTRACTOR_EXTRACT_VIEW',
+          'CONTRACTOR_EXTRACT_APPROVE',
+        },
+        extracts: extracts,
+      ),
+    );
+    openApproval('MEASUREMENT_BATCH', 'request-1');
+    await tester.pumpAndSettle();
+    expect(extracts.requestedId, 'extract-1');
+    expect(find.text('مراجعة الحصر'), findsOneWidget);
+    expect(find.text('المستحق بعد الاعتماد'), findsOneWidget);
+    await tester.tap(find.text('موافقة'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('تأكيد موافقة'));
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
+    expect(repository.actions, ['APPROVE']);
+    expect(find.text('طلبات الموافقة'), findsOneWidget);
+  });
+
+  // The same rule as purchasing: no reading permission, no decision.
+  testWidgets('an extract needs its view permission to open', (tester) async {
+    final repository = _FakeWorkflowRepository(docType: 'CONTRACTOR_EXTRACT');
+    await pump(
+      tester,
+      ApprovalsScreen(
+        repository: repository,
+        permissions: const {'WORKFLOW_VIEW_ALL'},
+        extracts: _FakeExtractRepository(status: 'PENDING'),
+      ),
+    );
+    await tester.tap(find.textContaining('PR-104').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.textContaining('لا تملك صلاحية عرض'), findsOneWidget);
+    expect(find.text('محارة داخلية'), findsNothing);
+    expect(repository.actionCount, 0);
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('a notification opens its document straight away', (
     tester,
   ) async {
     await pump(
       tester,
       ApprovalsScreen(
         repository: _FakeWorkflowRepository(),
-        permissions: const {'WORKFLOW_VIEW_ALL'},
+        permissions: const {'SCM_REQUESTS_VIEW'},
+        scm: _FakeScmRepository(),
       ),
     );
     openApproval('PURCHASE_REQUEST', 'request-1', title: 'طلب شراء جديد');
     await tester.pumpAndSettle();
-    expect(find.text('مسار الموافقة'), findsOneWidget);
-    // The row came from the inbox, so its facts are there too.
-    expect(find.text('مقدم الطلب'), findsOneWidget);
+    expect(find.text('أسمنت بورتلاندي'), findsOneWidget);
+    expect(find.text('بانتظار قرارك'), findsOneWidget);
   });
 
   testWidgets('workflow panel can be attached to any document screen', (
@@ -235,7 +469,7 @@ void main() {
 
     expect(find.text('طلبات الشراء'), findsOneWidget);
     expect(find.text('طلب جديد'), findsOneWidget);
-    expect(find.text('PR-104'), findsOneWidget);
+    expect(find.textContaining('PR-104'), findsOneWidget);
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/scm_requests_390x844.png'),
@@ -264,7 +498,7 @@ void main() {
       ),
     );
 
-    await tester.tap(find.text('PR-104'));
+    await tester.tap(find.textContaining('PR-104'));
     await tester.pumpAndSettle();
     expect(find.text('تعديل'), findsOneWidget);
     await tester.tap(find.text('تعديل'));
@@ -356,7 +590,23 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    // Reads the options a select offers now.
+    List<String> offered(String label) => tester
+        .widget<AppSelect<String>>(
+          find.byWidgetPredicate(
+            (widget) => widget is AppSelect<String> && widget.label == label,
+          ),
+        )
+        .options
+        .map((option) => option.label)
+        .toList();
+
+    // Only the centre's warehouse is offered, and it decides the categories.
+    expect(find.text('اختر المخزن أولًا'), findsOneWidget);
+    expect(offered('المخزن *'), hasLength(1));
     await chooseFirst('المخزن *');
+    expect(offered('بند الصرف *'), ['محارة', 'محارة / خامات']);
+    await chooseFirst('بند الصرف *');
     await tester.ensureVisible(find.text('إضافة بند'));
     await tester.tap(find.text('إضافة بند'));
     await tester.pumpAndSettle();
@@ -372,6 +622,102 @@ void main() {
       find.text('سعر الوحدة في البند رقم 1 يقبل 4 منازل عشرية بحد أقصى'),
       findsOneWidget,
     );
+  });
+
+  group('under the company bar', () {
+    // Signs in and opens the purchase requests inside the real shell.
+    Future<void> pumpShell(WidgetTester tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final auth = AuthController(_SignedInGateway());
+      await auth.initialize();
+      await tester.pumpWidget(
+        FundFlowApp(
+          authController: auth,
+          workspaceController: WorkspaceController.seeded(
+            custody: CustodyRepository(_client()),
+            scm: _FakeScmRepository(),
+            context: const WorkspaceContext(
+              theme: FundFlowBrand.evergreen,
+              companyName: 'شركة العاصمة',
+              activeCompanyId: 'company-1',
+              permissions: {'SCM_REQUESTS_VIEW', 'SCM_STOCK_VIEW'},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _openFromMenu(tester, 'طلبات الشراء');
+    }
+
+    // The bar is in reach on a detail page, and sits above it.
+    void expectBarOver(WidgetTester tester, Finder page) {
+      final menu = find.byTooltip('فتح القائمة').hitTestable();
+      expect(menu, findsOneWidget);
+      expect(find.byTooltip('الإشعارات').hitTestable(), findsOneWidget);
+      expect(
+        tester.getBottomLeft(menu).dy,
+        lessThanOrEqualTo(tester.getTopLeft(page).dy),
+      );
+    }
+
+    testWidgets(
+      'a document opens under the bar and back returns',
+      (tester) async {
+        await pumpShell(tester);
+        final document = find.byType(AppDetailScaffold);
+        for (final leave in [
+          () => tester.binding.handlePopRoute(),
+          () => tester.timedDragFrom(
+            const Offset(385, 400),
+            const Offset(-300, 0),
+            const Duration(milliseconds: 300),
+          ),
+        ]) {
+          await tester.tap(find.textContaining('PR-104').first);
+          await tester.pumpAndSettle();
+          expect(document, findsOneWidget);
+          expectBarOver(tester, document);
+          await leave();
+          await tester.pumpAndSettle();
+          expect(document, findsNothing);
+          expect(find.byType(ScmDocumentsScreen), findsOneWidget);
+        }
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    );
+
+    testWidgets('the menu closes an open document', (tester) async {
+      await pumpShell(tester);
+      await tester.tap(find.textContaining('PR-104').first);
+      await tester.pumpAndSettle();
+      await _openFromMenu(tester, 'أرصدة المخازن');
+      expect(find.byType(AppDetailScaffold), findsNothing);
+      expect(find.byType(ScmStockScreen), findsOneWidget);
+    });
+
+    testWidgets('the menu never drops unsaved entries silently', (
+      tester,
+    ) async {
+      await pumpShell(tester);
+      Navigator.of(tester.element(find.byType(ScmDocumentsScreen))).push(
+        AppPageRoute<void>(
+          builder: (_) => const AppUnsavedGuard(
+            changed: true,
+            child: AppDetailScaffold(title: 'نموذج', body: SizedBox.expand()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _openFromMenu(tester, 'أرصدة المخازن');
+      expect(find.text('الخروج دون حفظ'), findsOneWidget);
+      expect(find.byType(ScmStockScreen), findsNothing);
+      await tester.tap(find.text('متابعة الإدخال'));
+      await tester.pumpAndSettle();
+      expect(find.text('نموذج'), findsOneWidget);
+    });
   });
 
   testWidgets('materials screen opens complete add material form', (
@@ -403,6 +749,49 @@ void main() {
   });
 }
 
+// Opens a purchasing page from the side menu.
+Future<void> _openFromMenu(WidgetTester tester, String label) async {
+  await tester.tap(find.byTooltip('فتح القائمة'));
+  await tester.pumpAndSettle();
+  final entry = find.descendant(
+    of: find.byType(Drawer),
+    matching: find.text(label),
+  );
+  if (entry.evaluate().isEmpty) {
+    await tester.tap(find.text('المشتريات والمخازن'));
+    await tester.pumpAndSettle();
+  }
+  await tester.tap(entry);
+  await tester.pumpAndSettle();
+}
+
+class _SignedInGateway implements AuthGateway {
+  @override
+  String get savedTenant => 'SHG';
+
+  // One ordinary user, signed in already.
+  @override
+  Future<AuthUser?> currentUser() async => const AuthUser(
+    id: 'user-1',
+    name: 'أحمد محمد',
+    username: 'ahmed',
+    platformAdmin: false,
+  );
+
+  // Never reached: the user is signed in.
+  @override
+  Future<AuthUser> login({
+    required String tenant,
+    required String username,
+    required String password,
+    String? code,
+  }) async => (await currentUser())!;
+
+  // Nothing to end on a fake server.
+  @override
+  Future<void> logout() async {}
+}
+
 Future<void> _loadFonts() async {
   final cairo = FontLoader('Cairo')
     ..addFont(rootBundle.load('assets/fonts/Cairo.ttf'));
@@ -416,17 +805,29 @@ Future<void> _loadFonts() async {
 ApiClient _client() => ApiClient(dio: Dio(), cookieJar: CookieJar());
 
 class _FakeWorkflowRepository extends WorkflowRepository {
-  _FakeWorkflowRepository({this.docType = 'PURCHASE_REQUEST'})
-    : super(_client());
+  _FakeWorkflowRepository({
+    this.docType = 'PURCHASE_REQUEST',
+    this.parentDocId,
+    this.refuse = false,
+  }) : super(_client());
 
   final String docType;
 
-  int actionCount = 0;
+  /// The extract of a measurement row.
+  final String? parentDocId;
+
+  /// Makes every decision fail, as when someone else decided first.
+  final bool refuse;
+  final List<String> actions = [];
+  int inboxLoads = 0;
+
+  int get actionCount => actions.length;
 
   WorkflowInboxRow get row => WorkflowInboxRow(
     docType: docType,
     docTypeName: 'طلب شراء',
     docId: 'request-1',
+    parentDocId: parentDocId,
     number: 'PR-104',
     title: 'خامات مشروع العاصمة',
     amount: '125000',
@@ -442,12 +843,15 @@ class _FakeWorkflowRepository extends WorkflowRepository {
     bool all = false,
     int page = 0,
     int size = 20,
-  }) async => WorkflowInbox(
-    items: stage == 'APPROVAL' ? [row] : const [],
-    total: stage == 'APPROVAL' ? 1 : 0,
-    page: page,
-    size: size,
-  );
+  }) async {
+    inboxLoads++;
+    return WorkflowInbox(
+      items: stage == 'APPROVAL' ? [row] : const [],
+      total: stage == 'APPROVAL' ? 1 : 0,
+      page: page,
+      size: size,
+    );
+  }
 
   @override
   Future<WorkflowInboxCount> count() async =>
@@ -493,17 +897,26 @@ class _FakeWorkflowRepository extends WorkflowRepository {
     required String action,
     String? comment,
   }) async {
-    actionCount++;
+    if (refuse) throw Exception('refused');
+    actions.add(action);
     return state(docType, docId);
   }
 }
 
 class _FakeScmRepository extends ScmRepository {
-  _FakeScmRepository({this.draft = false}) : super(_client());
+  _FakeScmRepository({this.draft = false, this.receipt = false})
+    : super(_client());
 
   final bool draft;
 
-  static const warehouse = ScmRef(
+  /// Answers with a partly received receipt, which carries no prices.
+  final bool receipt;
+
+  /// The status sent with each list request, in order.
+  final List<String?> requestedStatuses = [];
+
+  static const warehouse = ScmWarehouseOption(
+    costCenterId: 'center-1',
     id: 'warehouse-1',
     code: 'WH-01',
     name: 'مخزن مشروع العاصمة',
@@ -514,63 +927,102 @@ class _FakeScmRepository extends ScmRepository {
     ScmDocumentKind kind, {
     int page = 0,
     int size = 20,
-  }) async => ScmPage(
-    items: [
-      ScmDocumentSummary(
-        id: 'request-1',
-        documentNo: 'PR-104',
-        date: '2026-11-21',
-        status: draft ? 'DRAFT' : 'SUBMITTED',
-        warehouse: warehouse,
-        party: 'م. أحمد حسن',
-        lineCount: 3,
-      ),
-    ],
-    total: 1,
-    page: page,
-    size: size,
-  );
+    String? status,
+    String? warehouseId,
+  }) async {
+    requestedStatuses.add(status);
+    return ScmPage(
+      items: [
+        ScmDocumentSummary(
+          id: 'request-1',
+          documentNo: 'PR-104',
+          date: '2026-11-21',
+          status: draft ? 'DRAFT' : 'SUBMITTED',
+          warehouse: warehouse,
+          party: 'م. أحمد حسن',
+          lineCount: 3,
+        ),
+      ],
+      total: 1,
+      page: page,
+      size: size,
+    );
+  }
 
   @override
-  Future<ScmDocumentDetail> document(ScmDocumentKind kind, String id) async =>
-      ScmDocumentDetail(
-        id: id,
-        documentNo: 'PR-104',
-        date: '2026-11-21',
-        status: draft ? 'DRAFT' : 'SUBMITTED',
-        warehouse: warehouse,
-        party: 'م. أحمد حسن',
-        notes: 'توريد عاجل',
-        total: '5100.00',
-        transportCost: '100.00',
-        currency: 'EGP',
-        pricesVisible: true,
-        needDate: '2026-11-28',
-        lines: const [
-          ScmDocumentLine(
-            id: 'line-1',
-            material: ScmRef(
-              id: 'material-1',
-              code: 'MAT-01',
-              name: 'أسمنت بورتلاندي',
-            ),
-            unitRef: ScmRef(id: 'unit-1', code: 'TON', name: 'طن'),
-            description: 'أسمنت بورتلاندي',
-            unit: 'طن',
-            quantity: '10',
-            unitPrice: '500.00',
-            total: '5000.00',
+  Future<ScmDocumentDetail> document(ScmDocumentKind kind, String id) async {
+    if (receipt) return _partReceipt(id);
+    return ScmDocumentDetail(
+      id: id,
+      documentNo: 'PR-104',
+      date: '2026-11-21',
+      status: draft ? 'DRAFT' : 'SUBMITTED',
+      warehouse: warehouse,
+      party: 'م. أحمد حسن',
+      notes: 'توريد عاجل',
+      total: '5100.00',
+      transportCost: '100.00',
+      currency: 'EGP',
+      pricesVisible: true,
+      needDate: '2026-11-28',
+      lines: const [
+        ScmDocumentLine(
+          id: 'line-1',
+          material: ScmRef(
+            id: 'material-1',
+            code: 'MAT-01',
+            name: 'أسمنت بورتلاندي',
           ),
-        ],
-        version: 2,
-      );
+          unitRef: ScmRef(id: 'unit-1', code: 'TON', name: 'طن'),
+          description: 'أسمنت بورتلاندي',
+          unit: 'طن',
+          quantity: '10',
+          unitPrice: '500.00',
+          total: '5000.00',
+        ),
+      ],
+      version: 2,
+    );
+  }
+
+  /// 75 of 120 arrived, in the server's own response shape.
+  ScmDocumentDetail _partReceipt(String id) => ScmDocumentDetail.fromJson({
+    'id': id,
+    'documentNo': 'GR-26/0001',
+    'dateTrx': '2026-11-21',
+    'status': 'CONFIRMED',
+    'orderNo': 'PO-26/0046',
+    'warehouse': {'id': 'warehouse-1', 'name': 'مخزن مشروع العاصمة'},
+    'lines': [
+      {
+        'id': 'line-1',
+        'material': {'id': 'material-1', 'name': 'أسمنت بورتلاندي'},
+        'unit': {'id': 'unit-1', 'name': 'طن'},
+        'receivedQuantity': '75.0000',
+        'orderedQuantity': '120.0000',
+      },
+    ],
+    'version': 1,
+  });
+
+  // One main category with its child, as the warehouse's centre offers them.
+  @override
+  Future<List<ExpenseReference>> cashPurchaseCategories(String centerId) async {
+    expect(centerId, 'center-1');
+    return offeredCategories([
+      {'id': 'plaster', 'name': 'محارة', 'code': '1', 'parentId': null},
+      {'id': 'sand', 'name': 'خامات', 'code': '2', 'parentId': 'plaster'},
+    ]);
+  }
 
   @override
   Future<ScmOptions> options() async => const ScmOptions(
-    warehouses: [warehouse],
+    warehouses: [
+      warehouse,
+      ScmWarehouseOption(id: 'main', name: 'المخزن الرئيسي'),
+    ],
     members: [ScmRef(id: 'member-1', name: 'م. أحمد حسن')],
     suppliers: [ScmRef(id: 'supplier-1', name: 'شركة النيل للتوريدات')],
-    expenseCategories: [ScmRef(id: 'category-1', name: 'خامات')],
     materials: [
       ScmMaterial(
         id: 'material-1',
@@ -627,4 +1079,65 @@ class _FakeScmRepository extends ScmRepository {
     ScmRef(id: 'unit-2', code: 'BAG', name: 'شيكارة'),
     ScmRef(id: 'unit-3', code: 'TON', name: 'طن'),
   ];
+}
+
+/// Serves one extract, with a measurement waiting on it when [batchId] is set.
+class _FakeExtractRepository extends ExtractRepository {
+  _FakeExtractRepository({this.status = 'APPROVED', this.batchId})
+    : super(_client());
+
+  final String status;
+  final String? batchId;
+  String? requestedId;
+
+  // Remembers which extract was asked for.
+  @override
+  Future<ContractorExtract> get(String id) async {
+    requestedId = id;
+    return ContractorExtract(
+      id: 'extract-1',
+      contractorId: 'contractor-1',
+      contractorName: 'مقاول المحارة',
+      centerId: 'center-1',
+      centerName: 'مشروع العاصمة',
+      extractNo: 7,
+      extractDate: '2026-12-22',
+      status: status,
+      version: 0,
+      financialsVisible: true,
+      net: '600',
+      settled: '0',
+      outstanding: '600',
+      valueAtCompletion: '1000',
+      pendingMeasurements: [
+        if (batchId != null)
+          PendingMeasurement(
+            batchId: batchId,
+            lineCount: 1,
+            change: '200',
+            netAfter: '800',
+          ),
+      ],
+      items: [
+        ExtractItem(
+          id: 'item-1',
+          lineTypeId: 'work',
+          lineTypeName: 'أعمال',
+          behaviour: 'WORK',
+          lineNo: 1,
+          description: 'محارة داخلية',
+          unitId: 'metre',
+          unitName: 'م²',
+          quantity: '100',
+          rate: '10',
+          percentage: '0.6',
+          amount: '600',
+          pendingPercentage: batchId == null ? null : '0.8',
+          pendingChange: batchId == null ? null : '200',
+          pendingMeasurementId: batchId == null ? null : 'measurement-1',
+          pendingBatchId: batchId,
+        ),
+      ],
+    );
+  }
 }

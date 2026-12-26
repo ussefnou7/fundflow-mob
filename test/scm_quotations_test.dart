@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fundflow_mob/core/network/api_client.dart';
 import 'package:fundflow_mob/core/theme/app_theme.dart';
+import 'package:fundflow_mob/core/widgets/app_screen.dart';
 import 'package:fundflow_mob/features/scm/data/quotation_repository.dart';
 import 'package:fundflow_mob/features/scm/data/scm_repository.dart';
 import 'package:fundflow_mob/features/scm/domain/quotation_models.dart';
@@ -26,13 +27,14 @@ Future<void> _loadFonts() async {
 
 ApiClient _client() => ApiClient(dio: Dio(), cookieJar: CookieJar());
 
-// Wraps a screen in the app theme, right to left.
+// Shows a pushed page as the app does: with nothing behind it, so a page
+// without its own background fails here too.
 Widget _app(Widget child) => MaterialApp(
+  debugShowCheckedModeBanner: false,
   theme: AppTheme.light(),
-  home: Directionality(
-    textDirection: TextDirection.rtl,
-    child: Scaffold(body: child),
-  ),
+  builder: (_, page) =>
+      Directionality(textDirection: TextDirection.rtl, child: page!),
+  home: child,
 );
 
 // The plaster item as the server sends it: 500 m² at 85.50, 42,750.00 in all.
@@ -80,6 +82,14 @@ Map<String, dynamic> _contractorQuotation(
     },
   ],
   'version': 1,
+};
+
+const _estimateJson = <String, dynamic>{
+  'id': 'estimate-1',
+  'projectName': 'فيلا التجمع',
+  'costCenter': {'id': 'centre-1', 'name': 'فيلا التجمع'},
+  'currencyCode': 'EGP',
+  'assignee': {'id': 'buyer-1', 'name': 'مسؤول المشتريات'},
 };
 
 // The item page: an approved cement quotation (14,300.00) and two contractor offers.
@@ -163,6 +173,56 @@ void main() {
       'materialQuotationLineId': 'mql-1',
     });
     expect(line.materialQuotationLineId, 'mql-1');
+  });
+
+  // Both pages opened from the list cover the workspace, so each needs its own
+  // background, status bar room and working back button.
+  testWidgets('the estimate and item pages open as full pages', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(top: 40);
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      _app(
+        Scaffold(
+          body: SafeArea(
+            child: ScmQuotationEstimatesScreen(
+              scm: _FakeScm(_FakeQuotations()),
+              permissions: const {'SCM_QUOTATIONS_MANAGE'},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('فيلا التجمع').first);
+    await tester.pumpAndSettle();
+    expect(find.byType(AppDetailScaffold), findsOneWidget);
+    expect(find.text('التكلفة الفعلية 42,750.00 EGP'), findsOneWidget);
+    expect(find.text('25'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('التكلفة الفعلية 42,750.00 EGP')).dy,
+      greaterThan(40),
+    );
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/scm_quotation_board_390x844.png'),
+    );
+
+    await tester.tap(find.text('محارة داخلية'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AppDetailScaffold), findsOneWidget);
+    expect(find.text('خامات'), findsOneWidget);
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/scm_quotation_item_390x844.png'),
+    );
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('25'), findsOneWidget);
   });
 
   // The buyer and approver see the offers side by side and act on the right document.
@@ -258,11 +318,26 @@ class _FakeScm extends ScmRepository {
   QuotationRepository get quotations => _quotations;
 }
 
-// Serves the item page and records submissions.
+// Serves the estimates, their items and the item page, and records submissions.
 class _FakeQuotations extends QuotationRepository {
   _FakeQuotations() : super(_client());
 
   final submitted = <String>[];
+
+  @override
+  Future<List<QuotableEstimate>> estimates() async => [
+    QuotableEstimate.fromJson(_estimateJson),
+  ];
+
+  @override
+  Future<QuotationBoard> board(String estimateId) async =>
+      QuotationBoard.fromJson({
+        'estimate': _estimateJson,
+        'totalCost': '42750.00',
+        'items': [
+          {..._plasterItem(), 'quantity': 25.0},
+        ],
+      });
 
   @override
   Future<ItemQuotations> item(String estimateItemId) async =>

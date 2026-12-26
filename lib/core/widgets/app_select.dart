@@ -180,7 +180,7 @@ class _AppSelectState<T> extends State<AppSelect<T>> {
         );
       },
     );
-    Overlay.of(context).insert(_overlay!);
+    Overlay.of(context, rootOverlay: true).insert(_overlay!);
     setState(() {});
   }
 

@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:printing/printing.dart';
 
 import '../../../core/widgets/app_sheet.dart';
+import '../../../core/theme/app_theme.dart';
 import '../data/crm_repository.dart';
 import '../domain/crm_models.dart';
 import 'inspection_report.dart';
@@ -46,8 +47,10 @@ class _InspectionReportSheetState extends State<InspectionReportSheet> {
     }
   }
 
+  /// Uses the active palette for both printing and saving the inspection.
   Future<void> _output({required bool print}) async {
     if (_busy || _loading) return;
+    final palette = context.tokens;
     final box = context.findRenderObject() as RenderBox?;
     final bounds = box == null || !box.hasSize
         ? null
@@ -62,11 +65,19 @@ class _InspectionReportSheetState extends State<InspectionReportSheet> {
       if (print) {
         await Printing.layoutPdf(
           name: 'معاينة - $name',
-          onLayout: (format) =>
-              inspectionReportPdf(item, logo: _logo, format: format),
+          onLayout: (format) => inspectionReportPdf(
+            item,
+            logo: _logo,
+            palette: palette,
+            format: format,
+          ),
         );
       } else {
-        final pdf = await inspectionReportPdf(item, logo: _logo);
+        final pdf = await inspectionReportPdf(
+          item,
+          logo: _logo,
+          palette: palette,
+        );
         if (mounted) {
           await Printing.sharePdf(
             bytes: pdf,
@@ -120,30 +131,29 @@ class _ReportPaper extends StatelessWidget {
   final CrmInspection item;
   final Uint8List? logo;
 
-  static const _ink = Color(0xff173c32);
-  static const _brand = Color(0xff1f5748);
-  static const _line = Color(0xffd9e3dd);
-  static const _tint = Color(0xffeef4f0);
-
+  /// Previews the report in the workspace palette used for its PDF.
   @override
   Widget build(BuildContext context) {
+    final palette = context.tokens;
+    // Uses the report heading color to distinguish sections from field values.
     Widget heading(String value) => Padding(
       padding: const EdgeInsets.only(top: 10, bottom: 3),
       child: Text(
         value,
-        style: const TextStyle(
-          color: _ink,
+        style: TextStyle(
+          color: palette.brandStrong,
           fontSize: 15,
           fontWeight: FontWeight.w700,
         ),
       ),
     );
+    // Keeps form labels readable on their tinted paper cells.
     Widget cell(String value, {bool label = false}) => Padding(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
       child: Text(
         value,
         style: TextStyle(
-          color: label ? _ink : Colors.black,
+          color: label ? palette.brandStrong : Colors.black,
           fontSize: 13,
           fontWeight: label ? FontWeight.w700 : FontWeight.w500,
         ),
@@ -153,7 +163,7 @@ class _ReportPaper extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
       decoration: BoxDecoration(
         color: Colors.white,
-        border: Border.all(color: _line),
+        border: Border.all(color: palette.line),
         borderRadius: BorderRadius.circular(10),
       ),
       child: Column(
@@ -161,8 +171,10 @@ class _ReportPaper extends StatelessWidget {
         children: [
           Container(
             padding: const EdgeInsets.only(bottom: 8),
-            decoration: const BoxDecoration(
-              border: Border(bottom: BorderSide(color: _brand, width: 2)),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(color: palette.brand, width: 2),
+              ),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -177,10 +189,10 @@ class _ReportPaper extends StatelessWidget {
                       fit: BoxFit.contain,
                     ),
                   ),
-                const Text(
+                Text(
                   'نموذج المعاينة',
                   style: TextStyle(
-                    color: _ink,
+                    color: palette.brandStrong,
                     fontSize: 18,
                     fontWeight: FontWeight.w800,
                   ),
@@ -191,7 +203,7 @@ class _ReportPaper extends StatelessWidget {
           for (final section in inspectionReportSections(item)) ...[
             heading(section.title),
             Table(
-              border: TableBorder.all(color: _line),
+              border: TableBorder.all(color: palette.line),
               columnWidths: const {
                 0: FlexColumnWidth(31),
                 1: FlexColumnWidth(69),
@@ -200,7 +212,10 @@ class _ReportPaper extends StatelessWidget {
                 for (final (label, value) in section.rows)
                   TableRow(
                     children: [
-                      ColoredBox(color: _tint, child: cell(label, label: true)),
+                      ColoredBox(
+                        color: palette.wash,
+                        child: cell(label, label: true),
+                      ),
                       cell(value == null || value.trim().isEmpty ? '—' : value),
                     ],
                   ),
@@ -211,14 +226,14 @@ class _ReportPaper extends StatelessWidget {
           Container(
             height: 150,
             padding: const EdgeInsets.symmetric(horizontal: 10),
-            decoration: BoxDecoration(border: Border.all(color: _line)),
+            decoration: BoxDecoration(border: Border.all(color: palette.line)),
             child: Column(
               children: [
                 for (var i = 0; i < 6; i++)
-                  const Expanded(
+                  Expanded(
                     child: Align(
                       alignment: Alignment.bottomCenter,
-                      child: Divider(height: 1, color: _line),
+                      child: Divider(height: 1, color: palette.line),
                     ),
                   ),
               ],

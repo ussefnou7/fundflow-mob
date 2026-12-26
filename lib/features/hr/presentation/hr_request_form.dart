@@ -56,6 +56,11 @@ class _RequestFormState extends State<_RequestForm> {
   String? _permissionTypeId;
   String? _missionTypeId;
   final _destination = TextEditingController();
+  final _overtimeMinutes = TextEditingController(text: '60');
+
+  /// Whether the shift on the chosen day takes overtime by a request, asked
+  /// of the server for that day; null until it answers.
+  bool? _overtimeOnDay;
   late DateTime _from = widget.date ?? _today;
   DateTime? _to;
   TimeOfDay? _fromTime;
@@ -78,6 +83,7 @@ class _RequestFormState extends State<_RequestForm> {
     return DateTime(now.year, now.month, now.day);
   }
 
+  /// Loads the form's choices; their answer also syncs the server's clock.
   @override
   void initState() {
     super.initState();
@@ -90,6 +96,7 @@ class _RequestFormState extends State<_RequestForm> {
             // The answer synced the server's clock; start from its day.
             if (widget.date == null && !_picked) _from = _today;
           });
+          if (_type == 'OVERTIME') _checkOvertimeDay();
         })
         .catchError((Object error) {
           if (mounted) setState(() => _error = error);
@@ -99,12 +106,45 @@ class _RequestFormState extends State<_RequestForm> {
         });
   }
 
+  /// Releases the text controllers.
   @override
   void dispose() {
     _reason.dispose();
     _destination.dispose();
+    _overtimeMinutes.dispose();
     super.dispose();
   }
+
+  /// Asks the server whether the chosen day's shift takes an overtime
+  /// request; a late answer for a day no longer chosen is dropped.
+  Future<void> _checkOvertimeDay() async {
+    final day = _from;
+    setState(() => _overtimeOnDay = null);
+    try {
+      final options = await widget.repository.requestOptions(on: day);
+      if (mounted && day == _from && _type == 'OVERTIME') {
+        setState(() => _overtimeOnDay = options.overtimeRequestable);
+      }
+    } catch (_) {
+      // The server checks again on sending and explains any refusal.
+    }
+  }
+
+  /// The types the form offers: overtime only when today's shift takes it by
+  /// request, or when the form was opened for it.
+  List<String> get _offeredTypes => [
+    'LEAVE',
+    'PERMISSION',
+    'MISSION',
+    'ATTENDANCE_CORRECTION',
+    if ((_options?.overtimeRequestable ?? false) ||
+        widget.initialType == 'OVERTIME' ||
+        _type == 'OVERTIME')
+      'OVERTIME',
+  ];
+
+  /// An overtime request is one day and a number of minutes, with no times.
+  bool get _byMinutes => _type == 'OVERTIME';
 
   HrLeaveType? get _leaveType =>
       _options?.leaveTypes.where((type) => type.id == _leaveTypeId).firstOrNull;
@@ -142,9 +182,11 @@ class _RequestFormState extends State<_RequestForm> {
 
   bool get _timesMissing =>
       !_wholeDays &&
+      !_byMinutes &&
       (_fromTime == null ||
           (_type != 'ATTENDANCE_CORRECTION' && _toTime == null));
 
+  /// Checks the form, files the request and uploads any attachment.
   Future<void> _submit() async {
     setState(() => _checked = true);
     if (!_form.currentState!.validate() || _timesMissing) return;
@@ -166,12 +208,20 @@ class _RequestFormState extends State<_RequestForm> {
           destination: _type == 'MISSION' ? _destination.text : null,
           fromDate: _iso(_from),
           toDate: _wholeDays ? _iso(_to ?? _from) : null,
-          fromTime: _wholeDays || _fromTime == null ? null : _clock(_fromTime!),
+          fromTime: _wholeDays || _byMinutes || _fromTime == null
+              ? null
+              : _clock(_fromTime!),
           toTime:
-              _wholeDays || _type == 'ATTENDANCE_CORRECTION' || _toTime == null
+              _wholeDays ||
+                  _byMinutes ||
+                  _type == 'ATTENDANCE_CORRECTION' ||
+                  _toTime == null
               ? null
               : _clock(_toTime!),
           punchType: _type == 'ATTENDANCE_CORRECTION' ? _punchType : null,
+          minutes: _byMinutes
+              ? int.tryParse(_overtimeMinutes.text.trim())
+              : null,
           reason: _reason.text,
         ),
       );
@@ -186,6 +236,8 @@ class _RequestFormState extends State<_RequestForm> {
     }
   }
 
+  /// Takes a picked date, keeping the end on or after the start, and
+  /// rechecks the shift when an overtime day changes.
   void _setDate(String iso, {required bool end}) {
     final picked = DateTime.tryParse(iso);
     if (picked == null) return;
@@ -198,12 +250,14 @@ class _RequestFormState extends State<_RequestForm> {
         if (_to != null && _to!.isBefore(picked)) _to = picked;
       }
     });
+    if (!end && _type == 'OVERTIME') _checkOvertimeDay();
   }
 
   /// An empty time field opens on the server's time, never the phone's.
   TimeOfDay get _serverTime =>
       TimeOfDay.fromDateTime(widget.repository.clock.now() ?? _today);
 
+  /// The form, showing only the fields the chosen request type needs.
   @override
   Widget build(BuildContext context) {
     final options = _options;
@@ -238,19 +292,17 @@ class _RequestFormState extends State<_RequestForm> {
               value: _type,
               enabled: !_busy,
               options: [
-                for (final type in const [
-                  'LEAVE',
-                  'PERMISSION',
-                  'MISSION',
-                  'ATTENDANCE_CORRECTION',
-                ])
+                for (final type in _offeredTypes)
                   AppSelectOption(
                     value: type,
                     label: requestTypeLabel(type),
                     icon: requestTypeIcon(type),
                   ),
               ],
-              onChanged: (value) => setState(() => _type = value ?? _type),
+              onChanged: (value) {
+                setState(() => _type = value ?? _type);
+                if (_type == 'OVERTIME') _checkOvertimeDay();
+              },
             ),
             const SizedBox(height: 12),
             if (_type == 'LEAVE') ...[
@@ -398,7 +450,33 @@ class _RequestFormState extends State<_RequestForm> {
                 ],
               ],
             ),
-            if (!_wholeDays) ...[
+            if (_byMinutes) ...[
+              const SizedBox(height: 12),
+              AppTextField(
+                label: 'المدة بالدقائق',
+                required: true,
+                controller: _overtimeMinutes,
+                enabled: !_busy,
+                keyboardType: TextInputType.number,
+                validator: (value) {
+                  final minutes = int.tryParse(value?.trim() ?? '');
+                  return minutes == null || minutes < 1 || minutes > 1440
+                      ? 'اكتب مدة من 1 إلى 1440 دقيقة'
+                      : null;
+                },
+              ),
+              const SizedBox(height: 8),
+              AppNotice(
+                message: _overtimeOnDay == false
+                    ? 'وردية هذا اليوم لا تحتسب الساعات الإضافية بالطلب.'
+                    : 'يُعتمد الأقل بين مدة الطلب والزيادة الفعلية في اليوم.',
+                icon: _overtimeOnDay == false
+                    ? LucideIcons.circleAlert
+                    : LucideIcons.info,
+                tone: _overtimeOnDay == false ? AppTone.warning : AppTone.info,
+              ),
+            ],
+            if (!_wholeDays && !_byMinutes) ...[
               const SizedBox(height: 12),
               Row(
                 children: [

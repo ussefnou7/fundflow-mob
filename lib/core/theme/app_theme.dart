@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 enum FundFlowBrand {
+  brown,
   evergreen,
   navy,
   petrol,
@@ -11,10 +12,11 @@ enum FundFlowBrand {
   pink,
   burgundy;
 
+  /// Resolves a saved tenant theme, using brown before a workspace is loaded.
   factory FundFlowBrand.fromApi(String? value) {
     return FundFlowBrand.values.firstWhere(
       (theme) => theme.name.toUpperCase() == value,
-      orElse: () => FundFlowBrand.evergreen,
+      orElse: () => FundFlowBrand.brown,
     );
   }
 }
@@ -55,7 +57,27 @@ class AppTokens extends ThemeExtension<AppTokens> {
   static const snag = Color(0xFFB45309);
   static const snagTint = Color(0xFFFFF1E2);
 
+  static const brownPrimary = Color(0xFF614333);
+  static const brownStrong = Color(0xFF2C211C);
+  static const brownTint = Color(0xFFF5EDE4);
+  static const brownCanvas = Color(0xFFFAF8F5);
+  static const brownLine = Color(0xFFE6DBD0);
+  static const brownInk = Color(0xFF261F1B);
+
+  static const brown = AppTokens(
+    brand: brownPrimary,
+    brandStrong: brownStrong,
+    brandFocus: Color(0xFF937150),
+    brandTint: brownTint,
+    canvas: brownCanvas,
+    line: brownLine,
+    muted: Color(0xFF69594F),
+    ink: brownInk,
+  );
+
+  /// Supplies the palette shared by the selected tenant's mobile screens.
   static AppTokens forBrand(FundFlowBrand theme) => switch (theme) {
+    FundFlowBrand.brown => brown,
     FundFlowBrand.evergreen => const AppTokens(
       brand: Color(0xFF1C5A4C),
       brandStrong: Color(0xFF173E36),
@@ -245,6 +267,7 @@ class AppColors {
 class AppTheme {
   const AppTheme._();
 
+  /// Builds the light theme for the supplied workspace palette.
   static ThemeData light([FundFlowBrand brand = FundFlowBrand.evergreen]) {
     final tokens = AppTokens.forBrand(brand);
     final scheme = ColorScheme.fromSeed(

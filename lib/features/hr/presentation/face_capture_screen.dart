@@ -25,7 +25,7 @@ class FaceCaptureScreen extends StatefulWidget {
   static Future<FaceCapture?> open(
     BuildContext context, {
     required List<FacePose> poses,
-  }) => Navigator.of(context).push<FaceCapture>(
+  }) => Navigator.of(context, rootNavigator: true).push<FaceCapture>(
     MaterialPageRoute(
       fullscreenDialog: true,
       builder: (_) => FaceCaptureScreen(poses: poses),

@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../theme/app_text.dart';
 import '../theme/app_theme.dart';
 import 'app_date_picker.dart';
+import 'app_screen.dart';
 import 'app_select.dart';
 import 'app_sheet.dart';
+import 'app_text_field.dart';
 
 /// The filter bar above a table, mirroring the web card: «الفلاتر» with a
 /// «مفعّلة» badge, a one-line summary of what is applied and a clear action.
@@ -318,3 +321,145 @@ Future<T?> showAppFilterSheet<T>({
     );
   },
 );
+
+/// A list's search box with its filters behind one button, and the active
+/// filters named on a line under them.
+class AppSearchFilterBar extends StatelessWidget {
+  // [summary] is empty while no filter is set.
+  const AppSearchFilterBar({
+    super.key,
+    required this.controller,
+    required this.hint,
+    required this.onChanged,
+    required this.onOpenFilters,
+    this.summary = '',
+    this.onClear,
+  });
+
+  final TextEditingController controller;
+  final String hint;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onOpenFilters;
+  final String summary;
+  final VoidCallback? onClear;
+
+  /// Outlines the filters button in the brand colour while one is active.
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final active = summary.isNotEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: AppTextField(
+                label: '',
+                hint: hint,
+                controller: controller,
+                prefixIcon: LucideIcons.search,
+                textInputAction: TextInputAction.search,
+                onChanged: onChanged,
+              ),
+            ),
+            const SizedBox(width: 8),
+            IconButton(
+              tooltip: 'الفلاتر',
+              onPressed: onOpenFilters,
+              style: IconButton.styleFrom(
+                backgroundColor: active ? tokens.wash : Colors.white,
+                foregroundColor: active ? tokens.brand : tokens.ink,
+                minimumSize: const Size(48, 48),
+                side: BorderSide(color: active ? tokens.brand : tokens.line),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppRadius.lg),
+                ),
+              ),
+              icon: const Icon(LucideIcons.slidersHorizontal, size: 18),
+            ),
+          ],
+        ),
+        if (active)
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  summary,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.text.caption,
+                ),
+              ),
+              if (onClear != null)
+                TextButton(
+                  onPressed: onClear,
+                  child: const Text('مسح الفلاتر'),
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+}
+
+/// The two or three views of a list used every day, one tap each; everything
+/// rarer stays in the filters sheet.
+class AppFilterChips<T> extends StatelessWidget {
+  // Shows [tabs] as chips with [value] filled.
+  const AppFilterChips({
+    super.key,
+    required this.value,
+    required this.tabs,
+    required this.onChanged,
+  });
+
+  final T value;
+  final List<AppTab<T>> tabs;
+  final ValueChanged<T> onChanged;
+
+  /// Wraps on narrow phones and large text instead of scrolling out of view.
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    children: [for (final tab in tabs) _chip(context, tab)],
+  );
+
+  // One chip; its count sits in the label, as «ينتظر الاعتماد (2)».
+  Widget _chip(BuildContext context, AppTab<T> tab) {
+    final tokens = context.tokens;
+    final selected = tab.value == value;
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: Material(
+        color: selected ? tokens.brand : Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          side: BorderSide(color: selected ? tokens.brand : tokens.line),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: selected ? null : () => onChanged(tab.value),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 13),
+              child: Center(
+                widthFactor: 1,
+                child: Text(
+                  tab.count > 0 ? '${tab.label} (${tab.count})' : tab.label,
+                  style: context.text.label.copyWith(
+                    fontSize: 13,
+                    color: selected ? Colors.white : tokens.ink,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

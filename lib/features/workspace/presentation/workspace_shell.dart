@@ -3,10 +3,13 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/widgets/tavros_logo.dart';
 import '../../../core/widgets/monetizer_loader.dart';
 import '../../../core/format/arabic_search.dart';
+import '../../../core/navigation/app_record_back.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_edge_back.dart';
 import '../../../core/widgets/public_links.dart';
@@ -75,12 +78,18 @@ class _WorkspaceShellState extends State<WorkspaceShell>
     with WidgetsBindingObserver {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final List<String> _pageHistory = [];
+  final _recordBack = AppRecordBackController();
+
+  /// Holds the menu's pages with the detail pages pushed over them, all under
+  /// the company bar.
+  final _pagesNavigator = GlobalKey<NavigatorState>();
+  final _heroes = MaterialApp.createMaterialHeroController();
+  late final _detailPages = _DetailPageObserver(_onDetailPagesChanged);
   final Map<String, Widget> _pageCache = {};
   int _index = 0;
   String? _selectedOwner;
   CustodyTab _custodyTab = CustodyTab.moves;
   int _notificationCount = 0;
-  bool _headerHidden = false;
   NotificationTarget? _pendingTarget;
   PushEvent? _pendingPushEvent;
   OverlayEntry? _foregroundNotification;
@@ -92,6 +101,7 @@ class _WorkspaceShellState extends State<WorkspaceShell>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.workspace.addListener(_followCompany);
+    _recordBack.addListener(_onOpenRecordChanged);
     if (widget.workspace.context == null && !widget.workspace.loading) {
       widget.workspace.initialize();
     }
@@ -106,8 +116,43 @@ class _WorkspaceShellState extends State<WorkspaceShell>
     widget.workspace.removeListener(_followCompany);
     widget.pushNotifications?.removeListener(_onPushEvent);
     _dismissForegroundNotification();
+    _recordBack.dispose();
+    _heroes.dispose();
     super.dispose();
   }
+
+  /// Lets back and the edge swipe follow the record just opened or closed.
+  void _onOpenRecordChanged() {
+    if (mounted) setState(() {});
+  }
+
+  bool get _detailOpen => _pagesNavigator.currentState?.canPop() ?? false;
+
+  /// Rebuilds after the push or pop ends, so back and the drawer follow it.
+  void _onDetailPagesChanged() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  /// True when the page on top holds unsaved entries; its own question about
+  /// leaving is shown, and the move that was asked for must not go on.
+  bool _askedAboutUnsavedPage() {
+    final navigator = _pagesNavigator.currentState;
+    if (navigator == null || !navigator.canPop()) return false;
+    Route<Object?>? top;
+    navigator.popUntil((route) {
+      top = route;
+      return true;
+    });
+    if (top?.popDisposition != RoutePopDisposition.doNotPop) return false;
+    unawaited(navigator.maybePop());
+    return true;
+  }
+
+  /// Returns from the detail pages to the menu's page under them.
+  void _closeDetailPages() =>
+      _pagesNavigator.currentState?.popUntil((route) => route.isFirst);
 
   bool _companyRefused = false;
   String? _notificationCompany;
@@ -120,6 +165,7 @@ class _WorkspaceShellState extends State<WorkspaceShell>
       _notificationCount = 0;
       _pageCache.clear();
       _pendingTarget = null;
+      _closeDetailPages();
       if (company != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted || _notificationCompany != company) return;
@@ -238,6 +284,7 @@ class _WorkspaceShellState extends State<WorkspaceShell>
                 permissions: workspace.permissions,
                 currentUserId: widget.auth.user!.id,
                 scm: widget.workspace.scm,
+                extracts: widget.workspace.extracts,
                 onCountChanged: widget.workspace.setWorkflowApprovals,
                 onOpenPage: (label) {
                   if (!pages.any((page) => page.label == label)) return false;
@@ -249,12 +296,19 @@ class _WorkspaceShellState extends State<WorkspaceShell>
             ),
           );
         }
-        // Employee self-service: each screen acts on the user's own record only.
+        // Employee self-service: each screen acts on the user's own record only,
+        // and only in the company where the user is an employee; a member who is
+        // an employee elsewhere gets no punch, payslips or new requests here.
         final hr = widget.workspace.hr;
         final sensors = widget.workspace.punchSensors;
         final hrApprovals = widget.workspace.hrApprovals;
-        final canPunch = workspace.permissions.contains('HR_ATTENDANCE_PUNCH');
-        final canAsk = workspace.permissions.contains('HR_REQUESTS_CREATE');
+        final employeeHere = workspace.isEmployeeHere;
+        final canPunch =
+            employeeHere &&
+            workspace.permissions.contains('HR_ATTENDANCE_PUNCH');
+        final canAsk =
+            employeeHere &&
+            workspace.permissions.contains('HR_REQUESTS_CREATE');
         final canReviewAttendance = workspace.permissions.contains(
           'HR_ATTENDANCE_REVIEW',
         );
@@ -541,11 +595,20 @@ class _WorkspaceShellState extends State<WorkspaceShell>
         }
         final scm = widget.workspace.scm;
         if (scm != null) {
+          final managesScm = workspace.permissions.contains(
+            'SCM_SETTINGS_MANAGE',
+          );
+          final managesMaterials = workspace.permissions.contains(
+            'MATERIALS_MANAGE',
+          );
+          // The materials catalog serves estimation and purchasing only.
           final catalogAccess =
-              workspace.permissions.contains('SETTINGS_VIEW') ||
-              workspace.permissions.contains('SETTINGS_MANAGE') ||
-              workspace.permissions.contains('ESTIMATION_VIEW') ||
-              workspace.permissions.contains('ESTIMATION_MANAGE');
+              workspace.usesAnyModule(const ['ESTIMATION', 'SCM']) &&
+              (managesScm ||
+                  managesMaterials ||
+                  workspace.permissions.contains('SETTINGS_VIEW') ||
+                  workspace.permissions.contains('ESTIMATION_VIEW') ||
+                  workspace.permissions.contains('ESTIMATION_MANAGE'));
           final hasScm = workspace.permissions.any(
             (permission) => permission.startsWith('SCM_'),
           );
@@ -556,7 +619,7 @@ class _WorkspaceShellState extends State<WorkspaceShell>
                 LucideIcons.packageOpen,
                 () => ScmMaterialsScreen(
                   repository: scm,
-                  canManage: workspace.permissions.contains('SETTINGS_MANAGE'),
+                  canManage: catalogAccess && managesMaterials,
                   catalogAccess: catalogAccess,
                 ),
               ),
@@ -659,11 +722,16 @@ class _WorkspaceShellState extends State<WorkspaceShell>
                 () => ScmDirectoryScreen(
                   repository: scm,
                   kind: ScmDirectoryKind.warehouses,
+                  // Its form picks a cost centre, read with SETTINGS_VIEW.
+                  canAdd: workspace.permissions.contains('SETTINGS_VIEW'),
                 ),
               ),
             );
           }
-          if (workspace.permissions.contains('SCM_SETTINGS_MANAGE') ||
+          final managesSuppliers = workspace.permissions.contains(
+            'SCM_SUPPLIERS_MANAGE',
+          );
+          if (managesSuppliers ||
               workspace.permissions.contains('SCM_ORDERS_VIEW') ||
               workspace.permissions.contains('SCM_ORDERS_MANAGE') ||
               workspace.permissions.contains('SCM_ORDERS_APPROVE')) {
@@ -674,19 +742,39 @@ class _WorkspaceShellState extends State<WorkspaceShell>
                 () => ScmDirectoryScreen(
                   repository: scm,
                   kind: ScmDirectoryKind.suppliers,
+                  canAdd: managesSuppliers,
                 ),
               ),
             );
           }
         }
-        if (workspace.permissions.contains('SETTINGS_VIEW') &&
-            widget.workspace.settings != null) {
-          final canManage = workspace.permissions.contains('SETTINGS_MANAGE');
-          for (final section in const [
-            SettingsSection.expenseCategories,
-            SettingsSection.units,
-            SettingsSection.contractors,
-          ]) {
+        if (widget.workspace.settings != null) {
+          // Each list opens where its module is on, for settings readers and its own manager.
+          final settingsLists = [
+            (
+              section: SettingsSection.expenseCategories,
+              modules: const ['FINANCE'],
+              manage: const ['FINANCE_SETTINGS_MANAGE'],
+            ),
+            (
+              section: SettingsSection.units,
+              modules: null,
+              manage: const ['SETTINGS_MANAGE', 'MATERIALS_MANAGE'],
+            ),
+            (
+              section: SettingsSection.contractors,
+              modules: const ['CONTRACTORS'],
+              manage: const ['CONTRACTORS_MANAGE'],
+            ),
+          ];
+          for (final list in settingsLists) {
+            final section = list.section;
+            final listModules = list.modules;
+            final canManage = list.manage.any(workspace.permissions.contains);
+            final opens =
+                (listModules == null || workspace.usesAnyModule(listModules)) &&
+                (canManage || workspace.permissions.contains('SETTINGS_VIEW'));
+            if (!opens) continue;
             pages.add(
               _ShellPage(
                 section.title,
@@ -708,8 +796,13 @@ class _WorkspaceShellState extends State<WorkspaceShell>
         }
         // The company's extract line types and operation switches.
         final extracts = widget.workspace.extracts;
+        final managesExtractSettings = workspace.permissions.contains(
+          'CONTRACTORS_SETTINGS_MANAGE',
+        );
         if (extracts != null &&
-            workspace.permissions.contains('SETTINGS_VIEW')) {
+            workspace.usesAnyModule(const ['CONTRACTORS']) &&
+            (managesExtractSettings ||
+                workspace.permissions.contains('SETTINGS_VIEW'))) {
           pages.add(
             _ShellPage(
               'إعدادات المستخلصات',
@@ -717,7 +810,7 @@ class _WorkspaceShellState extends State<WorkspaceShell>
               () => ExtractSettingsScreen(
                 key: ValueKey('extract-settings-${workspace.activeCompanyId}'),
                 repository: extracts,
-                canManage: workspace.permissions.contains('SETTINGS_MANAGE'),
+                canManage: managesExtractSettings,
               ),
             ),
           );
@@ -764,8 +857,11 @@ class _WorkspaceShellState extends State<WorkspaceShell>
             if (mounted) _openTarget(pendingTarget, pages);
           });
         }
+        final detailOpen = _detailOpen;
+        final canGoBack =
+            detailOpen || _recordBack.hasOpenRecord || _pageHistory.isNotEmpty;
         return PopScope<Object?>(
-          canPop: _pageHistory.isEmpty,
+          canPop: !canGoBack,
           onPopInvokedWithResult: (didPop, _) {
             if (didPop) return;
             final scaffold = _scaffoldKey.currentState;
@@ -773,7 +869,7 @@ class _WorkspaceShellState extends State<WorkspaceShell>
               scaffold!.closeDrawer();
               return;
             }
-            _navigateBack(pages);
+            _goBack(pages);
           },
           child: Scaffold(
             key: _scaffoldKey,
@@ -782,7 +878,7 @@ class _WorkspaceShellState extends State<WorkspaceShell>
             resizeToAvoidBottomInset: false,
             // On inner destinations the leading edge belongs to back. The
             // menu button remains available for opening the drawer.
-            drawerEnableOpenDragGesture: _pageHistory.isEmpty,
+            drawerEnableOpenDragGesture: !canGoBack,
             drawer: _WorkspaceDrawer(
               workspace: workspace,
               userName: widget.auth.user!.name,
@@ -802,71 +898,77 @@ class _WorkspaceShellState extends State<WorkspaceShell>
                     },
             ),
             body: AppEdgeBack(
-              enabled: _pageHistory.isNotEmpty,
-              onBack: () => _navigateBack(pages),
+              // A detail page has its route's own swipe.
+              enabled: canGoBack && !detailOpen,
+              onBack: () => _goBack(pages),
               child: SafeArea(
-                top: true,
+                bottom: false,
                 child: Column(
                   children: [
-                    // The bar slides away while reading down a page and comes
-                    // back on the first scroll up, so tables get the height.
-                    TweenAnimationBuilder<double>(
-                      tween: Tween(end: _headerHidden ? 0 : 1),
-                      duration: AppMotion.duration(context, AppMotion.expand),
-                      curve: AppMotion.curve,
-                      builder: (context, shown, child) => ClipRect(
-                        child: Align(
-                          alignment: Alignment.bottomCenter,
-                          heightFactor: shown,
-                          child: child,
-                        ),
-                      ),
-                      child: Builder(
-                        builder: (headerContext) => _CompanyHeader(
-                          workspace: workspace,
-                          switching: widget.workspace.switchingCompany,
-                          notificationCount: _notificationCount,
-                          onOpenMenu: () =>
-                              Scaffold.of(headerContext).openDrawer(),
-                          onBack: _pageHistory.isEmpty
-                              ? null
-                              : () => _navigateBack(pages),
-                          notificationRepository:
-                              widget.workspace.notifications,
-                          pushNotifications: widget.pushNotifications,
-                          onNotificationSelected: (notification) =>
-                              _handleNotification(notification, pages),
-                          onNotificationCountChanged: (count) {
-                            if (mounted) {
-                              setState(() => _notificationCount = count);
-                            }
-                          },
-                          onSelectCompany: workspace.memberships.length > 1
-                              ? _selectCompany
-                              : null,
-                        ),
+                    // The bar stays on every page, detail pages included.
+                    Builder(
+                      builder: (headerContext) => _CompanyHeader(
+                        workspace: workspace,
+                        switching: widget.workspace.switchingCompany,
+                        notificationCount: _notificationCount,
+                        onOpenMenu: () =>
+                            Scaffold.of(headerContext).openDrawer(),
+                        notificationRepository: widget.workspace.notifications,
+                        pushNotifications: widget.pushNotifications,
+                        onNotificationSelected: (notification) =>
+                            _handleNotification(notification, pages),
+                        onNotificationCountChanged: (count) {
+                          if (mounted) {
+                            setState(() => _notificationCount = count);
+                          }
+                        },
+                        onSelectCompany: workspace.memberships.length > 1
+                            ? _selectCompany
+                            : null,
                       ),
                     ),
                     Expanded(
-                      child: NotificationListener<ScrollNotification>(
-                        onNotification: _onPageScroll,
-                        child: IndexedStack(
-                          index: _index,
-                          children: [
-                            for (var i = 0; i < pages.length; i++)
-                              if (i == _index ||
-                                  _pageCache.containsKey(
-                                    _pageCacheKey(workspace, pages[i]),
-                                  ))
-                                // Hidden pages keep their state but stop
-                                // their loaders and animations.
-                                TickerMode(
-                                  enabled: i == _index,
-                                  child: _cachedPage(workspace, pages[i]),
-                                )
-                              else
-                                const SizedBox.shrink(),
-                          ],
+                      child: AppRecordBackScope(
+                        controller: _recordBack,
+                        child: HeroControllerScope(
+                          controller: _heroes,
+                          child: Navigator(
+                            key: _pagesNavigator,
+                            observers: [_detailPages],
+                            onDidRemovePage: (_) {},
+                            pages: [
+                              MaterialPage<void>(
+                                key: const ValueKey('workspace-pages'),
+                                child: SafeArea(
+                                  top: false,
+                                  child: IndexedStack(
+                                    index: _index,
+                                    children: [
+                                      for (var i = 0; i < pages.length; i++)
+                                        if (i == _index ||
+                                            _pageCache.containsKey(
+                                              _pageCacheKey(
+                                                workspace,
+                                                pages[i],
+                                              ),
+                                            ))
+                                          // Hidden pages keep their state but stop
+                                          // their loaders and animations.
+                                          TickerMode(
+                                            enabled: i == _index,
+                                            child: _cachedPage(
+                                              workspace,
+                                              pages[i],
+                                            ),
+                                          )
+                                        else
+                                          const SizedBox.shrink(),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -902,41 +1004,6 @@ class _WorkspaceShellState extends State<WorkspaceShell>
     );
   }
 
-  /// Distance dragged in one direction since the last turn, so the bar
-  /// only moves after a deliberate swipe.
-  double _headerDrag = 0;
-
-  bool _onPageScroll(ScrollNotification notification) {
-    if (notification.depth != 0 || notification.metrics.axis != Axis.vertical) {
-      return false;
-    }
-    final metrics = notification.metrics;
-    bool? hide;
-    if (metrics.extentBefore <= 8) {
-      // At the top the bar always shows.
-      hide = false;
-      _headerDrag = 0;
-    } else if (notification is ScrollUpdateNotification &&
-        notification.dragDetails != null &&
-        !metrics.outOfRange) {
-      // Only the finger moves the bar. Hiding the bar resizes the page, and
-      // the list corrects its position with scroll updates of its own; if
-      // those moved the bar too, long tables would bounce up and down
-      // forever. Bounces past either end are ignored for the same reason.
-      final delta = notification.scrollDelta ?? 0;
-      if (delta == 0) return false;
-      if (_headerDrag.sign != delta.sign) _headerDrag = 0;
-      _headerDrag += delta;
-      if (_headerDrag > 24 && metrics.maxScrollExtent > 160) hide = true;
-      if (_headerDrag < -24) hide = false;
-    }
-    if (hide != null && hide != _headerHidden) {
-      _headerDrag = 0;
-      setState(() => _headerHidden = hide!);
-    }
-    return false;
-  }
-
   /// The menu's order, the same as the web sidebar's (agreed 23 Dec 2026):
   /// the board, the tasks, the approvals inbox, then custody, finance,
   /// contractors and extracts, projects, purchasing, HR, clients and
@@ -952,10 +1019,10 @@ class _WorkspaceShellState extends State<WorkspaceShell>
     'طلبات العهدة',
     'مُجمّع العُهد',
     'الخزن',
+    'مراكز التكلفة',
     'المقاولون',
     'المستخلصات',
     'دفعات المقاولين',
-    'مراكز التكلفة',
     plansLabel,
     'طلبات الشراء',
     'أوامر الشراء',
@@ -978,6 +1045,7 @@ class _WorkspaceShellState extends State<WorkspaceShell>
     'المستخدمون',
     'بنود الصرف',
     'وحدات القياس',
+    'إعدادات المستخلصات',
   ];
 
   static void _arrange(List<_ShellPage> pages) {
@@ -1008,6 +1076,8 @@ class _WorkspaceShellState extends State<WorkspaceShell>
   }
 
   void _selectPageAt(List<_ShellPage> pages, int index) {
+    if (_askedAboutUnsavedPage()) return;
+    _closeDetailPages();
     if (index == _index) return;
     setState(() {
       final currentLabel = pages[_index].label;
@@ -1015,10 +1085,20 @@ class _WorkspaceShellState extends State<WorkspaceShell>
         _pageHistory.add(currentLabel);
       }
       _index = index;
-      _headerHidden = false;
       if (pages[index].label != 'العهدة') _selectedOwner = null;
       _custodyTab = CustodyTab.moves;
     });
+  }
+
+  /// Leaves the detail page on top, then the record open inside the page, then
+  /// the page itself.
+  void _goBack(List<_ShellPage> pages) {
+    if (_detailOpen) {
+      unawaited(_pagesNavigator.currentState!.maybePop());
+      return;
+    }
+    if (_recordBack.closeLatest()) return;
+    _navigateBack(pages);
   }
 
   void _navigateBack(List<_ShellPage> pages) {
@@ -1028,7 +1108,6 @@ class _WorkspaceShellState extends State<WorkspaceShell>
       if (index < 0 || index == _index) continue;
       setState(() {
         _index = index;
-        _headerHidden = false;
         if (pages[index].label != 'العهدة') _selectedOwner = null;
         _custodyTab = CustodyTab.moves;
       });
@@ -1049,7 +1128,7 @@ class _WorkspaceShellState extends State<WorkspaceShell>
 
   /// Opens the chosen company with fresh pages; a refusal stays on screen.
   Future<void> _selectCompany(String companyId) async {
-    if (!mounted) return;
+    if (!mounted || _askedAboutUnsavedPage()) return;
     final changed = await widget.workspace.selectCompany(companyId);
     if (!mounted) return;
     if (changed) {
@@ -1250,6 +1329,7 @@ class _WorkspaceShellState extends State<WorkspaceShell>
     if (companyId == null || companyId.isEmpty) return true;
     final workspaceContext = widget.workspace.context;
     if (workspaceContext?.activeCompanyId == companyId) return true;
+    if (_askedAboutUnsavedPage()) return false;
     final membership = workspaceContext?.memberships.any(
       (item) => item.companyId == companyId,
     );
@@ -1277,6 +1357,8 @@ class _WorkspaceShellState extends State<WorkspaceShell>
   /// Opens what the notification is about: the record itself where the app
   /// can fetch it, else its page.
   void _openTarget(NotificationTarget target, List<_ShellPage> pages) {
+    if (_askedAboutUnsavedPage()) return;
+    _closeDetailPages();
     if (!_openRecord(target, pages)) {
       _openPushKind(target.kind, pages, planId: target.planId);
     }
@@ -1321,7 +1403,7 @@ class _WorkspaceShellState extends State<WorkspaceShell>
       if (!_hasPage(pages, label)) return false;
       _selectPage(pages, label);
       showScmDocumentDetail(
-        this.context,
+        _pagesNavigator.currentContext!,
         repository: workspace.scm!,
         kind: scmKind,
         id: id,
@@ -1336,7 +1418,7 @@ class _WorkspaceShellState extends State<WorkspaceShell>
     // An inspection or a lead: its own page.
     final crm = workspace.crm;
     if (crm != null && id != null && type == 'CRM_INSPECTION') {
-      Navigator.of(this.context).push(
+      _pagesNavigator.currentState!.push(
         AppPageRoute(
           builder: (_) => InspectionDetailScreen(
             repository: crm,
@@ -1348,7 +1430,7 @@ class _WorkspaceShellState extends State<WorkspaceShell>
       return true;
     }
     if (crm != null && id != null && type == 'CRM_LEAD') {
-      Navigator.of(this.context).push(
+      _pagesNavigator.currentState!.push(
         AppPageRoute(
           builder: (_) => LeadFileScreen(
             repository: crm,
@@ -1529,6 +1611,28 @@ class _WorkspaceShellState extends State<WorkspaceShell>
   }
 }
 
+/// Tells the shell when a detail page opens over its pages or closes.
+class _DetailPageObserver extends NavigatorObserver {
+  _DetailPageObserver(this.onChanged);
+
+  final VoidCallback onChanged;
+
+  /// A detail page opened.
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      onChanged();
+
+  /// A detail page closed, by back or by the swipe.
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      onChanged();
+
+  /// A detail page under another one was dropped.
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      onChanged();
+}
+
 class _HeaderControl extends StatelessWidget {
   const _HeaderControl({
     required this.tooltip,
@@ -1608,7 +1712,6 @@ class _CompanyHeader extends StatefulWidget {
     required this.switching,
     required this.notificationCount,
     required this.onOpenMenu,
-    required this.onBack,
     required this.notificationRepository,
     this.pushNotifications,
     required this.onNotificationSelected,
@@ -1620,7 +1723,6 @@ class _CompanyHeader extends StatefulWidget {
   final bool switching;
   final int notificationCount;
   final VoidCallback onOpenMenu;
-  final VoidCallback? onBack;
   final NotificationRepository? notificationRepository;
   final PushNotificationService? pushNotifications;
   final NotificationSelection onNotificationSelected;
@@ -1788,15 +1890,6 @@ class _CompanyHeaderState extends State<_CompanyHeader> {
                 onPressed: widget.onOpenMenu,
               ),
             ),
-            if (widget.onBack != null)
-              PositionedDirectional(
-                start: 62,
-                child: _HeaderControl(
-                  tooltip: 'رجوع',
-                  icon: LucideIcons.arrowRight,
-                  onPressed: widget.onBack!,
-                ),
-              ),
             PositionedDirectional(
               end: 12,
               child: CompositedTransformTarget(
@@ -1810,10 +1903,7 @@ class _CompanyHeaderState extends State<_CompanyHeader> {
               ),
             ),
             Padding(
-              padding: EdgeInsetsDirectional.only(
-                start: widget.onBack == null ? 64 : 114,
-                end: 64,
-              ),
+              padding: const EdgeInsetsDirectional.only(start: 64, end: 64),
               child: widget.switching
                   ? SizedBox(width: 20, height: 20, child: MonetizerLoader())
                   : CompositedTransformTarget(
@@ -1935,8 +2025,13 @@ class _WorkspaceDrawer extends StatefulWidget {
 class _WorkspaceDrawerState extends State<_WorkspaceDrawer> {
   double _swipe = 0;
   bool _swipeClosed = false;
-  static const _settingsLabels = {'المستخدمون', 'بنود الصرف', 'وحدات القياس'};
-  static const _projectLabels = {'مراكز التكلفة', plansLabel};
+  static const _settingsLabels = {
+    'المستخدمون',
+    'بنود الصرف',
+    'وحدات القياس',
+    'إعدادات المستخلصات',
+  };
+  static const _projectLabels = {plansLabel};
   static const _custodyLabels = {'العهدة', 'طلبات العهدة', 'مُجمّع العُهد'};
   static const _hrLabels = {
     'لوحة الموارد البشرية',
@@ -1945,7 +2040,7 @@ class _WorkspaceDrawerState extends State<_WorkspaceDrawer> {
     'قسائم المرتب',
     'ملف الموظف',
   };
-  static const _financeLabels = {'الخزن'};
+  static const _financeLabels = {'الخزن', 'مراكز التكلفة'};
   static const _contractingLabels = {
     'المقاولون',
     'المستخلصات',
@@ -1984,7 +2079,9 @@ class _WorkspaceDrawerState extends State<_WorkspaceDrawer> {
     return null;
   }
 
+  /// The pages by group, or the ones matching the search.
   List<Widget> _buildMenu(BuildContext context) {
+    final colors = _DrawerColors.of(context);
     final query = normalizeArabic(_query);
     if (query.isNotEmpty) {
       final matches = [
@@ -1996,9 +2093,9 @@ class _WorkspaceDrawerState extends State<_WorkspaceDrawer> {
           Padding(
             padding: const EdgeInsets.all(AppSpace.lg),
             child: Text(
-              'مفيش قسم بالاسم ده',
+              'لا يوجد قسم بهذا الاسم',
               textAlign: TextAlign.center,
-              style: TextStyle(color: context.tokens.muted),
+              style: TextStyle(color: colors.muted),
             ),
           ),
         ];
@@ -2027,7 +2124,7 @@ class _WorkspaceDrawerState extends State<_WorkspaceDrawer> {
           if (_groupFor(widget.pages[itemIndex].label) == group) itemIndex,
       ];
       final (label, subtitle, icon) = switch (group) {
-        'finance' => ('المالية', 'الخزن وحركتها', LucideIcons.landmark),
+        'finance' => ('المالية', 'الخزن ومراكز التكلفة', LucideIcons.landmark),
         'contracting' => (
           'المقاولون والمستخلصات',
           'المستخلصات والدفعات',
@@ -2045,7 +2142,7 @@ class _WorkspaceDrawerState extends State<_WorkspaceDrawer> {
         ),
         'projects' => (
           'إدارة المشاريع',
-          'مراكز التكلفة والخطط',
+          'خطط تنفيذ المشاريع',
           LucideIcons.briefcase,
         ),
         'settings' => ('الإعدادات', 'البيانات الأساسية', LucideIcons.settings),
@@ -2093,12 +2190,13 @@ class _WorkspaceDrawerState extends State<_WorkspaceDrawer> {
     return children;
   }
 
+  /// One page row; the open page is lit in gold on a raised brown surface.
   Widget _pageTile(BuildContext context, int index) {
-    final tokens = context.tokens;
+    final colors = _DrawerColors.of(context);
     final page = widget.pages[index];
     final selected = index == widget.selectedIndex;
     return Material(
-      color: selected ? tokens.wash : Colors.transparent,
+      color: selected ? colors.selected : Colors.transparent,
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         onTap: () => widget.onSelectPage(index),
@@ -2111,14 +2209,14 @@ class _WorkspaceDrawerState extends State<_WorkspaceDrawer> {
                 width: 36,
                 height: 36,
                 decoration: BoxDecoration(
-                  color: selected ? tokens.brand : tokens.sunken,
+                  color: selected ? _DrawerColors.gold : colors.surface,
                   borderRadius: BorderRadius.circular(11),
-                  border: selected ? null : Border.all(color: tokens.line),
+                  border: selected ? null : Border.all(color: colors.line),
                 ),
                 child: Icon(
                   page.icon,
                   size: 18,
-                  color: selected ? Colors.white : tokens.ink,
+                  color: selected ? colors.background : _DrawerColors.text,
                 ),
               ),
               const SizedBox(width: 10),
@@ -2126,7 +2224,9 @@ class _WorkspaceDrawerState extends State<_WorkspaceDrawer> {
                 child: Text(
                   page.label,
                   style: TextStyle(
-                    color: selected ? tokens.brandStrong : tokens.ink,
+                    color: selected
+                        ? _DrawerColors.selectedText
+                        : _DrawerColors.text,
                     fontSize: 14,
                     fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
                   ),
@@ -2160,9 +2260,10 @@ class _WorkspaceDrawerState extends State<_WorkspaceDrawer> {
     );
   }
 
+  /// Shows the tenant navigation beneath the Tavros mark, all on the dark shade of the theme.
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tokens;
+    final colors = _DrawerColors.of(context);
     final workspace = widget.workspace;
     final userName = widget.userName;
     final onLogout = widget.onLogout;
@@ -2194,107 +2295,166 @@ class _WorkspaceDrawerState extends State<_WorkspaceDrawer> {
           Scaffold.maybeOf(context)?.closeDrawer();
         }
       },
-      child: Drawer(
-        width: (MediaQuery.sizeOf(context).width * .82)
-            .clamp(270, 320)
-            .toDouble(),
-        backgroundColor: Colors.white,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.horizontal(left: Radius.circular(28)),
+      // The whole menu is dark up to the top edge, so the phone's clock and icons turn light.
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.light.copyWith(
+          statusBarColor: Colors.transparent,
         ),
-        child: SafeArea(
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 10),
-                child: SizedBox(
-                  width: 220,
-                  height: 42,
-                  child: Image.asset(
-                    'assets/images/monetizer-logo.png',
-                    key: const ValueKey('sidebar-app-logo'),
-                    fit: BoxFit.contain,
+        child: Drawer(
+          width: (MediaQuery.sizeOf(context).width * .82)
+              .clamp(270, 320)
+              .toDouble(),
+          backgroundColor: colors.background,
+          shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.horizontal(left: Radius.circular(28)),
+          ),
+          child: SafeArea(
+            child: Column(
+              children: [
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(20, 14, 20, 12),
+                  child: TavrosLogo(
+                    key: ValueKey('sidebar-app-logo'),
+                    width: 132,
                   ),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                child: AppTextField(
-                  label: '',
-                  hint: 'ابحث عن قسم…',
-                  prefixIcon: LucideIcons.search,
-                  textInputAction: TextInputAction.search,
-                  onChanged: (value) => setState(() => _query = value),
-                ),
-              ),
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  children: _buildMenu(context),
-                ),
-              ),
-              Container(
-                margin: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-                padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
-                decoration: BoxDecoration(
-                  color: tokens.sunken,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: tokens.line),
-                ),
-                child: Row(
-                  children: [
-                    CircleAvatar(
-                      backgroundColor: tokens.washStrong,
-                      foregroundColor: tokens.brandStrong,
-                      child: Text(
-                        userName.trim().isEmpty ? '؟' : userName[0],
-                        style: const TextStyle(fontWeight: FontWeight.w800),
-                      ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                  child: Theme(
+                    data: colors.fieldTheme(context),
+                    child: AppTextField(
+                      label: '',
+                      hint: 'ابحث عن قسم…',
+                      prefixIcon: LucideIcons.search,
+                      textInputAction: TextInputAction.search,
+                      onChanged: (value) => setState(() => _query = value),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            userName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: tokens.ink,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          if (membership?.roleName != null)
+                  ),
+                ),
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    children: _buildMenu(context),
+                  ),
+                ),
+                Container(
+                  margin: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                  padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+                  decoration: BoxDecoration(
+                    color: colors.surface,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: colors.line),
+                  ),
+                  child: Row(
+                    children: [
+                      CircleAvatar(
+                        backgroundColor: colors.selected,
+                        foregroundColor: _DrawerColors.gold,
+                        child: Text(
+                          userName.trim().isEmpty ? '؟' : userName[0],
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
                             Text(
-                              membership!.roleName!,
+                              userName,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                color: tokens.muted,
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
+                                color: _DrawerColors.text,
+                                fontWeight: FontWeight.w800,
                               ),
                             ),
-                        ],
+                            if (membership?.roleName != null)
+                              Text(
+                                membership!.roleName!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: colors.muted,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
-                    ),
-                    IconButton(
-                      tooltip: 'تسجيل الخروج',
-                      onPressed: onLogout,
-                      color: AppTokens.danger,
-                      icon: const Icon(LucideIcons.logOut, size: 19),
-                    ),
-                  ],
+                      IconButton(
+                        tooltip: 'تسجيل الخروج',
+                        onPressed: onLogout,
+                        color: _DrawerColors.logout,
+                        icon: const Icon(LucideIcons.logOut, size: 19),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: PublicLinks(color: tokens.muted),
-              ),
-            ],
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: PublicLinks(color: colors.muted),
+                ),
+              ],
+            ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// The menu's own colours, the same as the web sidebar: the dark shade of the tenant's theme with
+/// light text, so the gold logo stays clear in every theme.
+class _DrawerColors {
+  /// Mixes white into the background for the raised surfaces, lines and quiet text.
+  _DrawerColors._(this.background)
+    : surface = _lighter(background, .07),
+      selected = _lighter(background, .14),
+      line = _lighter(background, .20),
+      muted = _lighter(background, .76);
+
+  /// Reads the active theme. Pink's own dark shade is too light behind gold, so it goes deeper.
+  factory _DrawerColors.of(BuildContext context) {
+    final themeDark = context.tokens.brandStrong;
+    final tooLightForGold = themeDark.computeLuminance() > .06;
+    return _DrawerColors._(tooLightForGold ? _deepPink : themeDark);
+  }
+
+  static const _deepPink = Color(0xFF6C2646);
+  static const text = Color(0xFFFAF8F5);
+  static const gold = Color(0xFFDEC184);
+  static const selectedText = Color(0xFFF7E7C7);
+  // The usual danger red is too dark to read on the menu.
+  static const logout = Color(0xFFFF9C8F);
+
+  final Color background;
+  final Color surface;
+  final Color selected;
+  final Color line;
+  final Color muted;
+
+  /// Blends the given share of white over a colour.
+  static Color _lighter(Color color, double white) =>
+      Color.alphaBlend(Colors.white.withValues(alpha: white), color);
+
+  /// Recolours the shared search field for the dark menu without changing the field itself.
+  ThemeData fieldTheme(BuildContext context) {
+    final theme = Theme.of(context);
+    // An outlined box of the shared shape in the given colour.
+    OutlineInputBorder border(Color color) => OutlineInputBorder(
+      borderRadius: BorderRadius.circular(AppRadius.md),
+      borderSide: BorderSide(color: color),
+    );
+    return theme.copyWith(
+      extensions: [context.tokens.copyWith(ink: text, muted: muted)],
+      textSelectionTheme: const TextSelectionThemeData(cursorColor: gold),
+      inputDecorationTheme: theme.inputDecorationTheme.copyWith(
+        fillColor: surface,
+        hintStyle: TextStyle(color: muted),
+        enabledBorder: border(line),
+        focusedBorder: border(gold),
       ),
     );
   }
@@ -2314,9 +2474,10 @@ class _DrawerGroupHeader extends StatelessWidget {
   final bool expanded;
   final VoidCallback onTap;
 
+  /// A group title that opens and closes its pages.
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tokens;
+    final colors = _DrawerColors.of(context);
     return Material(
       color: Colors.transparent,
       borderRadius: BorderRadius.circular(14),
@@ -2327,7 +2488,7 @@ class _DrawerGroupHeader extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(8, 10, 8, 6),
           child: Row(
             children: [
-              Icon(icon, color: tokens.muted, size: 17),
+              Icon(icon, color: colors.muted, size: 17),
               const SizedBox(width: 8),
               Expanded(
                 child: Column(
@@ -2336,7 +2497,7 @@ class _DrawerGroupHeader extends StatelessWidget {
                     Text(
                       label,
                       style: TextStyle(
-                        color: tokens.ink,
+                        color: _DrawerColors.text,
                         fontSize: 13.5,
                         fontWeight: FontWeight.w800,
                       ),
@@ -2344,7 +2505,7 @@ class _DrawerGroupHeader extends StatelessWidget {
                     Text(
                       subtitle,
                       style: TextStyle(
-                        color: tokens.muted,
+                        color: colors.muted,
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
                       ),
@@ -2357,7 +2518,7 @@ class _DrawerGroupHeader extends StatelessWidget {
                 duration: AppMotion.duration(context, AppMotion.expand),
                 child: Icon(
                   LucideIcons.chevronDown,
-                  color: tokens.muted,
+                  color: colors.muted,
                   size: 17,
                 ),
               ),

@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:fundflow_mob/core/navigation/app_record_back.dart';
 import 'package:fundflow_mob/core/network/api_client.dart';
 import 'package:fundflow_mob/core/theme/app_theme.dart';
 import 'package:fundflow_mob/core/widgets/app_pagination.dart';
@@ -139,6 +140,52 @@ void main() {
     expect(find.text('رفض البند'), findsNothing);
   });
 
+  // Opens the first aggregate expense for a viewer holding only these permissions.
+  Future<void> openAggregateExpense(
+    WidgetTester tester,
+    Set<String> permissions,
+  ) async {
+    _setPhone(tester);
+    await tester.pumpWidget(
+      _app(
+        AggregateCustodyScreen(
+          repository: _FakeCustodyRepository(),
+          currentUserId: 'manager-1',
+          permissions: permissions,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('شراء مستلزمات للموقع'));
+    await tester.pumpAndSettle();
+  }
+
+  // Rejecting is its own permission: holding only it rejects, but neither edits nor marks.
+  testWidgets('a holder of the rejection permission alone may only reject', (
+    tester,
+  ) async {
+    await openAggregateExpense(tester, const {
+      'CUSTODY_COMPANY_VIEW',
+      'CUSTODY_EXPENSE_REJECT',
+    });
+    expect(find.text('رفض البند'), findsOneWidget);
+    expect(find.text('تعديل البند'), findsNothing);
+    expect(find.text('تعليم Snag'), findsNothing);
+    expect(find.text('تصحيح إداري'), findsNothing);
+  });
+
+  // The review alone edits and marks, but gives no reject button.
+  testWidgets('a reviewer without the rejection permission cannot reject', (
+    tester,
+  ) async {
+    await openAggregateExpense(tester, const {
+      'CUSTODY_COMPANY_VIEW',
+      'CUSTODY_EXPENSE_REVIEW',
+    });
+    expect(find.text('تعديل البند'), findsOneWidget);
+    expect(find.text('رفض البند'), findsNothing);
+  });
+
   testWidgets('transfers are received from the transfers tab', (tester) async {
     _setPhone(tester);
     await tester.pumpWidget(_app(_custody()));
@@ -194,9 +241,9 @@ void main() {
     await tester.tap(find.text('كريم يوسف'));
     await tester.pumpAndSettle();
     expect(find.text('عرض عهدة موظف'), findsOneWidget);
-    expect(find.byTooltip('العودة لأرصدة العهد'), findsOneWidget);
+    expect(find.byType(AppRecordBack), findsOneWidget);
 
-    await tester.tap(find.byTooltip('العودة لأرصدة العهد'));
+    await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.text('مُجمّع العُهد'), findsOneWidget);
     expect(find.text('كريم يوسف'), findsOneWidget);
@@ -214,6 +261,7 @@ void main() {
           permissions: const {
             'CUSTODY_COMPANY_VIEW',
             'CUSTODY_EXPENSE_REVIEW',
+            'CUSTODY_EXPENSE_REJECT',
             'CUSTODY_CORRECT',
             'CUSTODY_EXPENSE_ON_BEHALF',
           },

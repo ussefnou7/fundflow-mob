@@ -67,8 +67,7 @@ class PunchInput {
 /// `FACE_CONSENT_STALE`. [message] is the server's own, or the Arabic of
 /// [hrErrorMessages] when the server sent none.
 class HrApiError extends ApiError {
-  const HrApiError(this.code, super.message);
-  final String code;
+  const HrApiError(String code, super.message) : super(code: code);
 }
 
 /// The Arabic shown for the HR codes the app acts on when the server's
@@ -112,6 +111,7 @@ class HrRequestInput {
     this.toTime,
     this.punchType,
     this.reason,
+    this.minutes,
   });
 
   final String requestType;
@@ -125,6 +125,9 @@ class HrRequestInput {
   final String? toTime;
   final String? punchType;
   final String? reason;
+
+  /// The length of an overtime request; other kinds leave it null.
+  final int? minutes;
 }
 
 /// The employee's own HR endpoints; none needs an HR management permission.
@@ -298,8 +301,25 @@ class HrRepository {
           )
           .toList();
 
-  Future<HrRequestOptions> requestOptions() async => HrRequestOptions.fromJson(
-    requireMap(await _get('/hr/requests/me/options')),
+  /// The form's choices; [on] is the day whose shift decides whether an
+  /// overtime request is taken (today when null).
+  Future<HrRequestOptions> requestOptions({DateTime? on}) async =>
+      HrRequestOptions.fromJson(
+        requireMap(
+          await _get(
+            '/hr/requests/me/options${on == null ? '' : '?on=${_date(on)}'}',
+          ),
+        ),
+      );
+
+  /// The employee's own hours from [from] to [to], at most 31 days.
+  Future<HrHoursBalance> hoursBalance({
+    required DateTime from,
+    required DateTime to,
+  }) async => HrHoursBalance.fromJson(
+    requireMap(
+      await _get('/hr/hours-balance/me?from=${_date(from)}&to=${_date(to)}'),
+    ),
   );
 
   Future<List<HrRequest>> requests({DateTime? from, DateTime? to}) async =>
@@ -345,6 +365,7 @@ class HrRepository {
             'fromTime': input.fromTime,
             'toTime': input.toTime,
             'punchType': input.punchType,
+            'minutes': input.minutes,
             'reason': input.reason?.trim().isEmpty == true
                 ? null
                 : input.reason?.trim(),

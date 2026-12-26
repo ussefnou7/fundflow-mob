@@ -622,7 +622,6 @@ class _PlanDetailScreenState extends State<_PlanDetailScreen> {
           ? null
           : '${plan.code} · ${_planLabel(plan.status)}',
       onBack: widget.onBack,
-      backTooltip: 'العودة للخطط',
       onRefresh: _load,
       buildAll: true,
       hero: details == null
@@ -653,32 +652,25 @@ class _PlanDetailScreenState extends State<_PlanDetailScreen> {
     return AppHero(
       key: const ValueKey('plan-hero'),
       label: 'نسبة الإنجاز',
-      icon: LucideIcons.clipboardList,
       value: AppValue.percent(metrics.progress),
       status: _planLabel(plan.status),
+      statusTone: _stateTone(plan.status),
       caption: _dateRange(plan.start, plan.end),
       progress: AppProgress(
         metrics.progress.toDouble() / 100,
         label: '${metrics.done} من ${metrics.total} بند مكتمل',
       ),
       metrics: [
-        AppMetric(
-          'للمراجعة',
-          AppValue.count(metrics.underReview),
-          icon: LucideIcons.clipboardCheck,
-          tone: AppTone.warning,
-        ),
+        AppMetric('للمراجعة', AppValue.count(metrics.underReview)),
         AppMetric(
           'متأخر',
           AppValue.count(metrics.overdue),
-          icon: LucideIcons.clockAlert,
-          tone: AppTone.danger,
+          needsAttention: metrics.overdue > 0,
         ),
         AppMetric(
           'مرفوض',
           AppValue.count(metrics.rejected),
-          icon: LucideIcons.circleX,
-          tone: AppTone.danger,
+          needsAttention: metrics.rejected > 0,
         ),
       ],
     );

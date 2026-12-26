@@ -172,6 +172,7 @@ class _AggregateCustodyScreenState extends State<AggregateCustodyScreen> {
   }
 
   bool get _canReview => widget.permissions.contains('CUSTODY_EXPENSE_REVIEW');
+  bool get _canReject => widget.permissions.contains('CUSTODY_EXPENSE_REJECT');
   bool get _canCorrect => widget.permissions.contains('CUSTODY_CORRECT');
   bool get _canOnBehalf =>
       widget.permissions.contains('CUSTODY_COMPANY_VIEW') &&
@@ -355,7 +356,6 @@ class _AggregateCustodyScreenState extends State<AggregateCustodyScreen> {
         ownerName: opened.name,
         currentUserId: widget.currentUserId,
         permissions: widget.permissions,
-        backTooltip: 'العودة لأرصدة العهد',
         onBack: () {
           setState(() => _opened = null);
           _loadBalances();
@@ -365,8 +365,8 @@ class _AggregateCustodyScreenState extends State<AggregateCustodyScreen> {
     final page = _page;
     final actions = LedgerReviewActions(
       canReview: _canReview,
+      canReject: _canReject,
       canCorrect: _canCorrect,
-      categories: _options?.categories ?? const [],
     );
     return AppScreen(
       title: 'مُجمّع العُهد',

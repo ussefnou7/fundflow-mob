@@ -13,6 +13,7 @@ import '../../../core/widgets/app_filter.dart';
 import '../../../core/widgets/app_screen.dart';
 import '../../../core/widgets/app_skeleton.dart';
 import '../../../core/widgets/app_stat_card.dart';
+import '../../../core/widgets/app_document.dart';
 import '../../../core/widgets/app_pagination.dart';
 import '../../../core/widgets/app_select.dart';
 import '../../../core/widgets/app_table.dart';
@@ -21,7 +22,8 @@ import '../../custody/presentation/custody_widgets.dart';
 import '../../extracts/domain/extract_models.dart';
 import '../../extracts/data/extract_repository.dart';
 import '../../extracts/presentation/client_payments_tab.dart';
-import '../../extracts/presentation/contractor_extract_screen.dart';
+import '../../extracts/presentation/extract_page.dart';
+import '../../extracts/presentation/extract_rows.dart';
 import '../../workflow/data/workflow_repository.dart';
 import '../data/settings_repository.dart';
 import '../domain/cost_center_financial_detail.dart';
@@ -150,7 +152,6 @@ class _CostCenterDetailScreenState extends State<CostCenterDetailScreen> {
       return AppScreen(
         title: 'مركز التكلفة',
         onBack: widget.onBack,
-        backTooltip: 'العودة لمراكز التكلفة',
         onRefresh: _load,
         error: _error,
         onRetry: _load,
@@ -164,7 +165,6 @@ class _CostCenterDetailScreenState extends State<CostCenterDetailScreen> {
       subtitle:
           '${center.code} · ${center.type == 'OFFICE' ? 'مكتب' : 'مشروع'}',
       onBack: widget.onBack,
-      backTooltip: 'العودة لمراكز التكلفة',
       actions: [
         AppTag(
           center.active ? 'نشط' : 'غير نشط',
@@ -963,7 +963,7 @@ class _Fact extends StatelessWidget {
 }
 
 /// The centre's extracts, one page at a time from the server: the search,
-/// the status filter and the paging all run there; the cards are the ones
+/// the status filter and the paging all run there; the rows are the ones
 /// the extracts screen shows.
 class _CenterExtracts extends StatefulWidget {
   const _CenterExtracts({required this.repository, required this.centerId});
@@ -977,7 +977,6 @@ class _CenterExtracts extends StatefulWidget {
 class _CenterExtractsState extends State<_CenterExtracts> {
   final _search = TextEditingController();
   String _status = '';
-  String? _expandedId;
   int _page = 0;
   int _pageSize = 10;
   ApiPage<ContractorExtract>? _extracts;
@@ -1124,21 +1123,21 @@ class _CenterExtractsState extends State<_CenterExtracts> {
             ),
           )
         else
-          for (final extract in visible) ...[
-            RepaintBoundary(
-              child: ContractorExtractCard(
-                extract: extract,
-                expanded: _expandedId == extract.id,
-                showFinancials: true,
-                onToggle: () => setState(() {
-                  _expandedId = _expandedId == extract.id ? null : extract.id;
-                }),
-                onPrice: () {},
-                onReject: () {},
-              ),
-            ),
-            const SizedBox(height: 10),
-          ],
+          AppRecordList(
+            children: [
+              for (final extract in visible)
+                ExtractListRow(
+                  extract: extract,
+                  // Read only here; the extracts screen has the actions.
+                  onTap: () => openExtractPage(
+                    context,
+                    repository: widget.repository,
+                    extractId: extract.id,
+                  ),
+                ),
+            ],
+          ),
+        const SizedBox(height: 10),
         AppPagination(
           page: _page,
           size: _pageSize,

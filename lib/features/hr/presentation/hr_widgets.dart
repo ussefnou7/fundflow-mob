@@ -70,19 +70,23 @@ String hrTimeRange(String from, String to) => '\u2067$from – $to\u2069';
 /// Minutes as hours and minutes: 95 → «1:35».
 String hrDuration(int minutes) => '${minutes ~/ 60}:${two(minutes % 60)}';
 
+/// The Arabic name of an HR request type; an unknown type shows as sent.
 String requestTypeLabel(String type) => switch (type) {
   'LEAVE' => 'إجازة',
   'PERMISSION' => 'إذن',
   'MISSION' => 'مأمورية',
   'ATTENDANCE_CORRECTION' => 'تصحيح حضور',
+  'OVERTIME' => 'ساعات إضافية',
   _ => type,
 };
 
+/// The icon of an HR request type, with a plain document for unknown ones.
 IconData requestTypeIcon(String type) => switch (type) {
   'LEAVE' => LucideIcons.palmtree,
   'PERMISSION' => LucideIcons.clock,
   'MISSION' => LucideIcons.briefcase,
   'ATTENDANCE_CORRECTION' => LucideIcons.fingerprint,
+  'OVERTIME' => LucideIcons.clockArrowUp,
   _ => LucideIcons.fileText,
 };
 

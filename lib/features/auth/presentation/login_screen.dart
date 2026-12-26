@@ -4,9 +4,10 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/widgets/monetizer_loader.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/widgets/public_links.dart';
-import '../../../core/widgets/app_toast.dart';
 import '../../../core/theme/app_text.dart';
+import '../../../core/widgets/public_links.dart';
+import '../../../core/widgets/tavros_logo.dart';
+import '../../../core/widgets/app_toast.dart';
 import '../../../core/widgets/app_dialogs.dart';
 import '../../../core/widgets/app_text_field.dart';
 import '../application/auth_controller.dart';
@@ -104,410 +105,241 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  /// Centers the sign-in content and lets the form scroll when the keyboard opens.
   @override
   Widget build(BuildContext context) {
-    // The header under the status bar is light, so its icons stay dark even
-    // when the phone is in dark mode.
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.dark.copyWith(
+      value: SystemUiOverlayStyle.light.copyWith(
         statusBarColor: Colors.transparent,
       ),
       child: Scaffold(
-        resizeToAvoidBottomInset: true,
-        backgroundColor: AppColors.petrolDark,
+        backgroundColor: AppTokens.brownStrong,
         body: Stack(
           fit: StackFit.expand,
           children: [
             const DecoratedBox(
               decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: AlignmentDirectional.topStart,
-                  end: AlignmentDirectional.bottomEnd,
+                gradient: RadialGradient(
+                  center: Alignment(0, -.68),
+                  radius: 1.1,
                   colors: [
-                    Color(0xFF236B5B),
-                    AppColors.petrolDark,
-                    Color(0xFF0C2923),
+                    Color(0xFF46342B),
+                    Color(0xFF33261F),
+                    AppTokens.brownStrong,
                   ],
-                  stops: [0, .48, 1],
+                  stops: [0, .59, 1],
                 ),
               ),
             ),
-            const DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Color(0x00000000),
-                    Color(0x00000000),
-                    Color(0x30030F0C),
-                  ],
-                  stops: [0, .58, 1],
-                ),
+            const Align(
+              alignment: Alignment.bottomCenter,
+              child: FractionallySizedBox(
+                widthFactor: 1,
+                heightFactor: .53,
+                child: CustomPaint(painter: _LoginWavePainter()),
               ),
             ),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final insets = MediaQuery.paddingOf(context);
-                // The wave header scrolls with the form: with the keyboard up
-                // nothing slides over the logo, and under a notch the logo sits
-                // below the status bar.
-                return SingleChildScrollView(
+            SafeArea(
+              child: LayoutBuilder(
+                builder: (context, constraints) => SingleChildScrollView(
                   keyboardDismissBehavior:
                       ScrollViewKeyboardDismissBehavior.onDrag,
                   child: ConstrainedBox(
                     constraints: BoxConstraints(
                       minHeight: constraints.maxHeight,
                     ),
-                    child: Column(
-                      children: [
-                        _LoginHeader(topInset: insets.top),
-                        Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            18,
-                            6,
-                            18,
-                            20 + insets.bottom,
-                          ),
-                          child: Center(
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 420),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Text(
-                                    'مرحبًا بعودتك',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 25,
-                                      height: 1.2,
-                                      fontWeight: FontWeight.w900,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 5),
-                                  const Text(
-                                    'إدارة أعمال شركتك تبدأ من هنا',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      color: Color(0xCFFFFFFF),
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 18),
-                                  Container(
-                                    width: double.infinity,
-                                    padding: const EdgeInsets.fromLTRB(
-                                      20,
-                                      18,
-                                      20,
-                                      20,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFCFFFFFF),
-                                      borderRadius: BorderRadius.circular(30),
-                                      border: Border.all(
-                                        color: const Color(0x33FFFFFF),
-                                      ),
-                                      boxShadow: const [
-                                        BoxShadow(
-                                          color: Color(0x4206110E),
-                                          blurRadius: 50,
-                                          offset: Offset(0, 22),
-                                        ),
-                                        BoxShadow(
-                                          color: Color(0x0D06110E),
-                                          blurRadius: 4,
-                                          offset: Offset(0, 1),
-                                        ),
-                                      ],
-                                    ),
-                                    child: Form(
-                                      key: _formKey,
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.stretch,
-                                        children: [
-                                          Row(
-                                            children: [
-                                              Container(
-                                                width: 38,
-                                                height: 38,
-                                                decoration: BoxDecoration(
-                                                  color: const Color(
-                                                    0xFFEAF3F0,
-                                                  ),
-                                                  borderRadius:
-                                                      BorderRadius.circular(12),
-                                                ),
-                                                child: const Icon(
-                                                  LucideIcons.shieldCheck,
-                                                  size: 19,
-                                                  color: AppColors.petrol,
-                                                ),
-                                              ),
-                                              const SizedBox(width: 10),
-                                              const Expanded(
-                                                child: Column(
-                                                  crossAxisAlignment:
-                                                      CrossAxisAlignment.start,
-                                                  children: [
-                                                    Text(
-                                                      'بيانات الدخول',
-                                                      style: TextStyle(
-                                                        color: AppColors
-                                                            .petrolDark,
-                                                        fontSize: 16,
-                                                        fontWeight:
-                                                            FontWeight.w900,
-                                                      ),
-                                                    ),
-                                                    Text(
-                                                      'أدخل بيانات حساب شركتك',
-                                                      style: TextStyle(
-                                                        color: AppColors.muted,
-                                                        fontSize: 11.5,
-                                                        fontWeight:
-                                                            FontWeight.w600,
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                          const SizedBox(height: 16),
-                                          if (widget.controller.errorMessage !=
-                                              null) ...[
-                                            _ErrorBox(
-                                              message: widget
-                                                  .controller
-                                                  .errorMessage!,
-                                            ),
-                                            const SizedBox(height: 18),
-                                          ],
-                                          _LoginField(
-                                            label: 'كود العميل',
-                                            icon: LucideIcons.building2,
-                                            controller: _tenant,
-                                            textCapitalization:
-                                                TextCapitalization.characters,
-                                            autofillHints: const [
-                                              AutofillHints.organizationName,
-                                            ],
-                                            inputFormatters: [
-                                              LengthLimitingTextInputFormatter(
-                                                50,
-                                              ),
-                                            ],
-                                          ),
-                                          _LoginField(
-                                            label: 'اسم الدخول',
-                                            icon: LucideIcons.userRound,
-                                            controller: _username,
-                                            autofillHints: const [
-                                              AutofillHints.username,
-                                            ],
-                                            inputFormatters: [
-                                              LengthLimitingTextInputFormatter(
-                                                80,
-                                              ),
-                                            ],
-                                          ),
-                                          _LoginField(
-                                            label: 'كلمة المرور',
-                                            icon: LucideIcons.lockKeyhole,
-                                            controller: _password,
-                                            obscureText: _obscurePassword,
-                                            suffixIcon: IconButton(
-                                              tooltip: _obscurePassword
-                                                  ? 'إظهار كلمة المرور'
-                                                  : 'إخفاء كلمة المرور',
-                                              onPressed: () => setState(
-                                                () => _obscurePassword =
-                                                    !_obscurePassword,
-                                              ),
-                                              icon: Icon(
-                                                _obscurePassword
-                                                    ? LucideIcons.eye
-                                                    : LucideIcons.eyeOff,
-                                                size: 19,
-                                              ),
-                                            ),
-                                            autofillHints: const [
-                                              AutofillHints.password,
-                                            ],
-                                            textInputAction:
-                                                TextInputAction.done,
-                                            onSubmitted: (_) => _submit(),
-                                          ),
-                                          if (widget.controller.mfaRequired)
-                                            _LoginField(
-                                              label: 'رمز التحقق',
-                                              icon: LucideIcons.shieldCheck,
-                                              controller: _code,
-                                              autofillHints: const [
-                                                AutofillHints.oneTimeCode,
-                                              ],
-                                              inputFormatters: [
-                                                FilteringTextInputFormatter
-                                                    .digitsOnly,
-                                                LengthLimitingTextInputFormatter(
-                                                  6,
-                                                ),
-                                              ],
-                                              onSubmitted: (_) => _submit(),
-                                            ),
-                                          const SizedBox(height: 2),
-                                          FilledButton(
-                                            onPressed:
-                                                widget.controller.submitting
-                                                ? null
-                                                : _submit,
-                                            style: FilledButton.styleFrom(
-                                              minimumSize:
-                                                  const Size.fromHeight(54),
-                                              backgroundColor: AppColors.petrol,
-                                              foregroundColor: Colors.white,
-                                              disabledBackgroundColor: AppColors
-                                                  .petrol
-                                                  .withValues(alpha: .5),
-                                              side: BorderSide.none,
-                                              shape: RoundedRectangleBorder(
-                                                borderRadius:
-                                                    BorderRadius.circular(16),
-                                              ),
-                                              elevation: 0,
-                                              shadowColor: Colors.transparent,
-                                              textStyle: const TextStyle(
-                                                fontFamily: 'Cairo',
-                                                fontSize: 15,
-                                                fontWeight: FontWeight.w900,
-                                              ),
-                                            ),
-                                            child: widget.controller.submitting
-                                                ? const SizedBox.square(
-                                                    dimension: 22,
-                                                    child: MonetizerLoader(),
-                                                  )
-                                                : const Row(
-                                                    mainAxisAlignment:
-                                                        MainAxisAlignment
-                                                            .center,
-                                                    mainAxisSize:
-                                                        MainAxisSize.min,
-                                                    children: [
-                                                      Text('تسجيل الدخول'),
-                                                      SizedBox(width: 9),
-                                                      Icon(
-                                                        LucideIcons.arrowLeft,
-                                                        size: 18,
-                                                      ),
-                                                    ],
-                                                  ),
-                                          ),
-                                          if (widget
-                                              .controller
-                                              .biometricLoginAvailable) ...[
-                                            const SizedBox(height: 10),
-                                            OutlinedButton.icon(
-                                              onPressed:
-                                                  widget.controller.submitting
-                                                  ? null
-                                                  : widget
-                                                        .controller
-                                                        .loginWithBiometrics,
-                                              icon: const Icon(
-                                                LucideIcons.fingerprint,
-                                                size: 20,
-                                              ),
-                                              label: const Text(
-                                                'الدخول ببصمة الجهاز',
-                                              ),
-                                            ),
-                                          ],
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 14),
-                                  const Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      Icon(
-                                        LucideIcons.shieldCheck,
-                                        size: 15,
-                                        color: Color(0xD9FFFFFF),
-                                      ),
-                                      SizedBox(width: 6),
-                                      Text(
-                                        'اتصال آمن ومشفّر',
-                                        style: TextStyle(
-                                          color: Color(0xD9FFFFFF),
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 4),
-                                  const PublicLinks(color: Colors.white),
-                                ],
-                              ),
-                            ),
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 20,
+                        ),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 420),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const _LoginHeader(),
+                              const SizedBox(height: 18),
+                              _buildSignInForm(),
+                              const SizedBox(height: 10),
+                              const PublicLinks(color: Colors.white),
+                            ],
                           ),
                         ),
-                      ],
+                      ),
                     ),
                   ),
-                );
-              },
+                ),
+              ),
             ),
           ],
         ),
       ),
     );
   }
-}
 
-/// The light wave with the wordmark. It grows by the status-bar inset so
-/// the logo always sits below the notch or Dynamic Island.
-class _LoginHeader extends StatelessWidget {
-  const _LoginHeader({required this.topInset});
-
-  final double topInset;
-
-  @override
-  Widget build(BuildContext context) {
-    final height = topInset + 132;
-    return SizedBox(
-      height: height,
-      width: double.infinity,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          CustomPaint(painter: const _LoginWaveShadowPainter()),
-          ClipPath(
-            clipper: const _LoginWaveClipper(),
-            child: ColoredBox(
-              color: const Color(0xFFF5F9F7),
-              child: Padding(
-                padding: EdgeInsets.only(top: topInset),
-                child: Align(
-                  alignment: const Alignment(0, -.38),
-                  child: Image.asset(
-                    'assets/images/monetizer-logo.png',
-                    width: 236,
-                    fit: BoxFit.contain,
-                    errorBuilder: (_, error, stack) => const SizedBox.shrink(),
-                  ),
-                ),
-              ),
-            ),
+  /// Keeps credentials, verification, and available sign-in actions in one card.
+  Widget _buildSignInForm() {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border.all(color: AppTokens.brownLine),
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x2050321D),
+            blurRadius: 29,
+            offset: Offset(0, 14),
           ),
         ],
       ),
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Form(
+          key: _formKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'تسجيل الدخول',
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w900,
+                  color: AppTokens.brownInk,
+                ),
+              ),
+              const SizedBox(height: 14),
+              if (widget.controller.errorMessage case final message?) ...[
+                _ErrorBox(message: message),
+                const SizedBox(height: 12),
+              ],
+              _LoginField(
+                label: 'كود العميل',
+                icon: LucideIcons.building2,
+                controller: _tenant,
+                textCapitalization: TextCapitalization.characters,
+                autofillHints: const [AutofillHints.organizationName],
+                inputFormatters: [LengthLimitingTextInputFormatter(50)],
+              ),
+              _LoginField(
+                label: 'اسم الدخول',
+                icon: LucideIcons.userRound,
+                controller: _username,
+                autofillHints: const [AutofillHints.username],
+                inputFormatters: [LengthLimitingTextInputFormatter(80)],
+              ),
+              _LoginField(
+                label: 'كلمة المرور',
+                icon: LucideIcons.lockKeyhole,
+                controller: _password,
+                obscureText: _obscurePassword,
+                suffixIcon: IconButton(
+                  tooltip: _obscurePassword
+                      ? 'إظهار كلمة المرور'
+                      : 'إخفاء كلمة المرور',
+                  onPressed: () =>
+                      setState(() => _obscurePassword = !_obscurePassword),
+                  icon: Icon(
+                    _obscurePassword ? LucideIcons.eye : LucideIcons.eyeOff,
+                    size: 19,
+                  ),
+                ),
+                autofillHints: const [AutofillHints.password],
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _submit(),
+              ),
+              if (widget.controller.mfaRequired)
+                _LoginField(
+                  label: 'رمز التحقق',
+                  icon: LucideIcons.shieldCheck,
+                  controller: _code,
+                  autofillHints: const [AutofillHints.oneTimeCode],
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(6),
+                  ],
+                  onSubmitted: (_) => _submit(),
+                ),
+              _buildSignInActions(),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Offers biometric sign-in alongside credentials on enrolled devices.
+  Widget _buildSignInActions() {
+    final controller = widget.controller;
+    return Row(
+      children: [
+        Expanded(
+          child: FilledButton(
+            onPressed: controller.submitting ? null : _submit,
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(46),
+              backgroundColor: AppTokens.brownPrimary,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            child: controller.submitting
+                ? const SizedBox.square(dimension: 22, child: MonetizerLoader())
+                : const Text(
+                    'دخول',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
+          ),
+        ),
+        if (controller.biometricLoginAvailable) ...[
+          const SizedBox(width: 9),
+          IconButton.outlined(
+            tooltip: 'الدخول ببصمة الجهاز',
+            onPressed: controller.submitting
+                ? null
+                : controller.loginWithBiometrics,
+            style: IconButton.styleFrom(
+              backgroundColor: AppTokens.brownTint,
+              foregroundColor: AppTokens.brownPrimary,
+              minimumSize: const Size.square(46),
+              side: const BorderSide(color: AppTokens.brownLine),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            icon: const Icon(LucideIcons.fingerprint),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Positions the full Tavros mark and slogan above the form.
+class _LoginHeader extends StatelessWidget {
+  /// Displays the product identity independently of the tenant palette.
+  const _LoginHeader();
+
+  /// Shows the gold logo large on the dark sign-in surface, with the slogan under it.
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const TavrosLogo(width: 236),
+        const SizedBox(height: 16),
+        const Text(
+          'إدارة أعمال شركتك تبدأ من هنا',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w800,
+            color: Colors.white,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -540,7 +372,7 @@ class _LoginField extends StatelessWidget {
   /// The shared field, with the sign-in hints for the password manager.
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 18),
+    padding: const EdgeInsets.only(bottom: 13),
     child: AppTextField(
       label: label,
       controller: controller,
@@ -560,38 +392,47 @@ class _LoginField extends StatelessWidget {
   );
 }
 
-class _LoginWaveClipper extends CustomClipper<Path> {
-  const _LoginWaveClipper();
+/// Colors the lower half of the sign-in background along one broad curve.
+class _LoginWavePainter extends CustomPainter {
+  /// Uses a static gradient that follows the available viewport.
+  const _LoginWavePainter();
 
-  @override
-  Path getClip(Size size) => _loginWavePath(size);
-
-  @override
-  bool shouldReclip(covariant CustomClipper<Path> oldClipper) => false;
-}
-
-Path _loginWavePath(Size size) => Path()
-  ..lineTo(size.width, 0)
-  ..lineTo(size.width, size.height * .68)
-  ..quadraticBezierTo(
-    size.width * .76,
-    size.height * .98,
-    size.width * .48,
-    size.height * .78,
-  )
-  ..quadraticBezierTo(size.width * .2, size.height * .58, 0, size.height * .84)
-  ..close();
-
-class _LoginWaveShadowPainter extends CustomPainter {
-  const _LoginWaveShadowPainter();
-
+  /// Draws the matching web and mobile wave with a diagonal brown gradient.
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawShadow(_loginWavePath(size), const Color(0x8A061A15), 18, false);
+    final wave = Path()
+      ..moveTo(0, size.height * .27)
+      ..cubicTo(
+        size.width * .319,
+        size.height * .536,
+        size.width * .598,
+        size.height * .166,
+        size.width,
+        size.height * .074,
+      )
+      ..lineTo(size.width, size.height)
+      ..lineTo(0, size.height)
+      ..close();
+    final gradient = const LinearGradient(
+      begin: Alignment(-.58, -1),
+      end: Alignment(.58, 1),
+      colors: [
+        Color(0xFF4A372D),
+        Color(0xFF523B2F),
+        Color(0xFF5A4031),
+        AppTokens.brownPrimary,
+      ],
+      stops: [0, .4, .7, 1],
+    );
+    canvas.drawPath(
+      wave,
+      Paint()..shader = gradient.createShader(Offset.zero & size),
+    );
   }
 
+  /// The decoration depends only on the canvas size.
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _LoginWavePainter oldDelegate) => false;
 }
 
 class _ErrorBox extends StatelessWidget {

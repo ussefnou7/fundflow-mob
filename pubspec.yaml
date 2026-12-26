@@ -1,5 +1,5 @@
 name: fundflow_mob
-description: "Monetizer mobile client for custody, treasury, extracts, purchasing, inspections and approvals."
+description: "Tavros mobile client for custody, treasury, extracts, purchasing, inspections and approvals."
 publish_to: 'none'
 
 # build-name is the store version (versionName / CFBundleShortVersionString);
@@ -45,33 +45,28 @@ dev_dependencies:
 flutter_launcher_icons:
   android: true
   ios: true
-  image_path: assets/images/monetizer-icon.png
+  image_path: assets/branding/tavros-app-icon.png
   remove_alpha_ios: true
-  # Android 8+: the M alone on white, so each launcher's mask (circle,
-  # squircle) shapes it instead of shrinking the square icon inside a circle.
-  # Android 13 tints the same mark for themed icons.
-  adaptive_icon_background: "#FFFFFF"
-  adaptive_icon_foreground: assets/branding/adaptive-foreground.png
-  adaptive_icon_monochrome: assets/branding/adaptive-foreground.png
+  # Let the Android launcher choose the outer mask and tint its themed icon.
+  adaptive_icon_background: "#2C211C"
+  adaptive_icon_foreground: assets/branding/tavros-icon-gold.png
+  adaptive_icon_monochrome: assets/branding/tavros-icon-black.png
 
-# The launch screen: the M on white, the same on iOS and every Android.
-# Regenerate with `dart run flutter_native_splash:create`.
+# Match the dark brown loading and sign-in screens on native launch.
 flutter_native_splash:
-  color: "#FFFFFF"
-  image: assets/branding/splash-mark.png
+  color: "#2C211C"
+  image: assets/branding/tavros-splash.png
   android_12:
-    color: "#FFFFFF"
-    image: assets/branding/splash-android12.png
-  ios_content_mode: center
+    color: "#2C211C"
+    image: assets/branding/tavros-icon-gold.png
+  ios_content_mode: scaleAspectFit
   web: false
 
 flutter:
   uses-material-design: true
 
   assets:
-    - assets/images/monetizer-logo.png
-    - assets/images/loader.webp
-    - assets/images/loader-still.png
+    - assets/images/tavros-gold.png
 
   fonts:
     - family: Cairo

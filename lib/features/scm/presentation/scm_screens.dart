@@ -2,11 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/network/api_error.dart';
 import '../../../core/widgets/monetizer_loader.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/format/exact_decimal.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/format/app_value.dart';
+import '../../../core/navigation/app_page_route.dart';
 import '../../../core/widgets/app_date_picker.dart';
+import '../../../core/widgets/app_document.dart';
+import '../../../core/widgets/app_filter.dart';
 import '../../../core/widgets/app_pagination.dart';
 import '../../../core/widgets/app_select.dart';
 import '../../../core/widgets/app_sheet.dart';
@@ -14,17 +19,21 @@ import '../../../core/widgets/app_text_field.dart';
 import '../../../core/widgets/app_table.dart';
 import '../../../core/widgets/app_screen.dart';
 import '../../../core/widgets/app_skeleton.dart';
-import '../../../core/widgets/app_dialogs.dart';
 import '../../../core/widgets/app_toast.dart';
-import '../../custody/domain/custody_models.dart' show shortDate;
+import '../../custody/domain/custody_models.dart'
+    show shortDate, ExpenseReference;
 import '../../custody/presentation/custody_widgets.dart';
 import '../../workflow/data/workflow_repository.dart';
-import '../../workflow/presentation/workflow_panel.dart';
 import '../data/scm_repository.dart';
 import '../domain/scm_models.dart';
+import 'scm_directory_sheets.dart';
 import 'scm_document_form_widgets.dart';
+import 'scm_document_labels.dart';
+import 'scm_document_page.dart';
 
-Future<bool?> showScmDocumentDetail(
+/// Opens a purchasing document's page and answers whether anything on it
+/// changed, however the reader left it, so the opener knows to reload.
+Future<bool> showScmDocumentDetail(
   BuildContext context, {
   required ScmRepository repository,
   required ScmDocumentKind kind,
@@ -33,19 +42,59 @@ Future<bool?> showScmDocumentDetail(
   required Set<String> permissions,
   String? currentUserId,
   WorkflowRepository? workflow,
-}) => showAppSheet<bool>(
+}) async {
+  var changed = false;
+  await Navigator.of(context).push(
+    AppPageRoute<void>(
+      builder: (_) => ScmDocumentPage(
+        repository: repository,
+        kind: kind,
+        id: id,
+        documentNo: documentNo,
+        permissions: permissions,
+        currentUserId: currentUserId,
+        workflow: workflow,
+        openEditor: (context, document) =>
+            _openDraftEditor(context, repository, kind, document),
+        onChanged: () => changed = true,
+      ),
+    ),
+  );
+  return changed;
+}
+
+/// Opens the form of a draft; a cash invoice is never edited.
+Future<bool?> _openDraftEditor(
+  BuildContext context,
+  ScmRepository repository,
+  ScmDocumentKind kind,
+  ScmDocumentDetail document,
+) => showAppSheet<bool>(
   context,
   tall: true,
-  builder: (_) => _ScmDocumentSheet(
-    repository: repository,
-    kind: kind,
-    id: id,
-    documentNo: documentNo,
-    permissions: permissions,
-    currentUserId: currentUserId,
-    workflow: workflow,
-  ),
+  dismissible: false,
+  builder: (_) => switch (kind) {
+    ScmDocumentKind.requests => _PurchaseRequestSheet(
+      repository: repository,
+      document: document,
+    ),
+    ScmDocumentKind.orders => _PurchaseDocumentSheet(
+      repository: repository,
+      kind: kind,
+      document: document,
+    ),
+    ScmDocumentKind.receipts => _ReceiptEditSheet(
+      repository: repository,
+      document: document,
+    ),
+    ScmDocumentKind.cashPurchases => const SizedBox.shrink(),
+  },
 );
+
+/// What narrows a document list on the server; null means all.
+typedef _ScmListFilter = ({String? status, String? warehouseId});
+
+const _ScmListFilter _noFilter = (status: null, warehouseId: null);
 
 class ScmDocumentsScreen extends StatefulWidget {
   const ScmDocumentsScreen({
@@ -70,6 +119,8 @@ class ScmDocumentsScreen extends StatefulWidget {
 class _ScmDocumentsScreenState extends State<ScmDocumentsScreen> {
   ScmPage<ScmDocumentSummary>? _result;
   int _page = 0;
+  _ScmListFilter _filter = _noFilter;
+  List<ScmRef> _warehouses = const [];
   bool _loading = true;
   String? _error;
 
@@ -106,6 +157,8 @@ class _ScmDocumentsScreenState extends State<ScmDocumentsScreen> {
       final result = await widget.repository.documents(
         widget.kind,
         page: _page,
+        status: _filter.status,
+        warehouseId: _filter.warehouseId,
       );
       if (mounted) setState(() => _result = result);
     } catch (error) {
@@ -146,14 +199,81 @@ class _ScmDocumentsScreenState extends State<ScmDocumentsScreen> {
       currentUserId: widget.currentUserId,
       workflow: widget.workflow,
     );
-    if (changed == true && mounted) await _load();
+    if (changed && mounted) await _load();
   }
 
+  /// Edits the filters in the shared sheet, loading the warehouses once.
+  Future<void> _openFilters() async {
+    if (_warehouses.isEmpty) {
+      try {
+        final options = await widget.repository.options();
+        _warehouses = options.warehouses;
+      } catch (error) {
+        if (mounted) showAppErrorToast(context, error);
+        return;
+      }
+    }
+    if (!mounted) return;
+    final filter = await showAppFilterSheet<_ScmListFilter>(
+      context: context,
+      subtitle: widget.kind.listTitle,
+      initial: _filter,
+      empty: _noFilter,
+      isActive: (draft) => draft != _noFilter,
+      fields: (context, draft, update) => AppFilterGrid(
+        children: [
+          AppSelect<String?>(
+            compact: true,
+            label: 'الحالة',
+            value: draft.status,
+            options: [
+              const AppSelectOption(value: null, label: 'كل الحالات'),
+              for (final status in widget.kind.statuses)
+                AppSelectOption(value: status, label: scmStatusLabel(status)),
+            ],
+            onChanged: (status) =>
+                update((status: status, warehouseId: draft.warehouseId)),
+          ),
+          AppSelect<String?>(
+            compact: true,
+            label: 'المخزن',
+            value: draft.warehouseId,
+            options: [
+              const AppSelectOption(value: null, label: 'كل المخازن'),
+              for (final warehouse in _warehouses)
+                AppSelectOption(value: warehouse.id, label: warehouse.name),
+            ],
+            onChanged: (warehouseId) =>
+                update((status: draft.status, warehouseId: warehouseId)),
+          ),
+        ],
+      ),
+    );
+    if (filter != null && filter != _filter && mounted) _applyFilter(filter);
+  }
+
+  /// Starts the filtered list again from its first page.
+  void _applyFilter(_ScmListFilter filter) {
+    setState(() {
+      _filter = filter;
+      _page = 0;
+    });
+    _load();
+  }
+
+  /// The chosen filters in one line; empty when nothing is filtered.
+  String get _filterSummary => [
+    if (_filter.status != null) scmStatusLabel(_filter.status!),
+    for (final warehouse in _warehouses)
+      if (warehouse.id == _filter.warehouseId) warehouse.name,
+  ].join(' · ');
+
+  /// Lays out the filter bar, then the documents in one panel.
   @override
   Widget build(BuildContext context) {
     final items = _result?.items ?? const <ScmDocumentSummary>[];
     return AppScreen(
-      title: _title(widget.kind),
+      title: widget.kind.listTitle,
       subtitle: '${_result?.total ?? 0} مستند',
       actions: [
         if (_canCreate)
@@ -165,6 +285,13 @@ class _ScmDocumentsScreenState extends State<ScmDocumentsScreen> {
       ],
       onRefresh: _load,
       body: [
+        AppFilterBar(
+          activeCount: _filter == _noFilter ? 0 : 1,
+          summary: _filterSummary,
+          onOpen: _openFilters,
+          onClear: _filter == _noFilter ? null : () => _applyFilter(_noFilter),
+        ),
+        const SizedBox(height: 10),
         if (widget.kind == ScmDocumentKind.receipts) ...[
           _ScmFlowHint(kind: widget.kind),
           const SizedBox(height: 10),
@@ -179,14 +306,19 @@ class _ScmDocumentsScreenState extends State<ScmDocumentsScreen> {
           const AppSkeletonList(rows: 3)
         else if (items.isEmpty)
           AppEmptyState(
-            icon: _icon(widget.kind),
-            title: 'لا توجد ${_title(widget.kind)}',
+            icon: widget.kind.icon,
+            title: _filter == _noFilter
+                ? 'لا توجد ${widget.kind.listTitle}'
+                : 'لا توجد نتائج للفلاتر المختارة',
           )
         else ...[
-          for (final item in items) ...[
-            _ScmDocumentCard(item: item, onTap: () => _open(item)),
-            const SizedBox(height: 10),
-          ],
+          AppRecordList(
+            children: [
+              for (final item in items)
+                _ScmDocumentRow(item: item, onTap: () => _open(item)),
+            ],
+          ),
+          const SizedBox(height: 10),
           AppPagination(
             page: _page,
             size: _result!.size,
@@ -204,425 +336,32 @@ class _ScmDocumentsScreenState extends State<ScmDocumentsScreen> {
   }
 }
 
-class _ScmDocumentCard extends StatelessWidget {
-  const _ScmDocumentCard({required this.item, required this.onTap});
+/// One document in its list: who and how much, then number, place and status.
+class _ScmDocumentRow extends StatelessWidget {
+  const _ScmDocumentRow({required this.item, required this.onTap});
+
   final ScmDocumentSummary item;
   final VoidCallback onTap;
 
-  @override
-  Widget build(BuildContext context) => Material(
-    color: Colors.white,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(16),
-      side: BorderSide(color: context.tokens.line),
-    ),
-    child: InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        item.documentNo,
-                        style: const TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                      Text(
-                        item.warehouse.name,
-                        style: TextStyle(
-                          color: context.tokens.muted,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                _StatusTag(item.status),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                AppTag(shortDate(item.date), icon: LucideIcons.calendarDays),
-                if (item.party?.isNotEmpty == true)
-                  AppTag(item.party!, icon: LucideIcons.user),
-                if (item.lineCount != null)
-                  AppTag('${item.lineCount} بنود', icon: LucideIcons.list),
-              ],
-            ),
-            if (item.total != null) ...[
-              const SizedBox(height: 10),
-              AppMoney('${item.total!} ${item.currency ?? 'EGP'}'),
-            ],
-          ],
-        ),
-      ),
-    ),
-  );
-}
-
-class _ScmDocumentSheet extends StatefulWidget {
-  const _ScmDocumentSheet({
-    required this.repository,
-    required this.kind,
-    required this.id,
-    required this.documentNo,
-    required this.permissions,
-    this.currentUserId,
-    this.workflow,
-  });
-  final ScmRepository repository;
-  final ScmDocumentKind kind;
-  final String id, documentNo;
-  final Set<String> permissions;
-  final String? currentUserId;
-  final WorkflowRepository? workflow;
-
-  @override
-  State<_ScmDocumentSheet> createState() => _ScmDocumentSheetState();
-}
-
-class _ScmDocumentSheetState extends State<_ScmDocumentSheet> {
-  ScmDocumentDetail? _detail;
-  String? _error;
-  bool _busy = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    try {
-      final detail = await widget.repository.document(widget.kind, widget.id);
-      if (mounted) setState(() => _detail = detail);
-    } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
-    }
-  }
-
-  Future<void> _submit() async {
-    setState(() => _busy = true);
-    try {
-      if (widget.kind == ScmDocumentKind.orders) {
-        await widget.repository.submitOrder(_detail!.id, _detail!.version);
-      } else if (widget.kind == ScmDocumentKind.receipts) {
-        await widget.repository.confirmReceipt(_detail!.id, _detail!.version);
-      } else {
-        await widget.repository.submitRequest(_detail!.id, _detail!.version);
-      }
-      if (mounted) Navigator.pop(context, true);
-    } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  bool get _canEdit => _detail?.status == 'DRAFT' && _canSubmit;
-
-  /// A posted cash invoice is rejected under custody review, as its custody
-  /// line would be: both go, and its goods leave the warehouse.
-  bool get _canRejectCash =>
-      widget.kind == ScmDocumentKind.cashPurchases &&
-      _detail?.status == 'POSTED' &&
-      widget.permissions.contains('CUSTODY_EXPENSE_REVIEW');
-
-  Future<void> _rejectCash() async {
-    final reason = await showAppReasonSheet(
-      context,
-      title: 'رفض الفاتورة النقدية',
-      confirmLabel: 'رفض الفاتورة',
-      label: 'سبب الرفض',
-      message: 'يُرفض بند العهدة معها وتخرج خاماتها من المخزن.',
-    );
-    if (reason == null || !mounted) return;
-    setState(() => _busy = true);
-    try {
-      await widget.repository.rejectCashPurchase(_detail!.id, reason);
-      if (!mounted) return;
-      showAppToast(context, 'تم رفض الفاتورة', tone: AppTone.success);
-      Navigator.pop(context, true);
-    } catch (error) {
-      if (mounted) showAppErrorToast(context, error);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  bool get _canSubmit => switch (widget.kind) {
-    ScmDocumentKind.requests =>
-      widget.permissions.contains('SCM_REQUESTS_CREATE') &&
-          (_detail?.requestedBy?.id == widget.currentUserId ||
-              widget.currentUserId == null),
-    ScmDocumentKind.orders => widget.permissions.contains('SCM_ORDERS_MANAGE'),
-    ScmDocumentKind.receipts =>
-      widget.permissions.contains('SCM_RECEIPTS_RECEIVE') &&
-          (_detail?.receivedBy?.id == widget.currentUserId ||
-              widget.currentUserId == null),
-    ScmDocumentKind.cashPurchases => false,
-  };
-
-  Future<void> _edit() async {
-    final detail = _detail!;
-    final saved = await showAppSheet<bool>(
-      context,
-      tall: true,
-      dismissible: false,
-      builder: (_) => switch (widget.kind) {
-        ScmDocumentKind.requests => _PurchaseRequestSheet(
-          repository: widget.repository,
-          document: detail,
-        ),
-        ScmDocumentKind.orders => _PurchaseDocumentSheet(
-          repository: widget.repository,
-          kind: widget.kind,
-          document: detail,
-        ),
-        ScmDocumentKind.receipts => _ReceiptEditSheet(
-          repository: widget.repository,
-          document: detail,
-        ),
-        ScmDocumentKind.cashPurchases => const SizedBox.shrink(),
-      },
-    );
-    if (saved == true && mounted) await _load();
-  }
-
-  @override
-  Widget build(BuildContext context) => AppSheetScaffold(
-    title: '${_title(widget.kind)} ${widget.documentNo}',
-    subtitle: _detail?.warehouse.name,
-    footer: _canSubmit && _detail?.status == 'DRAFT'
-        ? AppSheetActions(
-            primaryLabel: widget.kind == ScmDocumentKind.receipts
-                ? 'تأكيد الاستلام'
-                : 'إرسال للموافقة',
-            busy: _busy,
-            onPrimary: _submit,
-            secondaryLabel: _canEdit ? 'تعديل' : 'إغلاق',
-            onSecondary: _canEdit ? _edit : () => Navigator.pop(context),
-          )
-        : _canRejectCash
-        ? AppSheetActions(
-            primaryLabel: 'رفض الفاتورة',
-            destructive: true,
-            busy: _busy,
-            onPrimary: _rejectCash,
-            secondaryLabel: 'إغلاق',
-            onSecondary: () => Navigator.pop(context),
-          )
-        : null,
-    child: _error != null
-        ? MessagePanel(message: _error!, onRetry: _load)
-        : _detail == null
-        ? const Center(child: MonetizerLoader())
-        : Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (widget.workflow != null &&
-                  _detail!.status != 'DRAFT' &&
-                  _detail!.status != 'CANCELLED') ...[
-                WorkflowPanel(
-                  repository: widget.workflow!,
-                  docType: _workflowDocType(widget.kind),
-                  docId: _detail!.id,
-                  onChanged: _load,
-                ),
-                const SizedBox(height: 18),
-              ],
-              Text(
-                'تفاصيل المستند',
-                style: Theme.of(
-                  context,
-                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w900),
-              ),
-              const SizedBox(height: 8),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: context.tokens.sunken,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: context.tokens.line),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        _StatusTag(_detail!.status),
-                        AppTag(
-                          shortDate(_detail!.date),
-                          icon: LucideIcons.calendarDays,
-                        ),
-                        if (_detail!.party?.isNotEmpty == true)
-                          AppTag(_detail!.party!, icon: LucideIcons.user),
-                      ],
-                    ),
-                    if (_detail!.total != null) ...[
-                      const SizedBox(height: 12),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 11,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: context.tokens.line),
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                'إجمالي الفاتورة',
-                                style: TextStyle(
-                                  color: context.tokens.muted,
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ),
-                            AppMoney(
-                              '${_detail!.total!} ${_detail!.currency ?? 'EGP'}',
-                              size: 19,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                    if (_detail!.transportCost != null &&
-                        _detail!.transportCost != '0' &&
-                        _detail!.transportCost != '0.00') ...[
-                      const SizedBox(height: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 10,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: context.tokens.line),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              LucideIcons.truck,
-                              size: 18,
-                              color: context.tokens.brandStrong,
-                            ),
-                            const SizedBox(width: 7),
-                            Expanded(
-                              child: Text(
-                                'تكلفة النقل',
-                                style: TextStyle(
-                                  color: context.tokens.muted,
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ),
-                            AppMoney(
-                              '${_detail!.transportCost!} ${_detail!.currency ?? 'EGP'}',
-                              size: 16,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              const SizedBox(height: 18),
-              Text(
-                'تفاصيل البنود',
-                style: Theme.of(
-                  context,
-                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w900),
-              ),
-              const SizedBox(height: 8),
-              _ScmDocumentLinesTable(
-                lines: _detail!.lines,
-                currency: _detail!.currency ?? 'EGP',
-              ),
-              if (_detail!.notes?.isNotEmpty == true)
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: Text('ملاحظات: ${_detail!.notes}'),
-                ),
-            ],
-          ),
-  );
-}
-
-class _ScmDocumentLinesTable extends StatelessWidget {
-  const _ScmDocumentLinesTable({required this.lines, required this.currency});
-
-  final List<ScmDocumentLine> lines;
-  final String currency;
-
+  /// Falls back to the warehouse as the title when no party is named.
   @override
   Widget build(BuildContext context) {
-    final approved = lines.any((line) => line.approvedQuantity != null);
-    final received = lines.any((line) => line.receivedQuantity != null);
-    final priced = lines.any(
-      (line) => line.unitPrice != null || line.total != null,
-    );
-    final noted = lines.any((line) => line.notes?.isNotEmpty == true);
-    return AppDataTable<ScmDocumentLine>(
-      rows: lines,
-      columns: [
-        const AppTableColumn('البند', 170),
-        const AppTableColumn('الوحدة', 76),
-        const AppTableColumn('الكمية', 82, numeric: true),
-        if (approved) const AppTableColumn('المعتمد', 86, numeric: true),
-        if (received) const AppTableColumn('المستلم', 86, numeric: true),
-        if (priced) ...[
-          const AppTableColumn('سعر الوحدة', 112, numeric: true),
-          const AppTableColumn('الإجمالي', 120, numeric: true),
-        ],
-        if (noted) const AppTableColumn('ملاحظات', 150),
-      ],
-      cells: (line) => [
-        AppTableTitle(title: line.description, subtitle: line.material.code),
-        Text(line.unit),
-        _tableNumber(line.quantity),
-        if (approved) _tableNumber(line.approvedQuantity),
-        if (received) _tableNumber(line.receivedQuantity),
-        if (priced) ...[
-          line.unitPrice == null
-              ? const Text('—')
-              : AppMoney('${line.unitPrice!} $currency'),
-          line.total == null
-              ? const Text('—')
-              : AppMoney('${line.total!} $currency', size: 14.5),
-        ],
-        if (noted) Text(line.notes?.isNotEmpty == true ? line.notes! : '—'),
-      ],
+    final party = item.party;
+    final hasParty = party?.isNotEmpty == true;
+    final lineCount = item.lineCount;
+    return AppRecordRow(
+      title: hasParty ? party! : item.warehouse.name,
+      figure: item.total == null ? null : formatMoney(item.total!),
+      detail: hasParty ? item.warehouse.name : null,
+      caption: [
+        item.documentNo,
+        shortDate(item.date),
+        if (lineCount != null) 'البنود: $lineCount',
+      ].join(' · '),
+      tag: ScmStatusTag(item.status),
+      onTap: onTap,
     );
   }
-
-  Widget _tableNumber(String? value) => Text(
-    value ?? '—',
-    textDirection: TextDirection.ltr,
-    style: const TextStyle(
-      fontWeight: FontWeight.w800,
-      fontFeatures: [FontFeature.tabularFigures()],
-    ),
-  );
 }
 
 class _PurchaseRequestSheet extends StatefulWidget {
@@ -835,6 +574,9 @@ class _PurchaseDocumentSheetState extends State<_PurchaseDocumentSheet> {
   final _picker = ImagePicker();
   final List<ScmLineDraft> _lines = [];
   ScmOptions? _options;
+  // Null until the chosen warehouse's categories arrive.
+  List<ExpenseReference>? _categories;
+  int _categoryRequest = 0;
   String _warehouseId = '',
       _supplierId = '',
       _receiverId = '',
@@ -880,20 +622,59 @@ class _PurchaseDocumentSheetState extends State<_PurchaseDocumentSheet> {
     try {
       final options = await widget.repository.options();
       if (!mounted) return;
-      setState(() {
-        _options = options;
-        if (_cash && _categoryId.isEmpty) {
-          _categoryId =
-              options.expenseCategories
-                  .where((item) => item.name.contains('خامات'))
-                  .firstOrNull
-                  ?.id ??
-              '';
-        }
-      });
+      setState(() => _options = options);
     } catch (error) {
       if (mounted) setState(() => _error = error.toString());
     }
+  }
+
+  // A cash invoice goes to a cost centre's warehouse only.
+  List<ScmWarehouseOption> get _warehouseChoices {
+    final warehouses = _options?.warehouses ?? const <ScmWarehouseOption>[];
+    if (!_cash) return warehouses;
+    return warehouses.where((item) => item.costCenterId != null).toList();
+  }
+
+  // The chosen warehouse's cost centre decides a cash invoice's categories.
+  void _selectWarehouse(String? warehouseId) {
+    setState(() => _warehouseId = warehouseId ?? '');
+    if (_cash) _loadCategories();
+  }
+
+  // Loads what the centre offers and drops a reply for an earlier warehouse.
+  Future<void> _loadCategories() async {
+    final request = ++_categoryRequest;
+    setState(() {
+      _categoryId = '';
+      _categories = null;
+      _error = null;
+    });
+    final centerId = _warehouseChoices
+        .where((item) => item.id == _warehouseId)
+        .firstOrNull
+        ?.costCenterId;
+    if (centerId == null) return;
+    try {
+      final categories = await widget.repository.cashPurchaseCategories(
+        centerId,
+      );
+      if (!mounted || request != _categoryRequest) return;
+      setState(() => _categories = categories);
+    } catch (error) {
+      if (!mounted || request != _categoryRequest) return;
+      setState(() {
+        _categories = const [];
+        _error = error.toString();
+      });
+    }
+  }
+
+  // Says why there is nothing to choose yet, or that the list is ready.
+  String get _categoryPlaceholder {
+    if (_warehouseId.isEmpty) return 'اختر المخزن أولًا';
+    final categories = _categories;
+    if (categories == null) return 'جارٍ تحميل البنود…';
+    return categories.isEmpty ? 'لا توجد بنود متاحة لهذا المركز' : 'اختر…';
   }
 
   @override
@@ -1001,7 +782,17 @@ class _PurchaseDocumentSheetState extends State<_PurchaseDocumentSheet> {
       }
       if (mounted) Navigator.pop(context, true);
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (!mounted) return;
+      setState(() => _error = error.toString());
+      // The centre's categories changed after the form opened: offer the
+      // current ones and keep the refusal on screen. Nothing is resent.
+      if (_cash &&
+          error is ApiError &&
+          error.code == 'EXPENSE_CATEGORY_NOT_AVAILABLE') {
+        final refusal = _error;
+        await _loadCategories();
+        if (mounted) setState(() => _error ??= refusal);
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -1044,13 +835,12 @@ class _PurchaseDocumentSheetState extends State<_PurchaseDocumentSheet> {
                       label: 'المخزن *',
                       value: _warehouseId.isEmpty ? null : _warehouseId,
                       options: [
-                        for (final item in _options?.warehouses ?? const [])
+                        for (final item in _warehouseChoices)
                           AppSelectOption(value: item.id, label: item.name),
                       ],
                       validator: (value) =>
                           value == null ? 'اختر المخزن' : null,
-                      onChanged: (value) =>
-                          setState(() => _warehouseId = value ?? ''),
+                      onChanged: _selectWarehouse,
                     ),
                     const SizedBox(height: 12),
                     _DateField(
@@ -1081,10 +871,16 @@ class _PurchaseDocumentSheetState extends State<_PurchaseDocumentSheet> {
                       AppSelect<String>(
                         label: 'بند الصرف *',
                         value: _categoryId.isEmpty ? null : _categoryId,
+                        placeholder: _categoryPlaceholder,
+                        enabled: _categories?.isNotEmpty ?? false,
                         options: [
                           for (final item
-                              in _options?.expenseCategories ?? const [])
-                            AppSelectOption(value: item.id, label: item.name),
+                              in _categories ?? const <ExpenseReference>[])
+                            AppSelectOption(
+                              value: item.id,
+                              label: item.name,
+                              subtitle: item.code.isEmpty ? null : item.code,
+                            ),
                         ],
                         validator: (value) =>
                             value == null ? 'اختر بند الصرف' : null,
@@ -1509,9 +1305,13 @@ class ScmDirectoryScreen extends StatefulWidget {
     super.key,
     required this.repository,
     required this.kind,
+    this.canAdd = false,
   });
   final ScmRepository repository;
   final ScmDirectoryKind kind;
+
+  /// Shows the add button; the server checks the permission again.
+  final bool canAdd;
 
   @override
   State<ScmDirectoryScreen> createState() => _ScmDirectoryScreenState();
@@ -1520,6 +1320,7 @@ class ScmDirectoryScreen extends StatefulWidget {
 class _ScmDirectoryScreenState extends State<ScmDirectoryScreen> {
   List<ScmDirectoryEntry>? _items;
   String? _error;
+  bool _opening = false;
 
   @override
   void initState() {
@@ -1530,10 +1331,74 @@ class _ScmDirectoryScreenState extends State<ScmDirectoryScreen> {
   Future<void> _load() async {
     try {
       final items = await widget.repository.directory(widget.kind);
-      if (mounted) setState(() => _items = items);
+      if (!mounted) return;
+      setState(() {
+        _items = items;
+        _error = null;
+      });
     } catch (error) {
       if (mounted) setState(() => _error = error.toString());
     }
+  }
+
+  /// Opens the form of this directory and reloads the list once it is saved.
+  Future<void> _add() async {
+    if (_opening) return;
+    _opening = true;
+    try {
+      final warehouses = widget.kind == ScmDirectoryKind.warehouses;
+      final saved = warehouses ? await _addWarehouse() : await _addSupplier();
+      if (saved != true || !mounted) return;
+      showAppToast(
+        context,
+        warehouses ? 'تمت إضافة المخزن' : 'تمت إضافة المورد',
+      );
+      await _load();
+    } catch (error) {
+      if (mounted) showAppErrorToast(context, error);
+    } finally {
+      _opening = false;
+    }
+  }
+
+  /// Asks for the supplier's details.
+  Future<bool?> _addSupplier() => showAppSheet<bool>(
+    context,
+    tall: true,
+    dismissible: false,
+    builder: (_) => SupplierSheet(repository: widget.repository),
+  );
+
+  /// Offers only the centres still without a warehouse, stopped ones counted.
+  Future<bool?> _addWarehouse() async {
+    final centers = await widget.repository.costCenters();
+    final options = await widget.repository.options();
+    final existing = await widget.repository.directory(
+      ScmDirectoryKind.warehouses,
+    );
+    if (!mounted) return null;
+    final served = {for (final warehouse in existing) warehouse.costCenterId};
+    final free = centers
+        .where((center) => !served.contains(center.id))
+        .toList(growable: false);
+    if (free.isEmpty) {
+      showAppToast(
+        context,
+        'لكل مراكز التكلفة النشطة مخازن بالفعل',
+        tone: AppTone.warning,
+      );
+      return null;
+    }
+    return showAppSheet<bool>(
+      context,
+      tall: true,
+      dismissible: false,
+      builder: (_) => WarehouseSheet(
+        repository: widget.repository,
+        costCenters: free,
+        members: options.members,
+      ),
+    );
   }
 
   @override
@@ -1543,6 +1408,13 @@ class _ScmDirectoryScreenState extends State<ScmDirectoryScreen> {
     return AppScreen(
       title: title,
       subtitle: '${_items?.length ?? 0} سجل',
+      actions: [
+        if (widget.canAdd)
+          AppAddButton(
+            label: warehouses ? 'مخزن جديد' : 'مورد جديد',
+            onPressed: _add,
+          ),
+      ],
       onRefresh: _load,
       body: [
         if (_error != null)
@@ -1612,43 +1484,6 @@ class _ScmDirectoryScreenState extends State<ScmDirectoryScreen> {
   }
 }
 
-class _StatusTag extends StatelessWidget {
-  const _StatusTag(this.status);
-  final String status;
-
-  @override
-  Widget build(BuildContext context) => AppTag(
-    _statusLabel(status),
-    tone: switch (status) {
-      'APPROVED' || 'CONFIRMED' || 'POSTED' || 'RECEIVED' => AppTone.success,
-      'REJECTED' || 'CANCELLED' => AppTone.danger,
-      'SUBMITTED' || 'PARTIALLY_RECEIVED' => AppTone.warning,
-      _ => AppTone.neutral,
-    },
-  );
-}
-
-String _title(ScmDocumentKind kind) => switch (kind) {
-  ScmDocumentKind.requests => 'طلبات الشراء',
-  ScmDocumentKind.orders => 'أوامر الشراء',
-  ScmDocumentKind.receipts => 'أوامر الاستلام',
-  ScmDocumentKind.cashPurchases => 'الفواتير النقدية',
-};
-
-IconData _icon(ScmDocumentKind kind) => switch (kind) {
-  ScmDocumentKind.requests => LucideIcons.clipboardList,
-  ScmDocumentKind.orders => LucideIcons.fileCheck2,
-  ScmDocumentKind.receipts => LucideIcons.packageCheck,
-  ScmDocumentKind.cashPurchases => LucideIcons.receiptText,
-};
-
-String _workflowDocType(ScmDocumentKind kind) => switch (kind) {
-  ScmDocumentKind.requests => 'PURCHASE_REQUEST',
-  ScmDocumentKind.orders => 'PURCHASE_ORDER',
-  ScmDocumentKind.receipts => 'RECEIPT',
-  ScmDocumentKind.cashPurchases => 'CASH_PURCHASE',
-};
-
 ScmLineDraft _draftFromLine(ScmDocumentLine line) => ScmLineDraft(
   id: line.id,
   requestLineId: line.requestLineId,
@@ -1659,17 +1494,3 @@ ScmLineDraft _draftFromLine(ScmDocumentLine line) => ScmLineDraft(
   unitPrice: line.unitPrice ?? '',
   notes: line.notes ?? '',
 );
-
-String _statusLabel(String value) => switch (value) {
-  'DRAFT' => 'مسودة',
-  'SUBMITTED' => 'بانتظار الموافقة',
-  'APPROVED' => 'معتمد',
-  'PARTIALLY_RECEIVED' => 'استلام جزئي',
-  'RECEIVED' => 'تم الاستلام',
-  'CONFIRMED' => 'مؤكد',
-  'POSTED' => 'مرحّل',
-  'CLOSED' => 'مغلق',
-  'REJECTED' => 'مرفوض',
-  'CANCELLED' => 'ملغي',
-  _ => value,
-};

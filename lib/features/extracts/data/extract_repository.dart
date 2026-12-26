@@ -87,13 +87,15 @@ class ExtractRepository {
 
   /// One page of extracts, newest first (GET /api/contractor-extracts). The
   /// filters, [waiting] (something to approve), [status] (one approval
-  /// status) and the [search] text run on the server. Only the plain opening
-  /// page is saved for the next first paint.
+  /// status), [paymentState] and the [search] text run on the server, which
+  /// leaves the lines out. Only the plain opening page is saved for the next
+  /// first paint.
   Future<ApiPage<ContractorExtract>> page({
     String? contractorId,
     String? centerId,
     bool waiting = false,
     String? status,
+    String? paymentState,
     String search = '',
     int page = 0,
     int size = 20,
@@ -103,6 +105,7 @@ class ExtractRepository {
       centerId: centerId,
       waiting: waiting,
       status: status,
+      paymentState: paymentState,
       search: search,
       page: page,
       size: size,
@@ -112,7 +115,8 @@ class ExtractRepository {
         '/contractor-extracts?${Uri(queryParameters: query).query}',
       ),
     );
-    final opening = page == 0 && query.keys.every({'page', 'size'}.contains);
+    final opening =
+        page == 0 && query.keys.every({'summary', 'page', 'size'}.contains);
     if (opening) {
       unawaited(
         _cache?.write('extracts::${Uri(queryParameters: query).query}', json),
@@ -147,6 +151,7 @@ class ExtractRepository {
     String? centerId,
     bool waiting = false,
     String? status,
+    String? paymentState,
     String search = '',
     required int page,
     required int size,
@@ -156,7 +161,10 @@ class ExtractRepository {
     if (centerId != null && centerId.isNotEmpty) 'centerId': centerId,
     if (waiting) 'waiting': 'true',
     if (status != null && status.isNotEmpty) 'status': status,
+    if (paymentState != null && paymentState.isNotEmpty)
+      'paymentState': paymentState,
     if (search.trim().isNotEmpty) 'q': search.trim(),
+    'summary': 'true',
     'page': '$page',
     'size': '$size',
   };
@@ -203,15 +211,15 @@ class ExtractRepository {
     ),
   );
 
+  /// Sends the changed completion and quantity of an approved extract's lines
+  /// as one measurement; the company's approval setting decides it.
   Future<void> recordMeasurement({
     required String extractId,
-    required Map<String, String> percentages,
+    required List<MeasurementLineInput> lines,
   }) async {
     requireList(
       await _client.postJson('/contractor-extracts/$extractId/measurements', {
-        'items': percentages.entries
-            .map((entry) => {'itemId': entry.key, 'percentage': entry.value})
-            .toList(),
+        'items': [for (final line in lines) line.toJson()],
       }),
     );
   }

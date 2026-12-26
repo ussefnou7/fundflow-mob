@@ -18,6 +18,7 @@ class WorkflowInboxRow {
     required this.submittedBy,
     required this.submittedAt,
     required this.waitingSince,
+    this.parentDocId,
     this.number,
     this.title,
     this.amount,
@@ -29,6 +30,7 @@ class WorkflowInboxRow {
         docType: json['docType']?.toString() ?? '',
         docTypeName: json['docTypeName']?.toString() ?? 'طلب',
         docId: json['docId']?.toString() ?? '',
+        parentDocId: json['parentDocId']?.toString(),
         number: json['number']?.toString(),
         title: json['title']?.toString(),
         amount: json['amount']?.toString(),
@@ -42,6 +44,10 @@ class WorkflowInboxRow {
 
   final String docType, docTypeName, docId, submittedAt, waitingSince;
   final String? number, title, amount, step;
+
+  /// The document whose page shows this one: a measurement is read and
+  /// decided on its extract. Null when it has its own page.
+  final String? parentDocId;
   final WorkflowPerson submittedBy;
 }
 

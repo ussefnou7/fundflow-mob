@@ -67,6 +67,121 @@ void main() {
     );
   });
 
+  // The ring follows the server's wall clock, past midnight too.
+  test('the shift ring measures the time passed', () {
+    // One shift on 28 October, read as the server sends it.
+    HrToday on(String start, String end) => HrToday.fromJson({
+      'dateTrx': '2026-10-28',
+      'shift': {
+        'startTime': start,
+        'endTime': end,
+        'punchFrom': '2026-10-28T06:00:00+03:00',
+        'punchTo': '2026-10-28T20:00:00+03:00',
+      },
+    });
+    final day = on('08:00:00', '16:00:00');
+    // The server's time, parsed the way the clock parses it.
+    DateTime at(String time) => serverWallTime('2026-10-$time+03:00')!;
+    expect(day.shiftProgress(at('28T07:00:00')), 0);
+    expect(day.shiftProgress(at('28T10:00:00')), .25);
+    expect(day.shiftProgress(at('28T18:00:00')), 1);
+    expect(day.shiftProgress(null), isNull);
+    expect(HrToday.fromJson(const {}).shiftProgress(at('28T10:00:00')), isNull);
+    final night = on('22:00:00', '06:00:00');
+    expect(night.shiftProgress(at('29T02:00:00')), .5);
+
+    expect(day.outsidePunchHours(at('28T05:59:00')), isTrue);
+    expect(day.outsidePunchHours(at('28T09:00:00')), isFalse);
+    expect(day.outsidePunchHours(at('28T20:01:00')), isTrue);
+  });
+
+  // Every state must fit a narrow phone with enlarged text.
+  for (final (name, punches) in [
+    ('before arrival', <HrPunch>[]),
+    ('present', null),
+    ('after leaving', _inAndOut),
+  ]) {
+    testWidgets('the punch card fits a narrow phone, $name', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 1100);
+      addTearDown(tester.view.reset);
+      final repository = _FakeHrRepository(punches: punches);
+      await tester.pumpWidget(
+        _app(
+          MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(1.5)),
+            child: AttendancePunchScreen(
+              repository: repository,
+              sensors: _FakeSensors(const PunchFix(lat: 30.02, lng: 31.02)),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(
+        find.text(switch (name) {
+          'before arrival' => 'لم يُسجَّل الحضور',
+          'present' => 'حاضر',
+          _ => 'تم الانصراف',
+        }),
+        findsOneWidget,
+      );
+    });
+  }
+
+  // The finger is told to stay, and letting go early punches nothing.
+  testWidgets('holding the print guides the finger', (tester) async {
+    _setPhone(tester);
+    final repository = _FakeHrRepository();
+    await tester.pumpWidget(
+      _app(
+        AttendancePunchScreen(
+          repository: repository,
+          sensors: _FakeSensors(const PunchFix(lat: 30.0001, lng: 31.0001)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('تسجيل الانصراف')),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(find.text('استمر في الضغط'), findsOneWidget);
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/hr_punch_holding_390x844.png'),
+    );
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(find.text('اضغط مطولًا'), findsOneWidget);
+    expect(repository.punched, isNull);
+  });
+
+  // After leaving, the button turns quiet but still takes a new arrival.
+  testWidgets('a finished day keeps the button quiet and usable', (
+    tester,
+  ) async {
+    _setPhone(tester);
+    final repository = _FakeHrRepository(punches: _inAndOut);
+    await tester.pumpWidget(
+      _app(
+        AttendancePunchScreen(
+          repository: repository,
+          sensors: _FakeSensors(const PunchFix(lat: 30.0001, lng: 31.0001)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/hr_punch_done_390x844.png'),
+    );
+    await _holdToPunch(tester, find.text('تسجيل الحضور'));
+    expect(repository.punched?.punchType, 'IN');
+  });
+
   testWidgets('punch screen shows the day and punches out', (tester) async {
     _setPhone(tester);
     final repository = _FakeHrRepository();
@@ -79,8 +194,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('الحضور والانصراف'), findsOneWidget);
     expect(find.text('تسجيل الانصراف'), findsOneWidget);
-    expect(find.text('داخل النطاق'), findsOneWidget);
-    expect(find.text('موقع كمبوند النخيل'), findsOneWidget);
+    expect(find.text('داخل نطاق موقع كمبوند النخيل'), findsOneWidget);
+    expect(find.text('حاضر'), findsOneWidget);
+    // An ordinary day repeats nothing under the card.
+    expect(find.text('ملخص اليوم'), findsNothing);
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/hr_punch_390x844.png'),
@@ -109,7 +226,8 @@ void main() {
       _app(AttendancePunchScreen(repository: repository, sensors: sensors)),
     );
     await tester.pumpAndSettle();
-    expect(find.text('خارج النطاق'), findsOneWidget);
+    expect(find.text('خارج نطاق موقع كمبوند النخيل'), findsOneWidget);
+    expect(find.textContaining('مع ملاحظة للموارد البشرية'), findsOneWidget);
     await _holdToPunch(tester, find.text('تسجيل الحضور'));
     expect(find.text('تأكيد تسجيل الحضور'), findsOneWidget);
     await expectLater(
@@ -163,7 +281,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('هذا الجهاز غير مربوط بحسابك'), findsOneWidget);
     // The day expects a punch out; the employee punches in again instead.
-    await tester.tap(find.text('حضور').first);
+    await tester.tap(find.text('تسجيل حضور بدلًا من الانصراف'));
     await tester.pumpAndSettle();
     await _holdToPunch(tester, find.text('تسجيل الحضور'));
     expect(repository.punched?.punchType, 'IN');
@@ -541,6 +659,25 @@ void main() {
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/hr_attendance_day_390x844.png'),
     );
+  });
+
+  // A manager who is not an employee here has no requests of their own to load.
+  testWidgets('a manager outside the staff still sees the team requests', (
+    tester,
+  ) async {
+    _setPhone(tester);
+    await tester.pumpWidget(
+      _app(
+        HrRequestsScreen(
+          repository: _DashboardRepository(),
+          canCreate: false,
+          showTeam: true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('تعذّر تحميل البيانات'), findsNothing);
+    expect(find.textContaining('موافقات الفريق'), findsWidgets);
   });
 
   testWidgets('requests show balances and the form follows the type', (
@@ -921,10 +1058,7 @@ void main() {
     );
     expect(day.lines.single.status, 'APPLIED');
     expect(sent.last.$1, 'POST');
-    expect(
-      sent.last.$2,
-      'http://localhost/api/hr/timesheet-lines/ot1/approve',
-    );
+    expect(sent.last.$2, 'http://localhost/api/hr/timesheet-lines/ot1/approve');
     expect(sent.last.$3, {'version': 3});
     await repository.decideTimesheetLine(waiting.single.line, approve: false);
     expect(sent.last.$2, endsWith('/hr/timesheet-lines/ot1/reject'));
@@ -953,6 +1087,16 @@ void main() {
           companyName: 'شركة العاصمة',
           activeCompanyId: 'company-1',
           permissions: permissions,
+          memberships: [
+            // HR self-service pages need a user who is an employee here.
+            WorkspaceMembership(
+              companyId: 'company-1',
+              companyName: 'شركة العاصمة',
+              departmentName: 'التنفيذ',
+              roleName: 'مهندس',
+              permissionCodes: permissions,
+            ),
+          ],
         ),
       );
       await workspace.refreshApprovals();
@@ -966,18 +1110,73 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    // The punch screen opens inside the attendance page, not as a route.
+    testWidgets('back and the edge swipe close the punch screen first', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final auth = AuthController(_SignedInGateway());
+      await auth.initialize();
+      final workspace = WorkspaceController.seeded(
+        custody: CustodyRepository(
+          ApiClient(dio: Dio(), cookieJar: CookieJar()),
+        ),
+        hr: _FakeHrRepository(),
+        punchSensors: _FakeSensors(const PunchFix(lat: 30.0001, lng: 31.0001)),
+        context: const WorkspaceContext(
+          theme: FundFlowBrand.evergreen,
+          companyName: 'شركة العاصمة',
+          activeCompanyId: 'company-1',
+          permissions: {'HR_ATTENDANCE_PUNCH'},
+          memberships: [
+            WorkspaceMembership(
+              companyId: 'company-1',
+              companyName: 'شركة العاصمة',
+              departmentName: 'التنفيذ',
+              roleName: 'مهندس',
+              permissionCodes: {'HR_ATTENDANCE_PUNCH'},
+            ),
+          ],
+        ),
+      );
+      await tester.pumpWidget(
+        FundFlowApp(authController: auth, workspaceController: workspace),
+      );
+      await tester.pumpAndSettle();
+      final edge = find.byKey(const ValueKey('edge-back-target'));
+      expect(edge, findsNothing);
+
+      // Opens the punch screen from the attendance log.
+      Future<void> openPunch() async {
+        await tester.tap(find.text('تسجيل بصمة'));
+        await tester.pumpAndSettle();
+        expect(find.byType(AttendancePunchScreen), findsOneWidget);
+        expect(find.byTooltip('رجوع'), findsNothing);
+      }
+
+      await openPunch();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(AttendancePunchScreen), findsNothing);
+      expect(find.text('تسجيل بصمة'), findsOneWidget);
+
+      await openPunch();
+      await tester.drag(edge, const Offset(-90, 0), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(find.byType(AttendancePunchScreen), findsNothing);
+      expect(edge, findsNothing);
+    });
+
     testWidgets('an employee finds HR in the drawer', (tester) async {
       await pumpShell(tester, _FakeHrRepository(), {
         'HR_ATTENDANCE_PUNCH',
         'HR_REQUESTS_CREATE',
       });
       final drawer = find.byType(Drawer);
-      for (final label in [
-        'الحضور',
-        'الطلبات',
-        'قسائم المرتب',
-        'ملف الموظف',
-      ]) {
+      for (final label in ['الحضور', 'الطلبات', 'قسائم المرتب', 'ملف الموظف']) {
         expect(
           find.descendant(of: drawer, matching: find.text(label)),
           findsOneWidget,
@@ -1504,6 +1703,7 @@ class _FakeHrRepository extends HrRepository {
     ],
     punches: _punches,
     firstIn: _punches.isEmpty ? null : _punches.first.punchedAt,
+    lastOut: _punches.where((p) => p.punchType == 'OUT').lastOrNull?.punchedAt,
     elapsedMinutes: _punches.isEmpty ? null : 97,
   );
 
@@ -1642,57 +1842,74 @@ class _FakeHrRepository extends HrRepository {
     _day('2026-10-22', 'LEAVE', worked: 0),
   ];
 
+  // The month's balance: no extra or short time, so no balance cards show.
   @override
-  Future<HrRequestOptions> requestOptions() async => const HrRequestOptions(
-    leaveTypes: [
-      HrLeaveType(
-        id: 'lt1',
-        code: 'ANN',
-        name: 'إجازة اعتيادية',
-        paid: true,
-        attachmentRequired: false,
-        active: true,
-      ),
-      HrLeaveType(
-        id: 'lt2',
-        code: 'SICK',
-        name: 'إجازة مرضية',
-        paid: true,
-        attachmentRequired: true,
-        active: true,
-      ),
-    ],
-    balances: [
-      HrBalance(
-        leaveType: HrRef(id: 'lt1', code: 'ANN', name: 'إجازة اعتيادية'),
-        year: 2026,
-        entitledDays: '21',
-        carriedDays: '3',
-        usedDays: '7',
-        pendingDays: '2',
-        remainingDays: '17',
-        availableDays: '15',
-      ),
-      HrBalance(
-        leaveType: HrRef(id: 'lt2', code: 'SICK', name: 'إجازة مرضية'),
-        year: 2026,
-        entitledDays: '15',
-        carriedDays: '0',
-        usedDays: '1',
-        pendingDays: '0',
-        remainingDays: '14',
-        availableDays: '14',
-      ),
-    ],
-    permissions: HrPermissionUsage(
-      fromDate: '2026-10-01',
-      toDate: '2026-10-31',
-      usedMinutes: 90,
-      usedCount: 2,
-      maxMinutes: 240,
-      maxCount: 4,
-    ),
+  Future<HrHoursBalance> hoursBalance({
+    required DateTime from,
+    required DateTime to,
+  }) async => const HrHoursBalance(
+    days: 0,
+    requiredMinutes: 0,
+    workedMinutes: 0,
+    lateMinutes: 0,
+    extraMinutes: 0,
+    shortageMinutes: 0,
+    netMinutes: 0,
   );
+
+  // The form's choices; the day does not matter to the fake.
+  @override
+  Future<HrRequestOptions> requestOptions({DateTime? on}) async =>
+      const HrRequestOptions(
+        leaveTypes: [
+          HrLeaveType(
+            id: 'lt1',
+            code: 'ANN',
+            name: 'إجازة اعتيادية',
+            paid: true,
+            attachmentRequired: false,
+            active: true,
+          ),
+          HrLeaveType(
+            id: 'lt2',
+            code: 'SICK',
+            name: 'إجازة مرضية',
+            paid: true,
+            attachmentRequired: true,
+            active: true,
+          ),
+        ],
+        balances: [
+          HrBalance(
+            leaveType: HrRef(id: 'lt1', code: 'ANN', name: 'إجازة اعتيادية'),
+            year: 2026,
+            entitledDays: '21',
+            carriedDays: '3',
+            usedDays: '7',
+            pendingDays: '2',
+            remainingDays: '17',
+            availableDays: '15',
+          ),
+          HrBalance(
+            leaveType: HrRef(id: 'lt2', code: 'SICK', name: 'إجازة مرضية'),
+            year: 2026,
+            entitledDays: '15',
+            carriedDays: '0',
+            usedDays: '1',
+            pendingDays: '0',
+            remainingDays: '14',
+            availableDays: '14',
+          ),
+        ],
+        permissions: HrPermissionUsage(
+          fromDate: '2026-10-01',
+          toDate: '2026-10-31',
+          usedMinutes: 90,
+          usedCount: 2,
+          maxMinutes: 240,
+          maxCount: 4,
+        ),
+      );
 
   @override
   Future<List<HrRequest>> requests({DateTime? from, DateTime? to}) async => [
@@ -1764,6 +1981,24 @@ class _FakeHrRepository extends HrRepository {
 
 /// Presses the fingerprint until it fills and punches. Without [settle] it
 /// stops while a toast is still on screen, to read it.
+/// A day already closed: in at 8:04, out at 9:30.
+final _inAndOut = [
+  HrPunch(
+    id: 'in',
+    punchType: 'IN',
+    punchedAt: DateTime(2026, 10, 28, 8, 4),
+    dateTrx: '2026-10-28',
+    status: 'ACCEPTED',
+  ),
+  HrPunch(
+    id: 'out',
+    punchType: 'OUT',
+    punchedAt: DateTime(2026, 10, 28, 9, 30),
+    dateTrx: '2026-10-28',
+    status: 'ACCEPTED',
+  ),
+];
+
 Future<void> _holdToPunch(
   WidgetTester tester,
   Finder target, {

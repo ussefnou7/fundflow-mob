@@ -288,12 +288,13 @@ class PushNotificationService extends ChangeNotifier {
     }
   }
 
+  /// Displays the remote notification using Tavros as a fallback title.
   void _emit(RemoteMessage remote, {required bool opened}) {
     if (!_authenticated) return;
     final data = remote.data;
     _event = PushEvent(
       kind: data['kind'] ?? 'GENERAL',
-      title: remote.notification?.title ?? data['title'] ?? 'Monetizer',
+      title: remote.notification?.title ?? data['title'] ?? 'Tavros',
       message: remote.notification?.body ?? data['message'] ?? '',
       opened: opened,
       companyId: data['companyId'],

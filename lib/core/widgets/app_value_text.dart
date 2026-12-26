@@ -83,6 +83,9 @@ class _AppValueTextState extends State<AppValueText> {
     );
   }
 
+  static final _arabic = RegExp(r'[\u0600-\u06FF]');
+
+  /// Draws the figure, its smaller fraction and its unit on one baseline.
   Widget _line(
     String text,
     TextStyle base,
@@ -99,7 +102,10 @@ class _AppValueTextState extends State<AppValueText> {
       children: [
         Flexible(
           child: Directionality(
-            textDirection: TextDirection.ltr,
+            // «8:04 ص» reads right to left; plain figures keep their sign first.
+            textDirection: _arabic.hasMatch(text)
+                ? TextDirection.rtl
+                : TextDirection.ltr,
             child: Text.rich(
               TextSpan(
                 children: [

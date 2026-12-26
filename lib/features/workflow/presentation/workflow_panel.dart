@@ -73,10 +73,7 @@ class _WorkflowPanelState extends State<WorkflowPanel> {
   }
 
   Future<void> _act(WorkflowAction action) async {
-    final comment = await showAppSheet<String?>(
-      context,
-      builder: (_) => _WorkflowActionSheet(action: action),
-    );
+    final comment = await askWorkflowComment(context, action);
     if (comment == null || !mounted) return;
     setState(() {
       _busy = true;
@@ -205,26 +202,53 @@ class _WorkflowPanelState extends State<WorkflowPanel> {
           const SizedBox(height: 14),
           const Center(child: MonetizerLoader()),
         ] else ...[
-          if (_state!.steps.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            for (final step in _state!.steps) _WorkflowStepRow(step: step),
-          ],
-          if (_state!.history.isNotEmpty) ...[
-            Divider(height: 24, color: context.tokens.line),
-            const Text(
-              'سجل القرارات',
-              style: TextStyle(fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 6),
-            for (final decision in _state!.history)
-              _DecisionRow(decision: decision),
-          ],
+          if (_state!.steps.isNotEmpty) const SizedBox(height: 12),
+          WorkflowTrail(state: _state!),
           ..._actions(context),
         ],
       ],
     ),
   );
 }
+
+/// The chain's steps and the decisions taken so far, without any action.
+class WorkflowTrail extends StatelessWidget {
+  const WorkflowTrail({super.key, required this.state});
+
+  final WorkflowState state;
+
+  /// Lists the steps, then the decision log when there is one.
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final step in state.steps) _WorkflowStepRow(step: step),
+      if (state.history.isNotEmpty) ...[
+        Divider(height: 24, color: context.tokens.line),
+        const Text(
+          'سجل القرارات',
+          style: TextStyle(fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 6),
+        for (final decision in state.history) _DecisionRow(decision: decision),
+      ],
+    ],
+  );
+}
+
+/// Confirms a workflow action and returns its comment, or null when the user
+/// backs out. [subject] names the document being decided.
+Future<String?> askWorkflowComment(
+  BuildContext context,
+  WorkflowAction action, {
+  String? subject,
+}) => showAppSheet<String>(
+  context,
+  builder: (_) => _WorkflowActionSheet(action: action, subject: subject),
+);
+
+/// What the user reads on the button of a workflow action.
+String workflowActionLabel(WorkflowAction action) => _actionButtonLabel(action);
 
 class _WorkflowActionButton extends StatelessWidget {
   const _WorkflowActionButton({
@@ -378,9 +402,10 @@ class _DecisionRow extends StatelessWidget {
 }
 
 class _WorkflowActionSheet extends StatefulWidget {
-  const _WorkflowActionSheet({required this.action});
+  const _WorkflowActionSheet({required this.action, this.subject});
 
   final WorkflowAction action;
+  final String? subject;
 
   @override
   State<_WorkflowActionSheet> createState() => _WorkflowActionSheetState();
@@ -398,6 +423,7 @@ class _WorkflowActionSheetState extends State<_WorkflowActionSheet> {
   @override
   Widget build(BuildContext context) => AppSheetScaffold(
     title: _actionButtonLabel(widget.action),
+    subtitle: widget.subject,
     footer: AppSheetActions(
       primaryLabel: 'تأكيد ${_actionButtonLabel(widget.action)}',
       onPrimary: () {

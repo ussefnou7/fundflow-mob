@@ -3,6 +3,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/network/api_page.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/app_document.dart';
 import '../../../core/widgets/app_pagination.dart';
 import '../../../core/widgets/app_table.dart';
 import '../../../core/format/app_value.dart';
@@ -11,7 +12,8 @@ import '../../../core/widgets/app_screen.dart';
 import '../../../core/widgets/app_skeleton.dart';
 import '../../extracts/data/extract_repository.dart';
 import '../../extracts/domain/extract_models.dart';
-import '../../extracts/presentation/contractor_extract_screen.dart';
+import '../../extracts/presentation/extract_page.dart';
+import '../../extracts/presentation/extract_rows.dart';
 import '../data/settings_repository.dart';
 import '../domain/contractor_financial_detail.dart';
 
@@ -41,7 +43,6 @@ class _ContractorDetailScreenState extends State<ContractorDetailScreen> {
   static const _pageSize = 10;
   ContractorFinancialDetail? _detail;
   ApiPage<ContractorExtract> _extracts = ApiPage.empty(size: _pageSize);
-  String? _expandedId;
   Object? _error;
   int _page = 0;
   bool _loading = true;
@@ -112,7 +113,6 @@ class _ContractorDetailScreenState extends State<ContractorDetailScreen> {
       return AppScreen(
         title: 'حساب المقاول',
         onBack: widget.onBack,
-        backTooltip: 'العودة للمقاولين',
         onRefresh: _load,
         error: _error,
         onRetry: _load,
@@ -124,7 +124,6 @@ class _ContractorDetailScreenState extends State<ContractorDetailScreen> {
       title: detail.contractor.name,
       subtitle: '${detail.contractor.code} · ${detail.projectCount} مشروع',
       onBack: widget.onBack,
-      backTooltip: 'العودة للمقاولين',
       onRefresh: _load,
       error: _error,
       onRetry: _load,
@@ -175,21 +174,21 @@ class _ContractorDetailScreenState extends State<ContractorDetailScreen> {
             ),
           )
         else
-          for (final ContractorExtract extract in visible) ...[
-            RepaintBoundary(
-              child: ContractorExtractCard(
-                extract: extract,
-                expanded: _expandedId == extract.id,
-                showFinancials: true,
-                onToggle: () => setState(() {
-                  _expandedId = _expandedId == extract.id ? null : extract.id;
-                }),
-                onPrice: () {},
-                onReject: () {},
-              ),
-            ),
-            const SizedBox(height: 10),
-          ],
+          AppRecordList(
+            children: [
+              for (final extract in visible)
+                ExtractListRow(
+                  extract: extract,
+                  // Read only here; the extracts screen has the actions.
+                  onTap: () => openExtractPage(
+                    context,
+                    repository: widget.extracts!,
+                    extractId: extract.id,
+                  ),
+                ),
+            ],
+          ),
+        const SizedBox(height: 10),
         AppPagination(
           page: _page,
           size: _pageSize,

@@ -3,6 +3,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import '../../../core/time/server_clock.dart';
+import '../../../core/theme/app_theme.dart';
 import '../domain/crm_models.dart';
 import '../../../core/format/app_time.dart';
 
@@ -47,34 +48,40 @@ List<InspectionReportSection> inspectionReportSections(CrmInspection item) => [
   ),
 ];
 
+/// Exports the inspection using the same workspace colors as its preview.
 Future<Uint8List> inspectionReportPdf(
   CrmInspection item, {
   Uint8List? logo,
+  required AppTokens palette,
   PdfPageFormat format = PdfPageFormat.a4,
 }) async {
   final font = pw.Font.ttf(await rootBundle.load('assets/fonts/Cairo.ttf'));
   final document = pw.Document(title: 'معاينة - ${item.lead.name}');
-  const ink = PdfColor.fromInt(0xff173c32);
-  const brand = PdfColor.fromInt(0xff1f5748);
-  const line = PdfColor.fromInt(0xffd9e3dd);
-  const tint = PdfColor.fromInt(0xffeef4f0);
+  final ink = PdfColor.fromInt(palette.brandStrong.toARGB32());
+  final brand = PdfColor.fromInt(palette.brand.toARGB32());
+  final line = PdfColor.fromInt(palette.line.toARGB32());
+  final tint = PdfColor.fromInt(palette.wash.toARGB32());
 
+  // Styles the shared report text for its role on the page.
   pw.Widget text(String value, {double size = 10, PdfColor? color}) => pw.Text(
     value,
     style: pw.TextStyle(fontSize: size, color: color ?? PdfColors.black),
   );
 
+  // Separates each report section with room for its heading.
   pw.Widget heading(String value) => pw.Padding(
     padding: const pw.EdgeInsets.only(top: 8, bottom: 3),
     child: text(value, size: 12, color: ink),
   );
 
+  // Shades the label cells so they are distinct from the report values.
   pw.Widget cell(String value, {bool label = false}) => pw.Container(
     color: label ? tint : null,
     padding: const pw.EdgeInsets.symmetric(horizontal: 9, vertical: 5),
     child: text(value, color: label ? ink : null),
   );
 
+  // Renders inspection rows with the workspace border and label colors.
   pw.Widget table(List<(String, String?)> rows) => pw.Table(
     border: pw.TableBorder.all(color: line, width: .75),
     columnWidths: const {0: pw.FlexColumnWidth(31), 1: pw.FlexColumnWidth(69)},
@@ -99,7 +106,7 @@ Future<Uint8List> inspectionReportPdf(
         pw.Container(
           padding: const pw.EdgeInsets.only(bottom: 7),
           margin: const pw.EdgeInsets.only(bottom: 4),
-          decoration: const pw.BoxDecoration(
+          decoration: pw.BoxDecoration(
             border: pw.Border(bottom: pw.BorderSide(color: brand, width: 1.5)),
           ),
           child: pw.Column(

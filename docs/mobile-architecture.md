@@ -30,6 +30,25 @@ menu, so a phone user reaches it in one tap. `_WorkspaceShellState._leading`
 holds the order and `_WorkspaceDrawerState._groupFor` the groups. The shared
 plan is in the backend repository's `docs/navigation-menu.md`.
 
+## Going back
+
+No screen draws a back arrow (decided 25 Dec 2026). Going back is the phone's
+own back button or gesture, or a swipe inward from the leading edge.
+
+- The company bar (menu, company, notifications) is fixed on every page. It does
+  not hide while scrolling. Pages pushed with `AppPageRoute` open under it, in
+  the shell's own navigator, and go back through the route itself. Sheets and
+  the face camera use the root navigator, so they cover the bar.
+- Choosing a menu page, another company or a notification closes the open detail
+  pages. If the page on top holds unsaved entries, its question about leaving
+  shows instead and nothing else happens.
+- A record opened inside a shell page is wrapped in `AppRecordBack`
+  (`AppScreen.onBack` does it). Back closes the record first, then returns to
+  the previous page. A record on a hidden page never takes the back.
+- `AppUnsavedGuard` asks before leaving unsaved entries. It adds its own edge
+  swipe, because iOS turns the route's swipe off while leaving is guarded.
+- Sheets and the face camera keep their close button.
+
 ## Authorization
 
 The mobile app uses the same permission codes returned by the web context API.

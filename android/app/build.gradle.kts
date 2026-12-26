@@ -54,7 +54,7 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
-        manifestPlaceholders["appLabel"] = "Monetizer"
+        manifestPlaceholders["appLabel"] = "Tavros"
     }
 
     signingConfigs {
@@ -72,17 +72,17 @@ android {
             signingConfig = signingConfigs.getByName("release")
         }
         // Debug and profile install as a separate app (com.monetizer.app.dev,
-        // "Monetizer Dev"), so a test build sits next to the Google Play copy
+        // "Tavros Dev"), so a test build sits next to the Google Play copy
         // on the same phone instead of clashing with it.
         debug {
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-dev"
-            manifestPlaceholders["appLabel"] = "Monetizer Dev"
+            manifestPlaceholders["appLabel"] = "Tavros Dev"
         }
         getByName("profile") {
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-dev"
-            manifestPlaceholders["appLabel"] = "Monetizer Dev"
+            manifestPlaceholders["appLabel"] = "Tavros Dev"
         }
     }
 }

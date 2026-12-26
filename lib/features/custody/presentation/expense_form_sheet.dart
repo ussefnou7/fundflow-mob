@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/network/api_error.dart';
 import '../../../core/widgets/monetizer_loader.dart';
 import '../../../core/interaction/app_feedback.dart';
 import '../../../core/format/exact_decimal.dart';
@@ -68,7 +69,9 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
   String? _centerType;
   String? _centerId;
   String? _categoryId;
-  String? _subCategoryId;
+  // Null until the chosen centre's categories arrive.
+  List<ExpenseReference>? _categories;
+  int _categoryRequest = 0;
   String? _contractorId;
   String _evidenceType = 'INVOICE';
   // When the company takes invoices only from the cash invoice, only a
@@ -142,6 +145,29 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
     }
   }
 
+  // Loads what the chosen centre offers and drops a reply for an earlier centre.
+  Future<void> _selectCenter(String? centerId) async {
+    final request = ++_categoryRequest;
+    setState(() {
+      _centerId = centerId;
+      _categoryId = null;
+      _categories = null;
+      _error = null;
+    });
+    if (centerId == null) return;
+    try {
+      final categories = await widget.repository.expenseCategories(centerId);
+      if (!mounted || request != _categoryRequest) return;
+      setState(() => _categories = categories);
+    } catch (error) {
+      if (!mounted || request != _categoryRequest) return;
+      setState(() {
+        _categories = const [];
+        _error = error.toString();
+      });
+    }
+  }
+
   Future<void> _selectOwner(String? ownerId) async {
     setState(() {
       _ownerId = ownerId;
@@ -150,7 +176,8 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
       _centerType = null;
       _centerId = null;
       _categoryId = null;
-      _subCategoryId = null;
+      _categories = null;
+      _categoryRequest++;
       _contractorId = null;
       _loadingOwner = ownerId != null;
       _error = null;
@@ -235,7 +262,6 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
         centerType: options.costDetailsEnabled ? _centerType : null,
         evidenceType: _evidenceType,
         contractorId: _contractorId,
-        subCategoryId: options.costDetailsEnabled ? _subCategoryId : null,
         ownerId: widget.onBehalf ? _ownerId : null,
         invoicePaths: _invoices.map((image) => image.path).toList(),
       );
@@ -251,8 +277,24 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
           _error = error.toString();
           _busy = false;
         });
+        // The centre's categories changed after the form opened: offer the
+        // current ones and keep the refusal on screen. Nothing is resent.
+        if (error is ApiError &&
+            error.code == 'EXPENSE_CATEGORY_NOT_AVAILABLE') {
+          final refusal = _error;
+          await _selectCenter(_centerId);
+          if (mounted) setState(() => _error ??= refusal);
+        }
       }
     }
+  }
+
+  // Says why there is nothing to choose yet, or that the list is ready.
+  String get _categoryPlaceholder {
+    if (_centerId == null) return 'اختر مركز التكلفة أولًا';
+    final categories = _categories;
+    if (categories == null) return 'جارٍ تحميل البنود…';
+    return categories.isEmpty ? 'لا توجد بنود متاحة لهذا المركز' : 'اختر…';
   }
 
   /// The balance line under the amount: what is left after this item, or a
@@ -402,10 +444,10 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
                         ],
                         onChanged: _busy
                             ? null
-                            : (value) => setState(() {
+                            : (value) {
                                 _centerType = value;
-                                _centerId = null;
-                              }),
+                                _selectCenter(null);
+                              },
                       ),
                       const SizedBox(height: 12),
                     ],
@@ -423,42 +465,21 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
                               (options.costDetailsEnabled &&
                                   _centerType == null)
                           ? null
-                          : (value) => setState(() => _centerId = value),
+                          : _selectCenter,
                     ),
                     const SizedBox(height: 12),
                     _SelectField(
                       label: 'بند الصرف *',
                       value: _categoryId,
+                      placeholder: _categoryPlaceholder,
                       items: [
-                        for (final category in options.categories)
+                        for (final category in _categories ?? const [])
                           (category.id, category.name, category.code),
                       ],
-                      onChanged: _busy
+                      onChanged: _busy || (_categories?.isEmpty ?? true)
                           ? null
-                          : (value) => setState(() {
-                              _categoryId = value;
-                              _subCategoryId = null;
-                            }),
+                          : (value) => setState(() => _categoryId = value),
                     ),
-                    if (options.costDetailsEnabled &&
-                        options.subCategories.any(
-                          (item) => item.parentId == _categoryId,
-                        )) ...[
-                      const SizedBox(height: 12),
-                      _SelectField(
-                        label: 'البند الفرعي',
-                        value: _subCategoryId,
-                        required: false,
-                        items: [
-                          for (final item in options.subCategories)
-                            if (item.parentId == _categoryId)
-                              (item.id, item.name, item.code),
-                        ],
-                        onChanged: _busy
-                            ? null
-                            : (value) => setState(() => _subCategoryId = value),
-                      ),
-                    ],
                     const _GroupTitle('المستند'),
                     if (_cashInvoiceRequired)
                       Padding(
@@ -554,7 +575,6 @@ class _SelectField extends StatelessWidget {
     required this.items,
     required this.onChanged,
     this.placeholder = 'اختر…',
-    this.required = true,
   });
 
   final String label;
@@ -564,7 +584,6 @@ class _SelectField extends StatelessWidget {
   final List<(String, String, String)> items;
   final ValueChanged<String?>? onChanged;
   final String placeholder;
-  final bool required;
 
   @override
   Widget build(BuildContext context) {
@@ -582,9 +601,8 @@ class _SelectField extends StatelessWidget {
           ),
       ],
       onChanged: (value) => onChanged?.call(value),
-      validator: required
-          ? (value) => value == null || value.isEmpty ? 'هذا الحقل مطلوب' : null
-          : null,
+      validator: (value) =>
+          value == null || value.isEmpty ? 'هذا الحقل مطلوب' : null,
     );
   }
 }

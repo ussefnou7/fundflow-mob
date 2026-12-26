@@ -349,7 +349,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('فريق المشروع'), findsOneWidget);
-    await tester.tap(find.byTooltip('العودة للخطط'));
+    await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.text('فريق المشروع'), findsNothing);
     expect(find.text('خطط المشاريع'), findsOneWidget);

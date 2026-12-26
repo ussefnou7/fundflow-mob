@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../theme/app_text.dart';
 import '../theme/app_theme.dart';
+import 'app_edge_back.dart';
 import 'app_sheet.dart';
 import 'app_text_field.dart';
 
@@ -337,4 +338,42 @@ class _ReasonSheetState extends State<_ReasonSheet> {
       ),
     );
   }
+}
+
+/// Asks before leaving a page whose entries are not saved. Saving closes the
+/// page with [Navigator.pop], which this never stops.
+class AppUnsavedGuard extends StatelessWidget {
+  // Guards [child] only while [changed] is true.
+  const AppUnsavedGuard({
+    super.key,
+    required this.changed,
+    required this.child,
+  });
+
+  final bool changed;
+  final Widget child;
+
+  /// Catches the back button and the back gesture alike.
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !changed,
+    onPopInvokedWithResult: (didPop, _) async {
+      if (didPop) return;
+      final leave = await showAppConfirm(
+        context,
+        title: 'الخروج دون حفظ',
+        message: 'لم تُحفظ البيانات التي أدخلتها. هل تريد الخروج؟',
+        confirmLabel: 'خروج دون حفظ',
+        cancelLabel: 'متابعة الإدخال',
+        danger: true,
+      );
+      if (leave && context.mounted) Navigator.pop(context);
+    },
+    // iOS turns its own edge swipe off while leaving needs an answer.
+    child: AppEdgeBack(
+      enabled: changed,
+      onBack: () => Navigator.maybePop(context),
+      child: child,
+    ),
+  );
 }

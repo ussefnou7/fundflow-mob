@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../core/navigation/app_page_route.dart';
+import '../../../core/navigation/app_record_back.dart';
 import '../../../core/widgets/monetizer_loader.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_buttons.dart';
@@ -274,17 +275,6 @@ class _LeadFileScreenState extends State<LeadFileScreen> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
               children: [
-                if (widget.onBack != null) ...[
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: TextButton.icon(
-                      onPressed: widget.onBack,
-                      icon: const Icon(LucideIcons.arrowRight, size: 17),
-                      label: const Text('العملاء'),
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                ],
                 PageHeader(
                   title: lead.name,
                   subtitle: crmLeadStatusLabels[lead.status] ?? lead.status,
@@ -317,6 +307,8 @@ class _LeadFileScreenState extends State<LeadFileScreen> {
               ],
             ),
           );
+    final onBack = widget.onBack;
+    if (onBack != null) return AppRecordBack(onBack: onBack, child: content);
     if (widget.embedded) return content;
     return AppDetailScaffold(title: 'ملف العميل', body: content);
   }

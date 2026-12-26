@@ -18,6 +18,8 @@ Future<T?> showAppSheet<T>(
   return showModalBottomSheet<T>(
     context: context,
     isScrollControlled: true,
+    // Over the company bar too, not only over the page under it.
+    useRootNavigator: true,
     useSafeArea: true,
     isDismissible: dismissible,
     enableDrag: dismissible,

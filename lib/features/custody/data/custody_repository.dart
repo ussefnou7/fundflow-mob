@@ -140,6 +140,14 @@ class CustodyRepository {
     );
   }
 
+  /// The categories [centerId] offers a custody expense, for entry and review.
+  Future<List<ExpenseReference>> expenseCategories(String centerId) async =>
+      offeredCategories(
+        requireList(
+          await _client.get('/custody/expenses/categories?centerId=$centerId'),
+        ),
+      );
+
   Future<LedgerItem> expense(String id) async => LedgerItem.fromExpense(
     requireMap(await _client.get('/custody/expenses/$id')),
   );
@@ -221,7 +229,6 @@ class CustodyRepository {
     String? note,
     String? centerType,
     String? contractorId,
-    String? subCategoryId,
     String? ownerId,
     List<String> invoicePaths = const [],
   }) async {
@@ -238,7 +245,6 @@ class CustodyRepository {
         'centerType': centerType,
         'evidenceType': evidenceType,
         'contractorId': evidenceType == 'CONTRACTOR' ? contractorId : null,
-        'subCategoryId': subCategoryId,
         'ownerId': ownerId,
       },
       filePartName: 'invoices',

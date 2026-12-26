@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../navigation/app_record_back.dart';
 import '../network/app_error_text.dart';
 import '../theme/app_text.dart';
 import '../theme/app_theme.dart';
@@ -35,12 +36,15 @@ class AppTab<T> {
   final int count;
 }
 
-/// The one screen frame. The workspace bar above it (menu | company | bell,
-/// with back on inner pages) belongs to the shell; this lays out everything
+/// The one screen frame. The workspace bar above it (menu | company | bell)
+/// belongs to the shell; this lays out everything
 /// under it in a fixed order and owns refresh, the first-load error and the
 /// keyboard inset:
 ///
 /// title card → hero → quick actions → tabs → inline error → body.
+///
+/// It has no page background of its own. A page pushed with a route covers the
+/// shell, so it must use [AppDetailScaffold]; this one would show on black.
 class AppScreen extends StatelessWidget {
   const AppScreen({
     super.key,
@@ -49,7 +53,6 @@ class AppScreen extends StatelessWidget {
     this.subtitle,
     this.actions = const [],
     this.onBack,
-    this.backTooltip = 'رجوع',
     this.notice,
     this.hero,
     this.quickActions = const [],
@@ -67,10 +70,9 @@ class AppScreen extends StatelessWidget {
   /// Up to two icon buttons at the end of the title card.
   final List<Widget> actions;
 
-  /// For a record opened inside a screen (not a shell page): a small back
-  /// arrow at the start of the title row.
+  /// For a record opened inside a screen (not a shell page): what the phone's
+  /// back button and the edge swipe do. No arrow is drawn.
   final VoidCallback? onBack;
-  final String backTooltip;
   final RefreshCallback onRefresh;
 
   /// A short notice above the hero, such as «آخر بيانات محفوظة».
@@ -99,17 +101,11 @@ class AppScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final hero = this.hero;
     final blocking = error != null && hero == null;
-    return AppRefreshPage(
+    final page = AppRefreshPage(
       onRefresh: onRefresh,
       buildAll: buildAll,
       children: [
-        AppScreenTitle(
-          title: title,
-          subtitle: subtitle,
-          actions: actions,
-          onBack: onBack,
-          backTooltip: backTooltip,
-        ),
+        AppScreenTitle(title: title, subtitle: subtitle, actions: actions),
         const SizedBox(height: AppSpace.sm),
         if (blocking)
           AppErrorPanel(error: error, onRetry: onRetry ?? onRefresh)
@@ -138,6 +134,9 @@ class AppScreen extends StatelessWidget {
         ],
       ],
     );
+    final onBack = this.onBack;
+    if (onBack == null) return page;
+    return AppRecordBack(onBack: onBack, child: page);
   }
 }
 
@@ -149,17 +148,11 @@ class AppScreenTitle extends StatelessWidget {
     required this.title,
     this.subtitle,
     this.actions = const [],
-    this.onBack,
-    this.backTooltip = 'رجوع',
   });
 
   final String title;
   final String? subtitle;
   final List<Widget> actions;
-
-  /// A small back arrow inside the row, never a row of its own.
-  final VoidCallback? onBack;
-  final String backTooltip;
 
   @override
   Widget build(BuildContext context) {
@@ -168,7 +161,7 @@ class AppScreenTitle extends StatelessWidget {
       width: double.infinity,
       constraints: const BoxConstraints(minHeight: 52),
       padding: EdgeInsetsDirectional.fromSTEB(
-        onBack == null ? AppSpace.md : AppSpace.xs,
+        AppSpace.md,
         AppSpace.xs,
         AppSpace.xs,
         AppSpace.xs,
@@ -187,22 +180,6 @@ class AppScreenTitle extends StatelessWidget {
       ),
       child: Row(
         children: [
-          if (onBack != null) ...[
-            IconButton(
-              tooltip: backTooltip,
-              onPressed: onBack,
-              visualDensity: VisualDensity.compact,
-              style: IconButton.styleFrom(
-                backgroundColor: tokens.sunken,
-                minimumSize: const Size(36, 36),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(AppRadius.md),
-                ),
-              ),
-              icon: Icon(LucideIcons.arrowRight, size: 18, color: tokens.ink),
-            ),
-            const SizedBox(width: AppSpace.xs),
-          ],
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -255,17 +232,20 @@ class AppQuickActions extends StatelessWidget {
   );
 }
 
+/// One quick action: a low button with its icon beside the label, so the
+/// summary card above it stays the first thing read.
 class AppActionTile extends StatelessWidget {
   const AppActionTile({super.key, required this.action});
 
   final AppQuickAction action;
 
+  /// Fills only the primary action with the brand.
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     final primary = action.primary;
     final onTap = action.onTap;
-    final radius = BorderRadius.circular(AppRadius.xl);
+    final radius = BorderRadius.circular(AppRadius.lg);
     return AppPressScale(
       enabled: onTap != null,
       scale: .97,
@@ -283,37 +263,32 @@ class AppActionTile extends StatelessWidget {
                   onTap();
                 },
           borderRadius: radius,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(6, 12, 6, 10),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: primary
-                        ? Colors.white.withValues(alpha: .14)
-                        : tokens.wash,
-                    borderRadius: BorderRadius.circular(AppRadius.lg - 1),
-                  ),
-                  child: Icon(
-                    action.icon,
-                    size: 20,
-                    color: primary ? Colors.white : tokens.brand,
-                  ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              // A long label shrinks a little rather than losing its end.
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      action.icon,
+                      size: 18,
+                      color: primary ? Colors.white : tokens.brand,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      action.label,
+                      style: context.text.label.copyWith(
+                        fontSize: 13,
+                        color: primary ? Colors.white : tokens.ink,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 7),
-                Text(
-                  action.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.text.label.copyWith(
-                    fontSize: 12,
-                    color: primary ? Colors.white : tokens.ink,
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),
@@ -637,8 +612,8 @@ class AppSectionHeader extends StatelessWidget {
 }
 
 /// The frame of a page pushed over the workspace (a record's details): one
-/// light row with a small back arrow, the title and up to two actions, then
-/// the page. Swipe-back and Android back come from the route itself.
+/// light row with the title and up to two actions, then the page. There is no
+/// back arrow: the edge swipe and Android back come from the route itself.
 class AppDetailScaffold extends StatelessWidget {
   const AppDetailScaffold({
     super.key,
@@ -646,6 +621,7 @@ class AppDetailScaffold extends StatelessWidget {
     required this.body,
     this.subtitle,
     this.actions = const [],
+    this.footer,
   });
 
   final String title;
@@ -653,10 +629,14 @@ class AppDetailScaffold extends StatelessWidget {
   final List<Widget> actions;
   final Widget body;
 
+  /// Actions fixed under the page, such as approve and reject, so they stay
+  /// in reach however long the record is.
+  final Widget? footer;
+
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    return Scaffold(
+    final page = Scaffold(
       backgroundColor: tokens.canvas,
       body: SafeArea(
         bottom: false,
@@ -675,23 +655,6 @@ class AppDetailScaffold extends StatelessWidget {
                   ),
                   child: Row(
                     children: [
-                      IconButton(
-                        tooltip: 'رجوع',
-                        onPressed: () => Navigator.maybePop(context),
-                        style: IconButton.styleFrom(
-                          backgroundColor: Colors.white,
-                          minimumSize: const Size(40, 40),
-                          side: BorderSide(color: tokens.line),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(AppRadius.md),
-                          ),
-                        ),
-                        icon: Icon(
-                          LucideIcons.arrowRight,
-                          size: 18,
-                          color: tokens.ink,
-                        ),
-                      ),
                       const SizedBox(width: AppSpace.xs),
                       Expanded(
                         child: Column(
@@ -729,9 +692,26 @@ class AppDetailScaffold extends StatelessWidget {
               ),
             ),
             Expanded(child: body),
+            if (footer != null)
+              Container(
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  border: Border(top: BorderSide(color: tokens.line)),
+                ),
+                child: SafeArea(
+                  top: false,
+                  minimum: const EdgeInsets.only(bottom: 12),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                    child: footer,
+                  ),
+                ),
+              ),
           ],
         ),
       ),
     );
+    // Screen readers have no arrow to find, so their dismiss gesture goes back.
+    return Semantics(onDismiss: () => Navigator.maybePop(context), child: page);
   }
 }

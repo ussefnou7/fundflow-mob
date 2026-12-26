@@ -243,8 +243,6 @@ class _MyBoardScreenState extends State<MyBoardScreen> {
         AppMetric(
           'الوردية',
           AppValue.text('من ${_clock(a.shiftStart)} إلى ${_clock(a.shiftEnd)}'),
-          icon: LucideIcons.clock,
-          tone: AppTone.success,
           onTap: open,
         ),
       ],
@@ -525,8 +523,6 @@ Widget _liquidityHero(Liquidity l, String today, ValueChanged<String> onOpen) {
         AppMetric(
           'العهد لدى الموظفين',
           _boardMoney(first(l.custody!.balances)),
-          icon: LucideIcons.wallet,
-          tone: AppTone.success,
           note: '${l.custody!.holders} عهدة نشطة',
           onTap: () => onOpen(BoardTargets.aggregateCustody),
         ),
@@ -534,8 +530,6 @@ Widget _liquidityHero(Liquidity l, String today, ValueChanged<String> onOpen) {
         AppMetric(
           'مصروفات العهد',
           _boardMoney(first(l.monthCustodyExpenses!)),
-          icon: LucideIcons.receipt,
-          tone: AppTone.success,
           note: month == null || day == null
               ? null
               : '${_months[month - 1]} حتى يوم $day',

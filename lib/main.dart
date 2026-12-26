@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'app/app.dart';
 import 'core/cache/last_seen_cache.dart';
 import 'core/network/api_client.dart';
+import 'core/theme/app_theme.dart';
 import 'features/auth/application/auth_controller.dart';
 import 'features/auth/data/auth_repository.dart';
 import 'features/auth/data/biometric_auth_coordinator.dart';
@@ -100,6 +101,7 @@ Future<void> main() async {
 class _BootstrapFailureApp extends StatelessWidget {
   const _BootstrapFailureApp();
 
+  /// Shows connection setup errors using the app identity before a tenant loads.
   @override
   Widget build(BuildContext context) {
     return const MaterialApp(
@@ -107,7 +109,7 @@ class _BootstrapFailureApp extends StatelessWidget {
       home: Directionality(
         textDirection: TextDirection.rtl,
         child: Scaffold(
-          backgroundColor: Color(0xFF173E36),
+          backgroundColor: AppTokens.brownStrong,
           body: SafeArea(
             child: Center(
               child: Padding(

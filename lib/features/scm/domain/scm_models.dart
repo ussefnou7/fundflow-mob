@@ -30,6 +30,31 @@ class ScmRef {
   final String? code;
 }
 
+/// An active warehouse to pick. Only a cost centre's warehouse names its
+/// centre; the main warehouse has none.
+class ScmWarehouseOption extends ScmRef {
+  const ScmWarehouseOption({
+    required super.id,
+    required super.name,
+    super.code,
+    this.costCenterId,
+  });
+
+  // Reads one warehouse of the SCM options.
+  factory ScmWarehouseOption.fromJson(Map<dynamic, dynamic> json) {
+    final warehouse = ScmRef.fromJson(json);
+    final center = json['costCenter'];
+    return ScmWarehouseOption(
+      id: warehouse.id,
+      name: warehouse.name,
+      code: warehouse.code,
+      costCenterId: center is Map ? center['id']?.toString() : null,
+    );
+  }
+
+  final String? costCenterId;
+}
+
 enum ScmDocumentKind { requests, orders, receipts, cashPurchases }
 
 extension ScmDocumentKindApi on ScmDocumentKind {
@@ -166,6 +191,14 @@ class ScmDocumentDetail {
     this.receiver,
     this.requestedBy,
     this.receivedBy,
+    this.buyer,
+    this.purchasedBy,
+    this.costCenter,
+    this.category,
+    this.supplierName,
+    this.orderNo,
+    this.invoiceNo,
+    this.rejectionReason,
   });
 
   factory ScmDocumentDetail.fromJson(Map<String, dynamic> json) {
@@ -206,6 +239,15 @@ class ScmDocumentDetail {
       receivedBy: json['receivedBy'] == null
           ? null
           : ScmRef.fromJson(json['receivedBy']),
+      buyer: _optionalRef(json['buyer']),
+      purchasedBy: _optionalRef(json['purchasedBy']),
+      costCenter: _optionalRef(json['costCenter']),
+      category: _optionalRef(json['category']),
+      supplierName:
+          person(json['supplier']) ?? json['supplierName']?.toString(),
+      orderNo: json['orderNo']?.toString(),
+      invoiceNo: json['invoiceNo']?.toString(),
+      rejectionReason: json['rejectionReason']?.toString(),
       version: (json['version'] as num?)?.toInt() ?? 0,
       lines: (json['lines'] as List? ?? const [])
           .whereType<Map>()
@@ -223,21 +265,39 @@ class ScmDocumentDetail {
   final String? party, notes, total, transportCost, currency;
   final String? needDate, deliveryDate, supplierDeliveryNo;
   final ScmRef? supplier, receiver, requestedBy, receivedBy;
+  final ScmRef? buyer, purchasedBy, costCenter, category;
+
+  /// The registered supplier's name, or the one typed on a cash invoice.
+  final String? supplierName;
+  final String? orderNo, invoiceNo, rejectionReason;
   final bool pricesVisible;
 }
 
+/// Reads a reference the server may leave out, keeping null for "none".
+ScmRef? _optionalRef(dynamic value) =>
+    value == null ? null : ScmRef.fromJson(value);
+
 class ScmMaterialUnit {
-  const ScmMaterialUnit({required this.id, required this.name, this.code});
+  const ScmMaterialUnit({
+    required this.id,
+    required this.name,
+    this.code,
+    this.conversionToBase = '1',
+  });
 
   factory ScmMaterialUnit.fromJson(Map<String, dynamic> json) =>
       ScmMaterialUnit(
         id: json['id']?.toString() ?? '',
         name: json['name']?.toString() ?? '—',
         code: json['code']?.toString(),
+        conversionToBase: json['conversionToBase']?.toString() ?? '1',
       );
 
   final String id, name;
   final String? code;
+
+  /// How many base units one of this unit holds; the base unit itself is 1.
+  final String conversionToBase;
 }
 
 class ScmMaterial {
@@ -347,7 +407,7 @@ class ScmCatalogMaterial {
             ScmMaterialConversion(
               id: unit.id,
               unit: ScmRef(id: unit.id, code: unit.code, name: unit.name),
-              conversionToBase: '1',
+              conversionToBase: unit.conversionToBase,
               version: 0,
             ),
         ],
@@ -368,13 +428,12 @@ class ScmOptions {
     required this.materials,
     this.members = const [],
     this.suppliers = const [],
-    this.expenseCategories = const [],
   });
 
   factory ScmOptions.fromJson(Map<String, dynamic> json) => ScmOptions(
     warehouses: (json['warehouses'] as List? ?? const [])
         .whereType<Map>()
-        .map((item) => ScmRef.fromJson(item))
+        .map(ScmWarehouseOption.fromJson)
         .toList(growable: false),
     materials: (json['materials'] as List? ?? const [])
         .whereType<Map>()
@@ -382,12 +441,11 @@ class ScmOptions {
         .toList(growable: false),
     members: _scmRefs(json['members']),
     suppliers: _scmRefs(json['suppliers']),
-    expenseCategories: _scmRefs(json['expenseCategories']),
   );
 
-  final List<ScmRef> warehouses;
+  final List<ScmWarehouseOption> warehouses;
   final List<ScmMaterial> materials;
-  final List<ScmRef> members, suppliers, expenseCategories;
+  final List<ScmRef> members, suppliers;
 }
 
 List<ScmRef> _scmRefs(dynamic value) => (value as List? ?? const [])
@@ -424,6 +482,7 @@ class ScmDirectoryEntry {
     required this.name,
     required this.active,
     this.subtitle,
+    this.costCenterId,
   });
 
   factory ScmDirectoryEntry.fromJson(
@@ -449,10 +508,14 @@ class ScmDirectoryEntry {
       name: json['name']?.toString() ?? '—',
       active: json['active'] != false,
       subtitle: details.isEmpty ? null : details.join(' · '),
+      costCenterId: costCenter.id.isEmpty ? null : costCenter.id,
     );
   }
 
   final String id, code, name;
   final bool active;
   final String? subtitle;
+
+  /// The centre a warehouse serves; null for the main one and for suppliers.
+  final String? costCenterId;
 }

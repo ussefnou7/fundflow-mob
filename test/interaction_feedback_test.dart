@@ -8,6 +8,7 @@ import 'package:fundflow_mob/features/custody/presentation/custody_widgets.dart'
 void main() {
   setUpAll(_loadFonts);
 
+  // Verifies the reduced-motion loader remains accessible while saving.
   testWidgets('primary actions provide haptics and explicit save states', (
     tester,
   ) async {
@@ -94,11 +95,10 @@ void main() {
     );
     expect(find.text('جارٍ الحفظ…'), findsOneWidget);
     expect(find.text('تم الحفظ'), findsOneWidget);
-    final image = tester.widget<Image>(find.byType(Image));
-    await tester.runAsync(
-      () => precacheImage(image.image, tester.element(find.byType(Image))),
+    expect(
+      tester.widget<Icon>(find.byIcon(Icons.refresh)).semanticLabel,
+      'جارٍ التحميل',
     );
-    await tester.pump();
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/phase2_touch_feedback_390x844.png'),

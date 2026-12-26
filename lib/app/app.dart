@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import '../core/widgets/monetizer_loader.dart';
+import '../core/widgets/tavros_logo.dart';
 import '../core/theme/app_theme.dart';
 import '../features/auth/application/auth_controller.dart';
 import '../features/auth/presentation/login_screen.dart';
@@ -78,11 +79,15 @@ class _FundFlowAppState extends State<FundFlowApp> with WidgetsBindingObserver {
     }
   }
 
+  /// Renders the app with the active Tavros or tenant palette.
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: Listenable.merge([authController, workspaceController]),
       builder: (context, _) {
+        final workspaceTheme = authController.status == AuthStatus.authenticated
+            ? workspaceController.context?.theme
+            : null;
         return MaterialApp(
           key: ValueKey(
             authController.status == AuthStatus.authenticated
@@ -90,7 +95,7 @@ class _FundFlowAppState extends State<FundFlowApp> with WidgetsBindingObserver {
                 : authController.status.name,
           ),
           debugShowCheckedModeBanner: false,
-          title: 'Monetizer',
+          title: 'Tavros',
           locale: const Locale('ar'),
           supportedLocales: const [Locale('ar')],
           localizationsDelegates: const [
@@ -105,14 +110,12 @@ class _FundFlowAppState extends State<FundFlowApp> with WidgetsBindingObserver {
                 child ?? const SizedBox.shrink(),
                 if (_obscured)
                   const Positioned.fill(
-                    child: ColoredBox(color: AppColors.petrolDark),
+                    child: ColoredBox(color: AppTokens.brownStrong),
                   ),
               ],
             ),
           ),
-          theme: AppTheme.light(
-            workspaceController.context?.theme ?? FundFlowBrand.evergreen,
-          ),
+          theme: AppTheme.light(workspaceTheme ?? FundFlowBrand.brown),
           home: Builder(
             builder: (context) {
               return switch (authController.status) {
@@ -140,30 +143,20 @@ class _FundFlowAppState extends State<FundFlowApp> with WidgetsBindingObserver {
 class _BootScreen extends StatelessWidget {
   const _BootScreen();
 
+  /// Shows the gold Tavros mark while the app opens.
   @override
   Widget build(BuildContext context) {
     return const Scaffold(
-      backgroundColor: AppColors.petrolDark,
+      backgroundColor: AppTokens.brownStrong,
       body: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            SizedBox(
-              width: 132,
-              child: ColorFiltered(
-                colorFilter: ColorFilter.mode(Colors.white, BlendMode.srcIn),
-                child: Image(
-                  image: AssetImage('assets/images/monetizer-logo.png'),
-                ),
-              ),
-            ),
-            SizedBox(height: 26),
+            TavrosLogo(width: 220),
+            SizedBox(height: 32),
             MonetizerLoader(),
             SizedBox(height: 18),
-            Text(
-              'جارٍ تحميل Monetizer…',
-              style: TextStyle(color: Colors.white),
-            ),
+            Text('جارٍ تحميل Tavros…', style: TextStyle(color: Colors.white)),
           ],
         ),
       ),
@@ -176,10 +169,11 @@ class _BootErrorScreen extends StatelessWidget {
 
   final AuthController controller;
 
+  /// Shows the startup error against the platform palette.
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.petrolDark,
+      backgroundColor: AppTokens.brownStrong,
       body: SafeArea(
         child: Center(
           child: Padding(

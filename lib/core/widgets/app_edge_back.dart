@@ -39,6 +39,7 @@ class _AppEdgeBackState extends State<AppEdgeBack> {
             child: Semantics(
               label: 'رجوع',
               button: true,
+              onTap: widget.onBack,
               child: GestureDetector(
                 behavior: HitTestBehavior.translucent,
                 onHorizontalDragStart: (_) => _inwardDistance = 0,

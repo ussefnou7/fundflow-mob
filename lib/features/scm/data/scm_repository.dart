@@ -1,5 +1,6 @@
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_error.dart';
+import '../../custody/domain/custody_models.dart';
 import '../domain/scm_models.dart';
 import 'quotation_repository.dart';
 
@@ -11,13 +12,22 @@ class ScmRepository {
   /// The quotations on estimate items, through the same company-scoped client.
   QuotationRepository get quotations => QuotationRepository(_client);
 
+  /// One page of a document type, narrowed on the server by status and
+  /// warehouse when given.
   Future<ScmPage<ScmDocumentSummary>> documents(
     ScmDocumentKind kind, {
     int page = 0,
     int size = 20,
+    String? status,
+    String? warehouseId,
   }) async {
     final query = Uri(
-      queryParameters: {'page': '$page', 'size': '$size'},
+      queryParameters: {
+        'page': '$page',
+        'size': '$size',
+        'status': ?status,
+        'warehouseId': ?warehouseId,
+      },
     ).query;
     final json = requireMap(await _client.get('${kind.path}?$query'));
     return ScmPage(
@@ -60,17 +70,23 @@ class ScmRepository {
         .toList(growable: false);
   }
 
-  /// Every active unit. The endpoint answers in pages of at most 100.
-  Future<List<ScmRef>> units() async {
-    final units = <ScmRef>[];
+  /// Every active unit.
+  Future<List<ScmRef>> units() => _everyActive('/settings/units');
+
+  /// Every active cost centre of the open company; needs SETTINGS_VIEW.
+  Future<List<ScmRef>> costCenters() => _everyActive('/settings/cost-centers');
+
+  /// Reads a settings list to its end; it answers in pages of at most 100.
+  Future<List<ScmRef>> _everyActive(String path) async {
+    final records = <ScmRef>[];
     for (var page = 0; ; page++) {
       final body = requireMap(
-        await _client.get('/settings/units?active=true&page=$page&size=100'),
+        await _client.get('$path?active=true&page=$page&size=100'),
       );
       final items = (body['items'] as List? ?? const []).whereType<Map>();
-      units.addAll(items.map(ScmRef.fromJson));
-      final total = (body['total'] as num?)?.toInt() ?? units.length;
-      if (items.isEmpty || units.length >= total) return units;
+      records.addAll(items.map(ScmRef.fromJson));
+      final total = (body['total'] as num?)?.toInt() ?? records.length;
+      if (items.isEmpty || records.length >= total) return records;
     }
   }
 
@@ -258,6 +274,16 @@ class ScmRepository {
     });
   }
 
+  /// The categories [centerId] offers a cash invoice: the custody's own list,
+  /// since the invoice is paid from the buyer's custody.
+  Future<List<ExpenseReference>> cashPurchaseCategories(
+    String centerId,
+  ) async => offeredCategories(
+    requireList(
+      await _client.get('/custody/expenses/categories?centerId=$centerId'),
+    ),
+  );
+
   Future<ScmDocumentDetail> createCashPurchase({
     required String warehouseId,
     required String date,
@@ -318,6 +344,48 @@ class ScmRepository {
             return ScmStockBalance.fromJson(Map<String, dynamic>.from(item));
           })
           .toList(growable: false);
+
+  /// Adds a supplier to the open company; needs SCM_SUPPLIERS_MANAGE.
+  Future<void> createSupplier({
+    required String code,
+    required String name,
+    String contactName = '',
+    String phone = '',
+    String taxNo = '',
+    String commercialNo = '',
+    String address = '',
+    String notes = '',
+  }) async => requireMap(
+    await _client.postJson('/scm/suppliers', {
+      'code': code.trim(),
+      'name': name.trim(),
+      'contactName': _orNull(contactName),
+      'phone': _orNull(phone),
+      'taxNo': _orNull(taxNo),
+      'commercialNo': _orNull(commercialNo),
+      'address': _orNull(address),
+      'notes': _orNull(notes),
+    }),
+  );
+
+  /// Adds a cost centre's warehouse; needs SCM_SETTINGS_MANAGE. An empty code
+  /// or name takes the centre's own.
+  Future<void> createWarehouse({
+    required String costCenterId,
+    String code = '',
+    String name = '',
+    String? keeperId,
+  }) async => requireMap(
+    await _client.postJson('/scm/warehouses', {
+      'costCenterId': costCenterId,
+      'code': _orNull(code),
+      'name': _orNull(name),
+      'keeperId': keeperId,
+    }),
+  );
+
+  /// An optional field left blank is sent as empty, not as spaces.
+  String? _orNull(String text) => text.trim().isEmpty ? null : text.trim();
 
   Future<List<ScmDirectoryEntry>> directory(ScmDirectoryKind kind) async {
     final path = kind == ScmDirectoryKind.warehouses

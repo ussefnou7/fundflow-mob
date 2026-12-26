@@ -80,7 +80,8 @@ class _HrRequestsScreenState extends State<HrRequestsScreen> {
       if (!mounted) return;
       setState(() {
         _loaded = true;
-        _requests = (results.first as List<HrRequest>)
+        // Copied before sorting: the empty default list cannot be modified.
+        _requests = [...results.first as List<HrRequest>]
           ..sort(
             (a, b) => (b.createdAt ?? DateTime(0)).compareTo(
               a.createdAt ?? DateTime(0),
@@ -88,7 +89,7 @@ class _HrRequestsScreenState extends State<HrRequestsScreen> {
           );
         _options = results[1] as HrRequestOptions?;
         if (widget.showTeam) {
-          _teamRequests = (results[2] as List<HrRequest>)
+          _teamRequests = [...results[2] as List<HrRequest>]
             ..sort((a, b) {
               final pending =
                   (b.status == 'PENDING' ? 1 : 0) -
@@ -169,6 +170,7 @@ class _HrRequestsScreenState extends State<HrRequestsScreen> {
                 'PERMISSION',
                 'MISSION',
                 'ATTENDANCE_CORRECTION',
+                'OVERTIME',
               ])
                 AppSelectOption(value: type, label: requestTypeLabel(type)),
             ],

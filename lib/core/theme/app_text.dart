@@ -66,13 +66,14 @@ class AppTypography {
     fontFeatures: tabular,
   );
 
-  /// The large figure of a hero card.
-  TextStyle get display => const TextStyle(
+  /// The one large figure of a screen's summary card.
+  TextStyle get display => TextStyle(
     fontFamily: 'Cairo',
-    fontSize: 36,
-    height: 1.25,
+    fontSize: 32,
+    height: 1.3,
     fontWeight: FontWeight.w800,
-    letterSpacing: -1,
+    letterSpacing: -.6,
+    color: _tokens.ink,
     fontFeatures: tabular,
   );
 }
@@ -103,14 +104,5 @@ extension AppToneColors on AppTone {
     AppTone.danger => AppTokens.dangerTint,
     AppTone.info => AppTokens.infoTint,
     AppTone.snag => AppTokens.snagTint,
-  };
-
-  /// The same meaning, readable on the dark brand gradient of a hero card.
-  Color get onDark => switch (this) {
-    AppTone.brand || AppTone.neutral => const Color(0xB8FFFFFF),
-    AppTone.success => const Color(0xFF8FE0B4),
-    AppTone.warning => const Color(0xFFF5C38A),
-    AppTone.danger || AppTone.snag => const Color(0xFFFFA8A0),
-    AppTone.info => const Color(0xFFB9D3F5),
   };
 }

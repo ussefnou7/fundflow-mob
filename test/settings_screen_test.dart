@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fundflow_mob/core/navigation/app_record_back.dart';
 import 'package:fundflow_mob/core/network/api_client.dart';
 import 'package:fundflow_mob/core/network/api_page.dart';
 import 'package:fundflow_mob/core/network/statement_page.dart';
@@ -87,7 +88,7 @@ void main() {
 
     await tester.tap(find.text('مشروع العاصمة'));
     await tester.pumpAndSettle();
-    expect(find.byTooltip('العودة لمراكز التكلفة'), findsOneWidget);
+    expect(find.byType(AppRecordBack), findsOneWidget);
     expect(find.byTooltip('تعديل مركز التكلفة'), findsOneWidget);
     // The client statement opens first, behind its summary card.
     expect(find.text('مستحق على العميل'), findsOneWidget);
@@ -115,7 +116,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('opens contractor account with expandable extracts', (
+  testWidgets('opens contractor account and reads one of its extracts', (
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
@@ -149,12 +150,14 @@ void main() {
     await tester.tap(find.text('بيومي'));
     await tester.pumpAndSettle();
 
-    expect(find.byTooltip('العودة للمقاولين'), findsOneWidget);
+    expect(find.byType(AppRecordBack), findsOneWidget);
     expect(find.text('المستحق'), findsWidgets);
     expect(find.text('26,040.00'), findsWidgets);
     await tester.tap(find.text('بيومي').last);
     await tester.pumpAndSettle();
     expect(find.text('فاتورة توريدات كهرباء'), findsOneWidget);
+    // Read only from here: neither a menu nor a decision.
+    expect(find.byTooltip('إجراءات المستخلص'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -435,6 +438,10 @@ class _FakeExtractRepository extends ExtractRepository {
   _FakeExtractRepository()
     : super(ApiClient(dio: Dio(), cookieJar: CookieJar()));
 
+  // The contractor's extract in full, as its page asks for it.
+  @override
+  Future<ContractorExtract> get(String id) async => _contractorExtract;
+
   // One page holding the fixture extract of the asked contractor or centre.
   @override
   Future<ApiPage<ContractorExtract>> page({
@@ -442,6 +449,7 @@ class _FakeExtractRepository extends ExtractRepository {
     String? centerId,
     bool waiting = false,
     String? status,
+    String? paymentState,
     String search = '',
     int page = 0,
     int size = 20,

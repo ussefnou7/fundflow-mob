@@ -98,6 +98,8 @@ class ExtractItem {
     required this.quantity,
     this.status = 'APPROVED',
     this.pendingPercentage,
+    this.pendingQuantity,
+    this.pendingChange,
     this.pendingMeasurementId,
     this.pendingBatchId,
     this.rate,
@@ -120,6 +122,8 @@ class ExtractItem {
     quantity: json['quantity']?.toString() ?? '0',
     status: json['status']?.toString() ?? 'APPROVED',
     pendingPercentage: json['pendingPercentage']?.toString(),
+    pendingQuantity: json['pendingQuantity']?.toString(),
+    pendingChange: json['pendingChange']?.toString(),
     pendingMeasurementId: json['pendingMeasurementId']?.toString(),
     pendingBatchId: json['pendingBatchId']?.toString(),
     rate: json['rate']?.toString(),
@@ -145,6 +149,14 @@ class ExtractItem {
   final String quantity;
   final String status;
   final String? pendingPercentage;
+
+  /// The quantity the pending measurement asks for; null when it keeps the
+  /// line's own quantity.
+  final String? pendingQuantity;
+
+  /// What approving the pending measurement adds to [amount], as the server
+  /// computes it; negative when it takes from it, null without prices.
+  final String? pendingChange;
   final String? pendingMeasurementId;
 
   /// The batch the pending measurement was sent with: it is decided whole,
@@ -154,6 +166,33 @@ class ExtractItem {
   final String? clientRate;
   final String? percentage;
   final String? amount;
+}
+
+/// One measurement waiting for a decision and what approving it does to the
+/// extract's net. The amounts are null for whoever does not see prices.
+class PendingMeasurement {
+  // Holds the batch and its effect as the server sent them.
+  const PendingMeasurement({
+    required this.lineCount,
+    this.batchId,
+    this.change,
+    this.netAfter,
+  });
+
+  // Reads one entry of the extract's `pendingMeasurements`.
+  factory PendingMeasurement.fromJson(Map<String, dynamic> json) =>
+      PendingMeasurement(
+        batchId: json['batchId']?.toString(),
+        lineCount: (json['lineCount'] as num?)?.toInt() ?? 0,
+        change: json['change']?.toString(),
+        netAfter: json['netAfter']?.toString(),
+      );
+
+  /// Null for the measurements recorded before batches, decided together.
+  final String? batchId;
+  final int lineCount;
+  final String? change;
+  final String? netAfter;
 }
 
 class ContractorExtract {
@@ -177,35 +216,46 @@ class ContractorExtract {
     this.approvedBy,
     this.rejectionReason,
     this.assignmentId,
+    this.valueAtCompletion,
+    this.pendingMeasurements = const [],
+    this.pendingItemCount = 0,
   });
 
-  factory ContractorExtract.fromJson(Map<String, dynamic> json) =>
-      ContractorExtract(
-        id: json['id'].toString(),
-        contractorId: json['contractorId'].toString(),
-        contractorName: json['contractorName']?.toString() ?? '',
-        centerId: json['centerId'].toString(),
-        centerName: json['centerName']?.toString() ?? '',
-        extractNo: (json['extractNo'] as num?)?.toInt() ?? 0,
-        extractDate: json['extractDate']?.toString() ?? '',
-        status: json['status']?.toString() ?? 'PENDING',
-        note: json['note']?.toString(),
-        net: json['net']?.toString(),
-        settled: json['settled']?.toString(),
-        outstanding: json['outstanding']?.toString(),
-        createdBy: json['createdBy']?.toString(),
-        approvedBy: json['approvedBy']?.toString(),
-        rejectionReason: json['rejectionReason']?.toString(),
-        version: (json['version'] as num?)?.toInt() ?? 0,
-        assignmentId: json['assignmentId']?.toString(),
-        financialsVisible: json['financialsVisible'] == true,
-        items: (json['items'] as List? ?? const [])
-            .whereType<Map>()
-            .map(
-              (item) => ExtractItem.fromJson(Map<String, dynamic>.from(item)),
-            )
-            .toList(growable: false),
-      );
+  factory ContractorExtract.fromJson(
+    Map<String, dynamic> json,
+  ) => ContractorExtract(
+    id: json['id'].toString(),
+    contractorId: json['contractorId'].toString(),
+    contractorName: json['contractorName']?.toString() ?? '',
+    centerId: json['centerId'].toString(),
+    centerName: json['centerName']?.toString() ?? '',
+    extractNo: (json['extractNo'] as num?)?.toInt() ?? 0,
+    extractDate: json['extractDate']?.toString() ?? '',
+    status: json['status']?.toString() ?? 'PENDING',
+    note: json['note']?.toString(),
+    net: json['net']?.toString(),
+    settled: json['settled']?.toString(),
+    outstanding: json['outstanding']?.toString(),
+    createdBy: json['createdBy']?.toString(),
+    approvedBy: json['approvedBy']?.toString(),
+    rejectionReason: json['rejectionReason']?.toString(),
+    version: (json['version'] as num?)?.toInt() ?? 0,
+    assignmentId: json['assignmentId']?.toString(),
+    financialsVisible: json['financialsVisible'] == true,
+    valueAtCompletion: json['valueAtCompletion']?.toString(),
+    pendingMeasurements: (json['pendingMeasurements'] as List? ?? const [])
+        .whereType<Map>()
+        .map(
+          (waiting) =>
+              PendingMeasurement.fromJson(Map<String, dynamic>.from(waiting)),
+        )
+        .toList(growable: false),
+    pendingItemCount: (json['pendingItemCount'] as num?)?.toInt() ?? 0,
+    items: (json['items'] as List? ?? const [])
+        .whereType<Map>()
+        .map((item) => ExtractItem.fromJson(Map<String, dynamic>.from(item)))
+        .toList(growable: false),
+  );
 
   final String id;
   final String contractorId;
@@ -225,6 +275,15 @@ class ContractorExtract {
   final int version;
   final String? assignmentId;
   final bool financialsVisible;
+
+  /// What the extract is worth once every work line is complete.
+  final String? valueAtCompletion;
+  final List<PendingMeasurement> pendingMeasurements;
+
+  /// Added lines waiting for their own review.
+  final int pendingItemCount;
+
+  /// Empty in the list, which asks for the summary only.
   final List<ExtractItem> items;
 }
 
@@ -273,6 +332,9 @@ class ExtractOptions {
           .toList(growable: false);
 }
 
+/// The payment filter of the extracts list, as the server names it.
+const extractOutstanding = 'OUTSTANDING';
+
 class ExtractLineInput {
   const ExtractLineInput({
     required this.lineTypeId,
@@ -302,6 +364,29 @@ class ExtractLineInput {
       'percentage': ExactDecimal.parse(percentage!).toString(),
     if (clientRate != null)
       'clientRate': ExactDecimal.parse(clientRate!).toString(),
+  };
+}
+
+/// One measured line as it is sent. A figure left null keeps the line's own.
+class MeasurementLineInput {
+  // Names the line and the figures that changed on it.
+  const MeasurementLineInput({
+    required this.itemId,
+    this.percentage,
+    this.quantity,
+  });
+
+  final String itemId;
+
+  /// The cumulative completion as a share from 0 to 1.
+  final String? percentage;
+  final String? quantity;
+
+  // Builds the request line; both keys are always present, as the web sends them.
+  Map<String, dynamic> toJson() => {
+    'itemId': itemId,
+    'percentage': percentage,
+    'quantity': quantity,
   };
 }
 

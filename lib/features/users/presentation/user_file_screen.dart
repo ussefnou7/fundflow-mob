@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/format/exact_decimal.dart';
+import '../../../core/navigation/app_record_back.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_sheet.dart';
@@ -208,22 +209,18 @@ class _UserFileScreenState extends State<UserFileScreen> {
     }
   }
 
+  /// Leaves the file for the users list with the phone's own back.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      AppRecordBack(onBack: widget.onBack, child: _file(context));
+
+  /// The loading or refused state, then the user's account and tabs.
+  Widget _file(BuildContext context) {
     final profile = _profile;
-    final back = Align(
-      alignment: AlignmentDirectional.centerStart,
-      child: TextButton.icon(
-        onPressed: widget.onBack,
-        icon: const Icon(LucideIcons.arrowRight, size: 17),
-        label: const Text('المستخدمون'),
-      ),
-    );
     if (profile == null) {
       return ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          back,
           if (_error != null)
             MessagePanel(message: _error!, onRetry: _load)
           else
@@ -238,8 +235,6 @@ class _UserFileScreenState extends State<UserFileScreen> {
       onRefresh: _load,
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
       children: [
-        back,
-        const SizedBox(height: 6),
         PageHeader(
           title: user.name,
           subtitle: '\u2066@${user.username}\u2069',

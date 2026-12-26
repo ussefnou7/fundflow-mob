@@ -1,13 +1,14 @@
 import 'package:dio/dio.dart';
 
 class ApiError implements Exception {
-  const ApiError(this.message);
+  const ApiError(this.message, {this.code});
 
   factory ApiError.fromResponse(Response<dynamic> response) {
     final data = response.data;
+    final code = data is Map ? data['code']?.toString() : null;
     if (data is Map && data['message'] is String) {
       final message = data['message'] as String;
-      if (message.isNotEmpty) return ApiError(message);
+      if (message.isNotEmpty) return ApiError(message, code: code);
     }
     return ApiError(switch (response.statusCode) {
       401 => 'انتهت جلسة الدخول. سجّل الدخول مرة أخرى.',
@@ -19,10 +20,13 @@ class ApiError implements Exception {
       503 ||
       504 => 'السيرفر غير متاح حاليًا. حاول مرة أخرى بعد قليل.',
       _ => 'تعذر إتمام الطلب. حاول مرة أخرى.',
-    });
+    }, code: code);
   }
 
   final String message;
+
+  /// The server's refusal code a screen may act on, when it sent one.
+  final String? code;
 
   @override
   String toString() => message;

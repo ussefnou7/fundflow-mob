@@ -8,6 +8,7 @@ import 'package:fundflow_mob/core/network/app_error_text.dart';
 import 'package:fundflow_mob/core/theme/app_theme.dart';
 import 'package:fundflow_mob/core/widgets/app_buttons.dart';
 import 'package:fundflow_mob/core/widgets/app_hero.dart';
+import 'package:fundflow_mob/core/widgets/app_screen.dart';
 import 'package:fundflow_mob/core/widgets/app_text_field.dart';
 import 'package:fundflow_mob/core/widgets/app_toast.dart';
 import 'package:fundflow_mob/core/widgets/monetizer_loader.dart';
@@ -100,6 +101,103 @@ void main() {
     expect(find.textContaining('17,500', findRichText: true), findsNothing);
     expect(find.textContaining('2,500', findRichText: true), findsNothing);
     expect(find.text('••••••', findRichText: true), findsNWidgets(2));
+  });
+
+  // Red must mean a real problem, so a plain figure keeps the ink colour.
+  testWidgets('hero colours only the figure that needs attention', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        const AppHero(
+          label: 'نسبة الإنجاز',
+          metrics: [
+            AppMetric('للمراجعة', AppValue.count(3)),
+            AppMetric('متأخر', AppValue.count(7), needsAttention: true),
+          ],
+        ),
+      ),
+    );
+    // Reads the colour the figure is drawn with.
+    Color? colourOf(String figure) {
+      final drawn = tester.widget<RichText>(
+        find.byWidgetPredicate(
+          (widget) => widget is RichText && widget.text.toPlainText() == figure,
+        ),
+      );
+      return drawn.text.style?.color;
+    }
+
+    expect(colourOf('7'), AppTokens.danger);
+    expect(colourOf('3'), isNot(AppTokens.danger));
+  });
+
+  // The fullest card must fit a narrow phone with enlarged text.
+  testWidgets('hero and quick actions fit a narrow phone with large text', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 900);
+    addTearDown(tester.view.reset);
+    var opened = 0;
+    await tester.pumpWidget(
+      _app(
+        MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(1.5)),
+          child: SingleChildScrollView(
+            child: Column(
+              children: [
+                AppHero(
+                  header: AppHeroSelector(
+                    title: 'خزنة المشروعات الرئيسية بالعاصمة',
+                    subtitle: 'TR-001 · افتراضية',
+                    onTap: () {},
+                  ),
+                  label: 'السيولة المتاحة في الخزائن',
+                  value: const AppValue.money('1234567890.50'),
+                  extraValues: const [
+                    AppValue.money('312400', currency: 'ر.س'),
+                  ],
+                  caption: 'من 1/12/2026 إلى 28/2/2027',
+                  status: 'قيد التنفيذ',
+                  progress: const AppProgress(1.4, label: '1 من 4 بند مكتمل'),
+                  concealable: true,
+                  animate: false,
+                  metrics: [
+                    AppMetric(
+                      'العهد لدى الموظفين',
+                      const AppValue.money('726900'),
+                      note: '18 عهدة نشطة',
+                      onTap: () => opened++,
+                    ),
+                    const AppMetric('مصروفات', AppValue.money('936000')),
+                    const AppMetric('وارد', AppValue.money('2500')),
+                    const AppMetric('صادر', AppValue.money('1200')),
+                  ],
+                ),
+                AppQuickActions(
+                  actions: [
+                    for (final label in ['إضافة بند', 'طلب عهدة', 'تحويل'])
+                      AppQuickAction(
+                        label: label,
+                        icon: Icons.add,
+                        onTap: () {},
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('العهد لدى الموظفين'));
+    expect(opened, 1);
+    await tester.tap(find.byTooltip('إخفاء المبالغ'));
+    await tester.pump();
+    expect(find.text('••••••', findRichText: true), findsNWidgets(6));
   });
 
   testWidgets('text field marks required labels and clears', (tester) async {

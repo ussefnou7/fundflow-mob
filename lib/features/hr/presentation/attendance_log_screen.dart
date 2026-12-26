@@ -53,6 +53,10 @@ class _AttendanceLogScreenState extends State<AttendanceLogScreen> {
   DateTime? _now;
   List<HrTimesheetDay> _days = const [];
   List<HrTimesheetDay> _teamDays = const [];
+
+  /// The month's extra and short hours as the server adds them up; null when
+  /// not loaded or not available.
+  HrHoursBalance? _balance;
   bool _loaded = false;
   bool _loading = true;
   Object? _error;
@@ -73,6 +77,8 @@ class _AttendanceLogScreenState extends State<AttendanceLogScreen> {
     _load();
   }
 
+  /// Loads the month's days, the team's when shown, and the month's hours
+  /// balance, which never blocks the rest when it fails.
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -82,6 +88,10 @@ class _AttendanceLogScreenState extends State<AttendanceLogScreen> {
       final now = _now = await widget.repository.serverNow();
       final month = _month ??= DateTime(now.year, now.month);
       final end = DateTime(month.year, month.month + 1, 0);
+      final balance = widget.repository
+          .hoursBalance(from: month, to: end)
+          .then<HrHoursBalance?>((value) => value)
+          .catchError((Object _) => null);
       final results = await Future.wait([
         widget.repository.timesheet(from: month, to: end),
         if (widget.showTeam)
@@ -91,9 +101,11 @@ class _AttendanceLogScreenState extends State<AttendanceLogScreen> {
             companyWide: widget.companyWide,
           ),
       ]);
+      final monthBalance = await balance;
       if (!mounted) return;
       setState(() {
         _loaded = true;
+        _balance = monthBalance;
         _days = results.first..sort((a, b) => b.workDate.compareTo(a.workDate));
         _teamDays = widget.showTeam
             ? (results.last..sort((a, b) {
@@ -275,7 +287,10 @@ class _AttendanceLogScreenState extends State<AttendanceLogScreen> {
       ? AppTokens.warningTint
       : null;
 
+  /// The employee's month: counts, the hours balance when there is extra or
+  /// short time, and one row per day.
   Widget _mine(BuildContext context) {
+    final balance = _balance;
     final present = _days
         .where(
           (d) => const {'PRESENT', 'MISSION', 'PERMISSION'}.contains(d.status),
@@ -319,6 +334,24 @@ class _AttendanceLogScreenState extends State<AttendanceLogScreen> {
               tone: overtime > 0 ? AppTone.success : AppTone.brand,
               figureFirst: true,
             ),
+            if (balance != null && balance.hasHours) ...[
+              AppStatCard(
+                label: 'الزيادة في الشهر',
+                value: AppValue.text(hrDuration(balance.extraMinutes)),
+                icon: LucideIcons.trendingUp,
+                tone: AppTone.success,
+                figureFirst: true,
+              ),
+              AppStatCard(
+                label: 'النقص في الشهر',
+                value: AppValue.text(hrDuration(balance.shortageMinutes)),
+                icon: LucideIcons.trendingDown,
+                tone: balance.shortageMinutes > 0
+                    ? AppTone.warning
+                    : AppTone.brand,
+                figureFirst: true,
+              ),
+            ],
           ],
         ),
         const SizedBox(height: AppSpace.sm),
@@ -333,8 +366,11 @@ class _AttendanceLogScreenState extends State<AttendanceLogScreen> {
             AppTableColumn('الحالة', 110),
             AppTableColumn('الحضور', 76),
             AppTableColumn('الانصراف', 76),
+            AppTableColumn('التواجد', 76),
             AppTableColumn('ساعات العمل', 92),
             AppTableColumn('التأخير', 76),
+            AppTableColumn('النقص', 76),
+            AppTableColumn('الزيادة', 76),
             AppTableColumn('الإضافي', 76),
           ],
           rows: _days,
@@ -349,10 +385,21 @@ class _AttendanceLogScreenState extends State<AttendanceLogScreen> {
             dayStatusTag(day),
             _Time(day.checkIn),
             _Time(day.checkOut),
+            _Minutes(day.presenceMinutes, asDuration: true),
             _Minutes(day.workedMinutes, asDuration: true),
             _Minutes(
               day.lateMinutes + day.earlyLeaveMinutes,
               color: AppTokens.warning,
+            ),
+            _Minutes(
+              day.shortageMinutes,
+              color: AppTokens.warning,
+              asDuration: true,
+            ),
+            _Minutes(
+              day.extraMinutes,
+              color: AppTokens.success,
+              asDuration: true,
             ),
             _Minutes(day.overtimeMinutes, color: AppTokens.success),
           ],
@@ -365,6 +412,7 @@ class _AttendanceLogScreenState extends State<AttendanceLogScreen> {
     );
   }
 
+  /// The team's days, paged on the phone: presence, work and extra time.
   Widget _team(BuildContext context) {
     final people = _teamDays
         .map((day) => day.employee?.id)
@@ -386,7 +434,9 @@ class _AttendanceLogScreenState extends State<AttendanceLogScreen> {
             AppTableColumn('الحالة', 104),
             AppTableColumn('الحضور', 76),
             AppTableColumn('الانصراف', 76),
+            AppTableColumn('التواجد', 76),
             AppTableColumn('ساعات العمل', 92),
+            AppTableColumn('الزيادة', 76),
           ],
           rows: visible,
           loading: _loading,
@@ -400,7 +450,13 @@ class _AttendanceLogScreenState extends State<AttendanceLogScreen> {
             dayStatusTag(day),
             _Time(day.checkIn),
             _Time(day.checkOut),
+            _Minutes(day.presenceMinutes, asDuration: true),
             _Minutes(day.workedMinutes, asDuration: true),
+            _Minutes(
+              day.extraMinutes,
+              color: AppTokens.success,
+              asDuration: true,
+            ),
           ],
           empty: const AppEmptyState(
             icon: LucideIcons.users,
@@ -475,6 +531,8 @@ class _DaySheetState extends State<_DaySheet> {
         : widget.repository.punches(from: date, to: date);
   }();
 
+  /// The day's figures, including presence, extra and short time when there
+  /// are any, then its lines and raw punches.
   @override
   Widget build(BuildContext context) {
     final day = widget.day;
@@ -488,7 +546,11 @@ class _DaySheetState extends State<_DaySheet> {
       ('الحضور', hrClock(day.checkIn)),
       ('الانصراف', hrClock(day.checkOut)),
       ('الساعات المقررة', hrDuration(day.plannedMinutes)),
+      if (day.presenceMinutes > 0)
+        ('مدة التواجد', hrDuration(day.presenceMinutes)),
       ('ساعات العمل', hrDuration(day.workedMinutes)),
+      if (day.extraMinutes > 0) ('الزيادة', hrDuration(day.extraMinutes)),
+      if (day.shortageMinutes > 0) ('النقص', hrDuration(day.shortageMinutes)),
       if (day.lateMinutes > 0) ('التأخير', '${day.lateMinutes} دقيقة'),
       if (day.earlyLeaveMinutes > 0)
         ('الانصراف المبكر', '${day.earlyLeaveMinutes} دقيقة'),
