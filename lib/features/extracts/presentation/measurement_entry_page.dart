@@ -8,7 +8,6 @@ import '../../../core/widgets/app_dialogs.dart';
 import '../../../core/widgets/app_document.dart';
 import '../../../core/widgets/app_screen.dart';
 import '../../../core/widgets/app_sheet.dart';
-import '../../../core/widgets/app_text_field.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../data/extract_repository.dart';
 import '../domain/extract_models.dart';
@@ -190,14 +189,9 @@ class _MeasurementEntryPageState extends State<MeasurementEntryPage> {
                   ),
               ],
             ),
-            // Shows a wrong figure's reason at once, also when the shared
-            // percentage filled it.
-            Form(
-              autovalidateMode: AutovalidateMode.always,
-              child: AppRecordList(
-                children: [for (final item in _items) _line(item)],
-              ),
-            ),
+            // Each line shows a wrong figure's reason at once, also when the
+            // shared percentage filled it.
+            AppRecordList(children: [for (final item in _items) _line(item)]),
             if (waiting > 0) ...[
               const SizedBox(height: 12),
               AppNotice(
@@ -212,10 +206,10 @@ class _MeasurementEntryPageState extends State<MeasurementEntryPage> {
     );
   }
 
-  /// One line: its approved completion, then the quantity and the completion
-  /// to send.
+  /// One line: its name and approved completion, then the quantity and the
+  /// completion to send, each under its own caption.
   Widget _line(ExtractItem item) => Padding(
-    padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+    padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -232,10 +226,7 @@ class _MeasurementEntryPageState extends State<MeasurementEntryPage> {
               ),
             ),
             const SizedBox(width: 10),
-            Text(
-              'المعتمد ${extractPercentText(item.percentage)}',
-              style: context.text.caption.copyWith(fontSize: 12.5),
-            ),
+            _approvedTag(item.percentage),
           ],
         ),
         const SizedBox(height: 12),
@@ -243,35 +234,45 @@ class _MeasurementEntryPageState extends State<MeasurementEntryPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
-              flex: 5,
-              child: _field(
-                key: ValueKey('measure-quantity-${item.id}'),
-                label: 'الكمية (${item.unitName})',
-                controller: _quantities[item.id]!,
-                validator: extractQuantityError,
+              child: _figure(
+                caption: 'الكمية',
+                error: extractQuantityError(_quantities[item.id]!.text),
+                box: _numberInput(
+                  key: ValueKey('measure-quantity-${item.id}'),
+                  controller: _quantities[item.id]!,
+                  semanticsLabel: 'الكمية (${item.unitName})',
+                  unit: item.unitName,
+                ),
               ),
             ),
             const SizedBox(width: 10),
-            _stepButton(
-              icon: LucideIcons.minus,
-              tooltip: 'إنقاص النسبة',
-              onPressed: () => _stepBy(item, -_step),
-            ),
-            const SizedBox(width: 6),
             Expanded(
-              flex: 4,
-              child: _field(
-                key: ValueKey('measure-percentage-${item.id}'),
-                label: 'النسبة %',
-                controller: _percentages[item.id]!,
-                validator: extractPercentageError,
+              child: _figure(
+                caption: 'نسبة الإنجاز',
+                error: extractPercentageError(_percentages[item.id]!.text),
+                box: Row(
+                  children: [
+                    _stepButton(
+                      icon: LucideIcons.plus,
+                      tooltip: 'زيادة النسبة',
+                      onPressed: () => _stepBy(item, _step),
+                    ),
+                    Expanded(
+                      child: _numberInput(
+                        key: ValueKey('measure-percentage-${item.id}'),
+                        controller: _percentages[item.id]!,
+                        semanticsLabel: 'النسبة %',
+                        unit: '%',
+                      ),
+                    ),
+                    _stepButton(
+                      icon: LucideIcons.minus,
+                      tooltip: 'إنقاص النسبة',
+                      onPressed: () => _stepBy(item, -_step),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(width: 6),
-            _stepButton(
-              icon: LucideIcons.plus,
-              tooltip: 'زيادة النسبة',
-              onPressed: () => _stepBy(item, _step),
             ),
           ],
         ),
@@ -279,43 +280,104 @@ class _MeasurementEntryPageState extends State<MeasurementEntryPage> {
     ),
   );
 
-  // One measured figure; the empty suffix keeps the clear button from
-  // squeezing it.
-  Widget _field({
-    required Key key,
-    required String label,
-    required TextEditingController controller,
-    required FormFieldValidator<String> validator,
-  }) => AppTextField(
-    key: key,
-    label: label,
-    controller: controller,
-    enabled: !_busy,
-    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-    inputFormatters: [extractDecimalFormatter],
-    textDirection: TextDirection.ltr,
-    suffix: const SizedBox.shrink(),
-    validator: validator,
-    onChanged: (_) => setState(() {}),
+  // The completion already approved on the line, as a quiet tag.
+  Widget _approvedTag(String? percentage) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+    decoration: BoxDecoration(
+      color: context.tokens.canvas,
+      borderRadius: BorderRadius.circular(AppRadius.sm),
+      border: Border.all(color: context.tokens.line),
+    ),
+    child: Text(
+      'المعتمد ${extractPercentText(percentage)}',
+      style: context.text.caption.copyWith(fontSize: 12),
+    ),
   );
 
-  // A step beside the percentage, wide enough for a gloved thumb.
+  // A caption above one bordered box, and the figure's error under it; the
+  // border turns red while the figure is wrong.
+  Widget _figure({
+    required String caption,
+    required String? error,
+    required Widget box,
+  }) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text(caption, style: context.text.caption),
+      const SizedBox(height: 6),
+      Container(
+        height: 48,
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: _busy ? AppTokens.lockedField : Colors.white,
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          border: Border.all(
+            color: error == null ? context.tokens.line : AppTokens.danger,
+          ),
+        ),
+        child: box,
+      ),
+      if (error != null) ...[
+        const SizedBox(height: 4),
+        Text(
+          error,
+          style: context.text.caption.copyWith(color: AppTokens.danger),
+        ),
+      ],
+    ],
+  );
+
+  // A borderless centred figure with its unit beside it; the surrounding box
+  // draws the frame.
+  Widget _numberInput({
+    required Key key,
+    required TextEditingController controller,
+    required String semanticsLabel,
+    required String unit,
+  }) => Semantics(
+    label: semanticsLabel,
+    child: TextField(
+      key: key,
+      controller: controller,
+      enabled: !_busy,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      inputFormatters: [extractDecimalFormatter],
+      textAlign: TextAlign.center,
+      textDirection: TextDirection.ltr,
+      style: context.text.number.copyWith(fontSize: 16),
+      decoration: InputDecoration(
+        isDense: true,
+        filled: false,
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+        disabledBorder: InputBorder.none,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 13),
+        suffixText: unit,
+        suffixStyle: context.text.caption,
+      ),
+      onChanged: (_) => setState(() {}),
+    ),
+  );
+
+  // A step inside the completion box, separated from the figure by a rule.
   Widget _stepButton({
     required IconData icon,
     required String tooltip,
     required VoidCallback onPressed,
-  }) => IconButton(
-    tooltip: tooltip,
-    onPressed: _busy ? null : onPressed,
-    style: IconButton.styleFrom(
-      minimumSize: const Size(44, 48),
-      padding: EdgeInsets.zero,
-      side: BorderSide(color: context.tokens.line),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppRadius.md),
+  }) => SizedBox(
+    width: 40,
+    height: 48,
+    child: IconButton(
+      tooltip: tooltip,
+      onPressed: _busy ? null : onPressed,
+      style: IconButton.styleFrom(
+        padding: EdgeInsets.zero,
+        backgroundColor: context.tokens.canvas,
+        shape: const RoundedRectangleBorder(),
       ),
+      icon: Icon(icon, size: 18, color: context.tokens.brand),
     ),
-    icon: Icon(icon, size: 18),
   );
 }
 

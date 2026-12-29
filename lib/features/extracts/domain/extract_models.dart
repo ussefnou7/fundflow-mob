@@ -344,6 +344,7 @@ class ExtractLineInput {
     required this.rate,
     this.percentage,
     this.clientRate,
+    this.cancelled = false,
   });
 
   final String lineTypeId;
@@ -353,6 +354,10 @@ class ExtractLineInput {
   final String rate;
   final String? percentage;
   final String? clientRate;
+
+  /// True keeps the line on the extract as «ملغي» at zero; leaving a line out
+  /// of the request deletes it instead.
+  final bool cancelled;
 
   Map<String, dynamic> toJson() => {
     'lineTypeId': lineTypeId,
@@ -364,6 +369,7 @@ class ExtractLineInput {
       'percentage': ExactDecimal.parse(percentage!).toString(),
     if (clientRate != null)
       'clientRate': ExactDecimal.parse(clientRate!).toString(),
+    if (cancelled) 'cancelled': true,
   };
 }
 

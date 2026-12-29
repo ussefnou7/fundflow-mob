@@ -41,8 +41,10 @@ Map<String, dynamic> requireMap(Response<dynamic> response) {
   throw ApiError.fromResponse(response);
 }
 
+// Returns a read or created list; a write such as recording a حصر answers 201.
 List<dynamic> requireList(Response<dynamic> response) {
-  if (response.statusCode == 200 && response.data is List) {
+  final succeeded = response.statusCode == 200 || response.statusCode == 201;
+  if (succeeded && response.data is List) {
     return response.data as List<dynamic>;
   }
   throw ApiError.fromResponse(response);

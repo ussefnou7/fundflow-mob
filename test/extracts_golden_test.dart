@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fundflow_mob/features/extracts/presentation/extract_line_sheet.dart';
 import 'package:fundflow_mob/core/network/api_client.dart';
 import 'package:fundflow_mob/core/network/api_page.dart';
 import 'package:fundflow_mob/core/theme/app_theme.dart';
@@ -266,12 +267,7 @@ void main() {
     await tester.pumpAndSettle();
     // The figure in one line's percentage field.
     String percentageOf(String id) => tester
-        .widget<TextFormField>(
-          find.descendant(
-            of: find.byKey(ValueKey('measure-percentage-$id')),
-            matching: find.byType(TextFormField),
-          ),
-        )
+        .widget<TextField>(find.byKey(ValueKey('measure-percentage-$id')))
         .controller!
         .text;
     await tester.tap(find.byTooltip('زيادة النسبة').first);
@@ -396,6 +392,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('حذف البند'));
     await tester.pumpAndSettle();
+    // The line has approved work, so the removal is confirmed first.
+    await tester.tap(find.text('حذف البند').last);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('حفظ التعديلات'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -408,6 +407,79 @@ void main() {
     expect(repository.savedItems.first.quantity, '130');
     expect(repository.savedItems.first.percentage, '0.60');
     await letToastPass(tester);
+  });
+
+  // Removing or cancelling a line with approved work warns first; a cancelled
+  // line is sent as cancelled and a restore sends it counted again.
+  testWidgets(
+    'a line with completion warns before delete or cancel; cancel and restore',
+    (tester) async {
+      final repository = await pumpScreen(tester, permissions: _manager);
+      await openMenu(tester);
+      await tester.tap(find.text('تعديل المستخلص'));
+      await tester.pumpAndSettle();
+
+      // Delete warns, and «تراجع» keeps the line.
+      await tester.tap(find.text('أعمال المحارة الداخلية'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('حذف البند'));
+      await tester.pumpAndSettle();
+      expect(find.text('حذف بند عليه إنجاز'), findsOneWidget);
+      await tester.tap(find.text('تراجع'));
+      await tester.pumpAndSettle();
+
+      // Cancel warns too, then keeps the line marked «ملغي».
+      await tester.ensureVisible(
+        find.text('إلغاء البند (يبقى ظاهرًا بقيمة صفر)'),
+      );
+      await tester.tap(find.text('إلغاء البند (يبقى ظاهرًا بقيمة صفر)'));
+      await tester.pumpAndSettle();
+      expect(find.text('إلغاء بند عليه إنجاز'), findsOneWidget);
+      await tester.tap(find.text('إلغاء البند').last);
+      await tester.pumpAndSettle();
+      expect(find.text('ملغي'), findsOneWidget);
+
+      await tester.tap(find.text('حفظ التعديلات'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(repository.savedItems.first.description, 'أعمال المحارة الداخلية');
+      expect(repository.savedItems.first.toJson()['cancelled'], true);
+      // Its figures stay for a restore.
+      expect(repository.savedItems.first.percentage, '0.60');
+      await letToastPass(tester);
+    },
+  );
+
+  // A cancelled line opens read-only and «إعادة البند» counts it again.
+  test('a restored line is sent counted with its saved figures', () {
+    final cancelled = ExtractDraftLine(
+      lineTypeId: 'work',
+      lineTypeName: 'أعمال',
+      behaviour: 'WORK',
+      description: 'محارة',
+      unitId: 'm2',
+      unitName: 'متر مربع',
+      quantity: '10',
+      rate: '100',
+      percentage: '0.5',
+      saved: true,
+      cancelled: true,
+    );
+    expect(cancelled.signedAmount.toString(), '0');
+    expect(
+      cancelled.toInput(withClientRate: false).toJson()['cancelled'],
+      true,
+    );
+    final restored = cancelled.withCancelled(false);
+    expect(restored.signedAmount.toString(), '1000');
+    expect(
+      restored.toInput(withClientRate: false).toJson().containsKey('cancelled'),
+      isFalse,
+    );
+    expect(
+      restored.toInput(withClientRate: false).toJson()['percentage'],
+      '0.5',
+    );
   });
 
   // Creating carries editing, and nothing else.

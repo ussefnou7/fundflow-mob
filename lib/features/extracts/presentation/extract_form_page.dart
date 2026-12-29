@@ -12,6 +12,7 @@ import '../../../core/widgets/app_document.dart';
 import '../../../core/widgets/app_screen.dart';
 import '../../../core/widgets/app_select.dart';
 import '../../../core/widgets/app_sheet.dart';
+import '../../../core/widgets/app_table.dart';
 import '../../../core/widgets/app_text_field.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../data/extract_repository.dart';
@@ -286,7 +287,8 @@ class _ExtractFormPageState extends State<ExtractFormPage> {
     ),
   ];
 
-  /// One line; a tap opens its editor, which can also remove it.
+  /// One line; a tap opens its editor, which can also remove, cancel or
+  /// restore it.
   Widget _lineRow(int index, ExtractDraftLine line) => InkWell(
     onTap: _busy ? null : () => _openLine(index),
     child: Row(
@@ -299,6 +301,9 @@ class _ExtractFormPageState extends State<ExtractFormPage> {
             detail:
                 '${formatQuantity(line.quantity)} ${line.unitName} × ${formatUnitPrice(line.rate)}',
             caption: line.deducts ? line.lineTypeName : null,
+            tag: line.cancelled
+                ? const AppTag('ملغي', tone: AppTone.neutral)
+                : null,
           ),
         ),
         Icon(LucideIcons.chevronLeft, size: 18, color: context.tokens.muted),

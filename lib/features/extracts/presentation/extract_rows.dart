@@ -76,11 +76,13 @@ class ExtractItemRow extends StatelessWidget {
               : item.pendingQuantity == null
               ? null
               : 'الكمية المطلوبة ${formatQuantity(item.pendingQuantity!)} ${item.unitName}',
-          tag: item.status == 'PENDING'
-              ? const AppTag('بند مضاف', tone: AppTone.warning)
-              : null,
+          tag: switch (item.status) {
+            'PENDING' => const AppTag('بند مضاف', tone: AppTone.warning),
+            'CANCELLED' => const AppTag('ملغي', tone: AppTone.neutral),
+            _ => null,
+          },
         ),
-        if (!deducts)
+        if (!deducts && item.status != 'CANCELLED')
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
             child: ExtractCompletionBar(item: item),
