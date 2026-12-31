@@ -7,6 +7,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fundflow_mob/core/network/api_client.dart';
 import 'package:fundflow_mob/core/theme/app_theme.dart';
+import 'package:fundflow_mob/core/widgets/app_select.dart';
+import 'package:fundflow_mob/core/widgets/app_sheet.dart';
+import 'package:fundflow_mob/core/widgets/app_text_field.dart';
 import 'package:fundflow_mob/features/custody/data/custody_repository.dart';
 import 'package:fundflow_mob/features/custody/domain/custody_models.dart';
 import 'package:fundflow_mob/features/treasury/data/treasury_repository.dart';
@@ -337,6 +340,79 @@ void main() {
     },
   );
 
+  // A treasury statement is saved on its category without any image.
+  testWidgets('a direct expense statement is saved without images', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 1600);
+    addTearDown(tester.view.reset);
+    final repository = _StatementTreasuryRepository();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Directionality(
+          textDirection: TextDirection.rtl,
+          child: Scaffold(
+            body: TreasuryScreen(
+              repository: repository,
+              custody: _FakeCustodyRepository(),
+              workflow: _FakeWorkflowRepository(),
+              permissions: const {'TREASURY_VIEW', 'TREASURY_OPERATE'},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('حركة جديدة'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('صرف مباشر').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('بيان'));
+    await tester.pumpAndSettle();
+    expect(find.text('صور البيان (اختياري)'), findsOneWidget);
+    expect(find.text('المقاول'), findsNothing);
+
+    // Opens a dropdown by its label and picks an option.
+    Future<void> choose(String label, String option) async {
+      final select = find.byWidgetPredicate(
+        (widget) => widget is AppSelect<String> && widget.label == label,
+      );
+      await tester.ensureVisible(select);
+      await tester.pumpAndSettle();
+      await tester.tap(select);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(option).last);
+      await tester.pumpAndSettle();
+    }
+
+    await choose('مركز التكلفة', 'مشروع العاصمة');
+    await choose('بند الصرف', 'نقل');
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(AppAmountField),
+        matching: find.byType(EditableText),
+      ),
+      '25.10',
+    );
+    await tester.enterText(
+      find.descendant(
+        of: find.byWidgetPredicate(
+          (widget) => widget is AppTextField && widget.label == 'البيان',
+        ),
+        matching: find.byType(EditableText),
+      ),
+      'نقل معدات',
+    );
+    await tester.ensureVisible(find.textContaining('إرسال').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('إرسال').last);
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+
+    expect(repository.saved, ('STATEMENT', 'category-1', '25.10', 0));
+  });
+
   testWidgets('movements show before the form options, which a sheet awaits', (
     tester,
   ) async {
@@ -454,6 +530,39 @@ class _LinkedMovementRepository extends _FakeTreasuryRepository {
     ],
     'total': 1,
   });
+}
+
+/// Offers one category and records the direct expense it is asked to save.
+class _StatementTreasuryRepository extends _FakeTreasuryRepository {
+  (String, String?, String, int)? saved;
+
+  // One category is offered on any centre.
+  @override
+  Future<List<ExpenseReference>> invoiceCategories(String centerId) async =>
+      const [ExpenseReference(id: 'category-1', name: 'نقل', code: 'EXP-1')];
+
+  // No cost directions are set up.
+  @override
+  Future<DirectionOptions> directionOptions() async =>
+      DirectionOptions.fromJson(const {});
+
+  // Keeps what the form submitted.
+  @override
+  Future<void> createDirectExpense({
+    required String treasuryId,
+    required String amount,
+    required String entryDate,
+    required String description,
+    required String method,
+    required String centerId,
+    String? categoryId,
+    String? costDirectionId,
+    required String evidenceType,
+    String? contractorId,
+    List<String> invoicePaths = const [],
+  }) async {
+    saved = (evidenceType, categoryId, amount, invoicePaths.length);
+  }
 }
 
 class _FakeTreasuryRepository extends TreasuryRepository {

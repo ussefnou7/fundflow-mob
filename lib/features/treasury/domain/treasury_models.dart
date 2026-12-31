@@ -54,6 +54,7 @@ class TreasuryMovement {
     this.categoryName,
     this.centerName,
     this.contractorName,
+    this.evidenceType,
     this.depositKind,
     this.docType = 'TREASURY_OPERATION',
     this.feeReceiptOfId,
@@ -81,6 +82,7 @@ class TreasuryMovement {
         categoryName: json['categoryName']?.toString(),
         centerName: json['centerName']?.toString(),
         contractorName: json['contractorName']?.toString(),
+        evidenceType: json['evidenceType']?.toString(),
         depositKind: json['depositKind']?.toString(),
         version: (json['version'] as num?)?.toInt() ?? 0,
         docType: json['docType']?.toString() ?? 'TREASURY_OPERATION',
@@ -105,6 +107,9 @@ class TreasuryMovement {
   final String? categoryName;
   final String? centerName;
   final String? contractorName;
+
+  /// What backs a direct expense: CONTRACTOR, INVOICE or STATEMENT; null otherwise.
+  final String? evidenceType;
   final String? depositKind;
   final int version;
 
@@ -145,6 +150,7 @@ class TreasuryMovement {
     categoryName: categoryName,
     centerName: centerName,
     contractorName: contractorName,
+    evidenceType: evidenceType,
     depositKind: depositKind,
     docType: docType,
     feeReceiptOfId: feeReceiptOfId,

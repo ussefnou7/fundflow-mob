@@ -892,7 +892,7 @@ class _QuickActions extends StatelessWidget {
         (
           'DIRECT_EXPENSE',
           'إضافة صرف مباشر',
-          'مستند أو فاتورة',
+          'مستند أو فاتورة أو بيان',
           LucideIcons.receipt,
         ),
       if (canApprove)
@@ -1510,6 +1510,7 @@ class _MovementDetailState extends State<_MovementDetail> {
                     if (m.categoryName != null) ('بند الصرف', m.categoryName!),
                     if (m.contractorName != null)
                       ('المقاول', m.contractorName!),
+                    if (m.evidenceType == 'STATEMENT') ('نوع المستند', 'بيان'),
                     if (m.depositKind != null)
                       ('نوع الإيداع', _depositKindLabel(m.depositKind!)),
                     if (m.followsInflow)
@@ -2161,7 +2162,7 @@ class _MovementSheetState extends State<_MovementSheet> {
       _directions = null;
       _error = null;
     });
-    if (id == null || _evidenceType != 'INVOICE') return;
+    if (id == null || !_needsCategory) return;
     try {
       final categories = await widget.repository.invoiceCategories(id);
       if (!mounted || request != _choiceRequest) return;
@@ -2224,12 +2225,24 @@ class _MovementSheetState extends State<_MovementSheet> {
   }
 
   bool get _directExpense => _type == 'DIRECT_EXPENSE';
+
+  // Invoices and statements are spent on a category; contractor payments are not.
+  bool get _needsCategory => _evidenceType != 'CONTRACTOR';
+
+  // Names the images after their document and says when they may be left out.
+  String get _imagePickerLabel {
+    if (_invoices.isNotEmpty) return '${_invoices.length} صورة مرفقة';
+    return _evidenceType == 'STATEMENT'
+        ? 'صور البيان (اختياري)'
+        : 'اختيار صور الفواتير';
+  }
+
   bool get _return => _type == 'CUSTODY_RETURN';
 
-  // Only invoice submissions require a current eligible category.
+  // Invoices and statements require an eligible category; only invoices require an image.
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
-    if (_directExpense && _evidenceType == 'INVOICE' && _categoryId == null) {
+    if (_directExpense && _needsCategory && _categoryId == null) {
       setState(() => _error = 'اختر بند صرف متاحًا لهذا المركز');
       return;
     }
@@ -2312,7 +2325,7 @@ class _MovementSheetState extends State<_MovementSheet> {
     });
   }
 
-  // Show one selector for eligible parents and children on invoice payments.
+  // Show one selector for eligible parents and children on invoices and statements.
   @override
   Widget build(BuildContext context) {
     final people = (widget.custodyOptions?.people ?? const <CustodyPerson>[])
@@ -2478,7 +2491,7 @@ class _MovementSheetState extends State<_MovementSheet> {
                 widget.expenseOptions?.centers ?? const [],
                 _selectInvoiceCenter,
               ),
-              if (_evidenceType == 'INVOICE' && _centerId != null) ...[
+              if (_needsCategory && _centerId != null) ...[
                 const SizedBox(height: 12),
                 if (_categories == null)
                   const LinearProgressIndicator()
@@ -2508,6 +2521,7 @@ class _MovementSheetState extends State<_MovementSheet> {
                   options: const [
                     ('CONTRACTOR', 'مقاول', LucideIcons.users),
                     ('INVOICE', 'فاتورة', LucideIcons.receipt),
+                    ('STATEMENT', 'بيان', LucideIcons.fileText),
                   ],
                   onChanged: (value) {
                     _evidenceType = value;
@@ -2537,11 +2551,7 @@ class _MovementSheetState extends State<_MovementSheet> {
                     minimumSize: const Size.fromHeight(48),
                   ),
                   icon: const Icon(LucideIcons.images, size: 18),
-                  label: Text(
-                    _invoices.isEmpty
-                        ? 'اختيار صور الفواتير'
-                        : '${_invoices.length} صورة مرفقة',
-                  ),
+                  label: Text(_imagePickerLabel),
                 ),
               const SizedBox(height: 12),
             ],

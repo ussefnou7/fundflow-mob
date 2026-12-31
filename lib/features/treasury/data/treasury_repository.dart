@@ -321,7 +321,8 @@ class TreasuryRepository {
         ),
       );
 
-  /// Contractor payments have no invoice category or reporting direction.
+  /// Contractor payments have no category or reporting direction; a statement's
+  /// images are optional.
   Future<void> createDirectExpense({
     required String treasuryId,
     required String amount,
@@ -345,8 +346,8 @@ class TreasuryRepository {
           'description': description.trim(),
           'method': method,
           'centerId': centerId,
-          if (evidenceType == 'INVOICE') 'categoryId': categoryId,
-          if (evidenceType == 'INVOICE') 'costDirectionId': costDirectionId,
+          if (evidenceType != 'CONTRACTOR') 'categoryId': categoryId,
+          if (evidenceType != 'CONTRACTOR') 'costDirectionId': costDirectionId,
           'evidenceType': evidenceType,
           'contractorId': evidenceType == 'CONTRACTOR' ? contractorId : null,
         },
