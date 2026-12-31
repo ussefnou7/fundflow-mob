@@ -15,6 +15,7 @@ import 'package:fundflow_mob/features/custody/domain/custody_models.dart';
 import 'package:fundflow_mob/features/crm/data/crm_repository.dart';
 import 'package:fundflow_mob/features/dashboard/data/dashboard_repository.dart';
 import 'package:fundflow_mob/features/dashboard/domain/dashboard_models.dart';
+import 'package:fundflow_mob/features/meetings/data/meetings_repository.dart';
 import 'package:fundflow_mob/features/settings/data/settings_repository.dart';
 import 'package:fundflow_mob/features/treasury/data/treasury_repository.dart';
 import 'package:fundflow_mob/features/workspace/application/workspace_controller.dart';
@@ -237,6 +238,63 @@ void main() {
     );
     expect(menu, findsOneWidget);
   });
+
+  // The same permissions open fewer pages where the company lacks the modules.
+  testWidgets('the menu hides pages of modules the company does not use', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    // Opens the menu of a company that uses exactly these modules.
+    Future<void> openMenu(Set<String> modules) async {
+      final auth = AuthController(_LoggedInGateway());
+      await auth.initialize();
+      final workspace = WorkspaceController.seeded(
+        custody: _FakeCustodyRepository(),
+        treasury: _FakeTreasuryRepository(),
+        dashboard: _FakeDashboardRepository(),
+        meetings: _FakeMeetingsRepository(),
+        context: WorkspaceContext(
+          theme: FundFlowBrand.evergreen,
+          companyName: 'شركة العاصمة',
+          activeCompanyId: 'company-1',
+          permissions: const {'DASHBOARD_VIEW', 'TREASURY_VIEW'},
+          modules: modules,
+        ),
+      );
+      await tester.pumpWidget(
+        FundFlowApp(
+          key: UniqueKey(),
+          authController: auth,
+          workspaceController: workspace,
+        ),
+      );
+      await tester.pumpAndSettle();
+      tester.state<ScaffoldState>(find.byType(Scaffold).first).openDrawer();
+      await tester.pumpAndSettle();
+    }
+
+    // Groups open one at a time, so each is opened before its page is checked.
+    await openMenu(const {'FINANCE', 'CONTRACTORS', 'CRM'});
+    for (final (group, page) in const [
+      ('المالية', 'الخزن'),
+      ('المقاولون والمستخلصات', 'دفعات المقاولين'),
+      ('العملاء والمعاينات', 'الاجتماعات'),
+    ]) {
+      await tester.tap(find.text(group));
+      await tester.pumpAndSettle();
+      expect(find.text(page), findsOneWidget);
+    }
+
+    // A group left without pages disappears with them.
+    await openMenu(const {'FINANCE'});
+    expect(find.text('المالية'), findsOneWidget);
+    expect(find.text('المقاولون والمستخلصات'), findsNothing);
+    expect(find.text('العملاء والمعاينات'), findsNothing);
+  });
 }
 
 Future<void> _loadFonts() async {
@@ -318,6 +376,12 @@ class _FakeDashboardRepository extends DashboardRepository {
       'alerts': <Object>[],
     });
   }
+}
+
+/// Present so the meetings page is built; the menu never calls it.
+class _FakeMeetingsRepository extends MeetingsRepository {
+  _FakeMeetingsRepository()
+    : super(ApiClient(dio: Dio(), cookieJar: CookieJar()));
 }
 
 class _FakeCrmRepository extends CrmRepository {

@@ -536,17 +536,20 @@ class _WorkspaceShellState extends State<WorkspaceShell>
               ),
             ),
           );
-          pages.add(
-            _ShellPage(
-              'دفعات المقاولين',
-              LucideIcons.handCoins,
-              () => ContractorPaymentsScreen(
-                repository: widget.workspace.treasury!,
-                permissions: workspace.permissions,
-                workflow: widget.workspace.workflow,
+          // Read with the treasury permission, but it lists contractors' payments.
+          if (workspace.usesAnyModule(const ['CONTRACTORS'])) {
+            pages.add(
+              _ShellPage(
+                'دفعات المقاولين',
+                LucideIcons.handCoins,
+                () => ContractorPaymentsScreen(
+                  repository: widget.workspace.treasury!,
+                  permissions: workspace.permissions,
+                  workflow: widget.workspace.workflow,
+                ),
               ),
-            ),
-          );
+            );
+          }
         }
         if (workspace.permissions.contains('CONTRACTOR_EXTRACT_VIEW') &&
             widget.workspace.extracts != null) {
@@ -616,7 +619,9 @@ class _WorkspaceShellState extends State<WorkspaceShell>
             );
           }
         }
-        if (widget.workspace.meetings != null) {
+        // Open to every invitee of a company that uses the module, as on the web.
+        if (widget.workspace.meetings != null &&
+            workspace.usesAnyModule(const ['CRM'])) {
           pages.add(
             _ShellPage(
               'الاجتماعات',
