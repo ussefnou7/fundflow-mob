@@ -46,5 +46,5 @@ class AppConfig {
       ? _override
       : kReleaseMode
       ? productionUrl
-      : 'http://192.168.1.28:8080';
+      : 'http://192.168.100.58:8080';
 }

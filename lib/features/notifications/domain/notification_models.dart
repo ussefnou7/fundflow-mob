@@ -172,6 +172,13 @@ class AppNotification {
     'CRM_FOLLOW_UP_DUE' => 'متابعة مستحقة',
     'TASK_ASSIGNED' => 'مهمة جديدة',
     'TASK_COMPLETED' => 'انتهت مهمة',
+    'WORK_ORDER_MANAGER_ASSIGNED' => 'أمر عمل تديره',
+    'WORK_ORDER_PHASE_ASSIGNED' => 'مرحلة مسندة إليك',
+    'WORK_ORDER_PHASE_STARTED' => 'بدأت مرحلة',
+    'WORK_ORDER_PHASE_DELIVERED' => 'مرحلة بانتظار قبولك',
+    'WORK_ORDER_PHASE_ACCEPTED' => 'قُبلت مرحلتك',
+    'WORK_ORDER_PHASE_RETURNED' => 'أُعيدت مرحلتك للتعديل',
+    'WORK_ORDER_PHASE_OVERDUE' => 'مرحلة متأخرة',
     _ => 'إشعار',
   };
 }

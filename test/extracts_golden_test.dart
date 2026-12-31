@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fundflow_mob/features/extracts/presentation/extract_form_page.dart';
 import 'package:fundflow_mob/features/extracts/presentation/extract_line_sheet.dart';
 import 'package:fundflow_mob/core/network/api_client.dart';
 import 'package:fundflow_mob/core/network/api_page.dart';
@@ -316,6 +317,8 @@ void main() {
         'CONTRACTOR_EXTRACT_PRICES',
       },
     );
+    ExtractFormPage.today = () => DateTime(2026, 12, 25);
+    addTearDown(() => ExtractFormPage.today = DateTime.now);
     await tester.tap(find.text('مستخلص جديد'));
     await tester.pumpAndSettle();
     // Picks an option of a select by its label.

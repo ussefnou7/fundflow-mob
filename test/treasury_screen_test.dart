@@ -298,6 +298,45 @@ void main() {
     expect(find.text('إيداع من الإشعار'), findsOneWidget);
   });
 
+  // A supplier payment is reviewed and reversed from its own document, never from the treasury.
+  testWidgets(
+    'a movement posted by a document offers no decision or reversal',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: Scaffold(
+              body: TreasuryScreen(
+                repository: _LinkedMovementRepository(),
+                custody: _FakeCustodyRepository(),
+                workflow: _FakeWorkflowRepository(),
+                permissions: const {'TREASURY_VIEW', 'TREASURY_APPROVE'},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      focusMovement('movement-9');
+      await tester.pumpAndSettle();
+      expect(find.text('سداد فاتورة مورد'), findsOneWidget);
+      expect(find.textContaining('من المستند نفسه'), findsOneWidget);
+      expect(find.text('بانتظار قرارك'), findsNothing);
+
+      Navigator.of(tester.element(find.text('تفاصيل حركة الخزنة'))).pop();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('كشف الحساب'));
+      await tester.pumpAndSettle();
+      expect(find.text('TRX-002'), findsOneWidget);
+      expect(find.widgetWithText(OutlinedButton, 'عكس'), findsNothing);
+    },
+  );
+
   testWidgets('movements show before the form options, which a sheet awaits', (
     tester,
   ) async {
@@ -372,6 +411,49 @@ Future<void> _loadFonts() async {
       rootBundle.load('packages/lucide_icons_flutter/assets/lucide.ttf'),
     );
   await Future.wait([cairo.load(), lucide.load()]);
+}
+
+/// A treasury whose only movement and ledger entry were posted by a supplier payment.
+class _LinkedMovementRepository extends _FakeTreasuryRepository {
+  // Reads the movement the way the server sends a linked one.
+  @override
+  Future<TreasuryMovement> movement(String id) async =>
+      TreasuryMovement.fromJson({
+        'id': id,
+        'treasuryId': 'treasury-1',
+        'type': 'DIRECT_EXPENSE',
+        'status': 'PENDING',
+        'amount': '900.00',
+        'entryDate': '2026-10-27',
+        'version': 1,
+        'docType': 'SUPPLIER_INVOICE_PAYMENT',
+        'sourceType': 'SUPPLIER_INVOICE_PAYMENT',
+        'sourceId': 'payment-1',
+      });
+
+  // Reads one executed expense that carries its source document.
+  @override
+  Future<TreasuryLedgerPage> ledger({
+    required String treasuryId,
+    String direction = '',
+    int page = 0,
+    int size = 20,
+  }) async => TreasuryLedgerPage.fromJson({
+    'items': [
+      {
+        'operationId': 'operation-2',
+        'referenceNo': 'TRX-002',
+        'type': 'DIRECT_EXPENSE',
+        'status': 'EXECUTED',
+        'direction': 'OUT',
+        'amount': '900.00',
+        'balanceAfter': '49100.00',
+        'entryDate': '2026-10-27',
+        'sourceType': 'SUPPLIER_INVOICE_PAYMENT',
+      },
+    ],
+    'total': 1,
+  });
 }
 
 class _FakeTreasuryRepository extends TreasuryRepository {

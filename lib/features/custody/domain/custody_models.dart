@@ -176,7 +176,11 @@ class LedgerItem {
     ].whereType<String>().where((value) => value.isNotEmpty).join(' / '),
     contractor:
         json['contractorName']?.toString() ??
-        (json['evidenceType'] == 'INVOICE' ? 'فاتورة' : '—'),
+        switch (json['evidenceType']) {
+          'INVOICE' => 'فاتورة',
+          'STATEMENT' => 'بيان',
+          _ => '—',
+        },
     approval: json['status'] == 'REJECTED'
         ? 'مرفوض'
         : json['status'] == 'PENDING'

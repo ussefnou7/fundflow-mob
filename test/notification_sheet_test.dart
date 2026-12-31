@@ -9,6 +9,23 @@ import 'package:fundflow_mob/features/notifications/domain/notification_models.d
 import 'package:fundflow_mob/features/notifications/presentation/notification_sheet.dart';
 
 void main() {
+  // Every work-order notice the server sends has its own title, not the neutral one.
+  test('work-order notifications are titled', () {
+    const kinds = [
+      'WORK_ORDER_MANAGER_ASSIGNED',
+      'WORK_ORDER_PHASE_ASSIGNED',
+      'WORK_ORDER_PHASE_STARTED',
+      'WORK_ORDER_PHASE_DELIVERED',
+      'WORK_ORDER_PHASE_ACCEPTED',
+      'WORK_ORDER_PHASE_RETURNED',
+      'WORK_ORDER_PHASE_OVERDUE',
+    ];
+    for (final kind in kinds) {
+      final notice = AppNotification.fromJson({'id': kind, 'kind': kind});
+      expect(notice.title, isNot('إشعار'), reason: kind);
+    }
+  });
+
   testWidgets('shows and reads the notification inbox', (tester) async {
     final repository = _FakeNotificationRepository();
     await tester.pumpWidget(

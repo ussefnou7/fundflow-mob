@@ -14,6 +14,7 @@ import '../../hr/domain/hr_models.dart';
 import '../../notifications/data/notification_repository.dart';
 import '../../meetings/data/meetings_repository.dart';
 import '../../tasks/data/tasks_repository.dart';
+import '../../workorders/data/work_orders_repository.dart';
 import '../../plans/data/plan_repository.dart';
 import '../../settings/data/settings_repository.dart';
 import '../../scm/data/scm_repository.dart';
@@ -36,6 +37,7 @@ class WorkspaceController extends ChangeNotifier {
     this.crm,
     this.meetings,
     this.tasks,
+    this.workOrders,
     this.plans,
     this.workflow,
     this.users,
@@ -55,6 +57,7 @@ class WorkspaceController extends ChangeNotifier {
     this.crm,
     this.meetings,
     this.tasks,
+    this.workOrders,
     this.plans,
     this.workflow,
     this.users,
@@ -73,6 +76,9 @@ class WorkspaceController extends ChangeNotifier {
   final CrmRepository? crm;
   final MeetingsRepository? meetings;
   final TasksRepository? tasks;
+
+  /// «أوامر العمل» and «المراحل»; shown only by the WORK_ORDER_* permissions.
+  final WorkOrdersRepository? workOrders;
   final PlanRepository? plans;
   final WorkflowRepository? workflow;
   final UsersRepository? users;

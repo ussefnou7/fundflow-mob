@@ -85,6 +85,12 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
   bool _saved = false;
   String? _error;
 
+  // Statements can be saved without an attachment regardless of invoice privileges.
+  String get _imageLabel {
+    if (_evidenceType == 'STATEMENT') return 'صور البيان (اختياري)';
+    return _invoiceOptional ? 'صور الفواتير (اختياري)' : 'صور الفواتير *';
+  }
+
   bool get _invoiceOptional =>
       widget.permissions.contains('CUSTODY_EXPENSE_WITHOUT_INVOICE');
 
@@ -137,11 +143,12 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
       if (!mounted || !required) return;
       setState(() {
         _cashInvoiceRequired = true;
+        if (_evidenceType != 'INVOICE') return;
         _evidenceType = 'CONTRACTOR';
         _invoices = const [];
       });
     } catch (_) {
-      // Keep both choices; a hand-entered invoice is refused with a clear message.
+      // Keep all choices; a hand-entered invoice is refused with a clear message.
     }
   }
 
@@ -323,6 +330,7 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
     return ('المتبقي بعد البند', after.money(), false);
   }
 
+  /// Shows the evidence choices available for the active company.
   @override
   Widget build(BuildContext context) {
     final options = _options;
@@ -495,10 +503,12 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
                         if (!_cashInvoiceRequired)
                           ('INVOICE', 'فاتورة', LucideIcons.receipt),
                         ('CONTRACTOR', 'مقاول', LucideIcons.users),
+                        ('STATEMENT', 'بيان', LucideIcons.fileText),
                       ],
                       onChanged: _busy
                           ? null
                           : (value) => setState(() {
+                              _error = null;
                               _evidenceType = value;
                               _contractorId = null;
                               _invoices = const [];
@@ -520,7 +530,7 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
                     else
                       _InvoicePicker(
                         invoices: _invoices,
-                        optional: _invoiceOptional,
+                        label: _imageLabel,
                         busy: _busy,
                         onCamera: _addFromCamera,
                         onGallery: _addFromGallery,
@@ -608,9 +618,10 @@ class _SelectField extends StatelessWidget {
 }
 
 class _InvoicePicker extends StatelessWidget {
+  // Shares the upload controls across invoices and supporting statement images.
   const _InvoicePicker({
     required this.invoices,
-    required this.optional,
+    required this.label,
     required this.busy,
     required this.onCamera,
     required this.onGallery,
@@ -618,12 +629,13 @@ class _InvoicePicker extends StatelessWidget {
   });
 
   final List<XFile> invoices;
-  final bool optional;
+  final String label;
   final bool busy;
   final VoidCallback onCamera;
   final VoidCallback onGallery;
   final ValueChanged<int> onRemove;
 
+  /// Labels the attachment controls with the selected evidence requirement.
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
@@ -632,7 +644,7 @@ class _InvoicePicker extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          optional ? 'صور الفواتير (اختياري)' : 'صور الفواتير *',
+          label,
           style: TextStyle(
             fontSize: 12.5,
             fontWeight: FontWeight.w700,

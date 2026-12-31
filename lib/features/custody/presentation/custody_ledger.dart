@@ -417,6 +417,7 @@ class _LedgerDetailState extends State<_LedgerDetail> {
     }
   }
 
+  /// Shows the selected ledger entry with its supporting images.
   @override
   Widget build(BuildContext context) {
     final look = LedgerLook.of(
@@ -556,7 +557,9 @@ class _LedgerDetailState extends State<_LedgerDetail> {
         ),
       if (_expense)
         _Section(
-          title: 'صور الفواتير (${_item.invoices.length})',
+          title: _item.evidenceType == 'STATEMENT'
+              ? 'صور البيان (${_item.invoices.length})'
+              : 'صور الفواتير (${_item.invoices.length})',
           child: _item.invoices.isEmpty
               ? Text(
                   'لا توجد صور مرفقة',

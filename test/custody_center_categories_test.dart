@@ -21,9 +21,18 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('the form offers only what the chosen centre allows', (
-    tester,
-  ) async {
+  // The ledger identifies a statement even when the employee attached no image.
+  test('statement label is independent of images', () {
+    final item = LedgerItem.fromExpense({
+      'id': '1',
+      'evidenceType': 'STATEMENT',
+    });
+    expect(item.contractor, 'بيان');
+    expect(item.invoices, isEmpty);
+  });
+
+  // Opens the real expense form as an employee without the invoice exemption.
+  Future<_CentreRepository> openForm(WidgetTester tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(390, 1400);
     addTearDown(tester.view.reset);
@@ -50,6 +59,35 @@ void main() {
     );
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
+    return repository;
+  }
+
+  // A statement can reach the server without a photo or a stale contractor.
+  testWidgets('submits statement text without evidence files', (tester) async {
+    final repository = await openForm(tester);
+    await choose(tester, 'مركز التكلفة *', 'فيلا');
+    await choose(tester, 'بند الصرف *', 'محارة / مصنعية');
+    await tester.enterText(find.byType(EditableText).first, '10');
+    await tester.enterText(find.byType(EditableText).at(1), 'نقل');
+    await tester.tap(find.text('مقاول'));
+    await tester.pumpAndSettle();
+    await choose(tester, 'المقاول *', 'أحمد');
+    await tester.tap(find.text('بيان'));
+    await tester.pumpAndSettle();
+    expect(find.text('صور البيان (اختياري)'), findsOneWidget);
+    await tester.tap(find.text('إضافة البند'));
+    await tester.pumpAndSettle();
+    expect(repository.sent, ['labour']);
+    expect(repository.evidence, 'STATEMENT');
+    expect(repository.images, isEmpty);
+    expect(repository.contractor, isNull);
+  });
+
+  // Changing the centre drops the category and rechecks availability.
+  testWidgets('the form offers only what the chosen centre allows', (
+    tester,
+  ) async {
+    final repository = await openForm(tester);
     expect(find.text('اختر مركز التكلفة أولًا'), findsOneWidget);
 
     await choose(tester, 'مركز التكلفة *', 'فيلا');
@@ -102,6 +140,9 @@ class _CentreRepository extends CustodyRepository {
 
   final asked = <String>[];
   final sent = <String>[];
+  String? evidence;
+  String? contractor;
+  List<String>? images;
 
   // Refuses every expense the way the server does for a closed category.
   @override
@@ -118,6 +159,9 @@ class _CentreRepository extends CustodyRepository {
     String? ownerId,
     List<String> invoicePaths = const [],
   }) async {
+    evidence = evidenceType;
+    contractor = contractorId;
+    images = invoicePaths;
     sent.add(categoryId);
     throw const ApiError(
       'بند الصرف غير متاح لهذا المركز',

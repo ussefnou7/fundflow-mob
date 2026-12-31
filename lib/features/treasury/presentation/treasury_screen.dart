@@ -572,7 +572,7 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
     }
     final pending =
         _movements?.items
-            .where((item) => item.status == 'PENDING' && !item.followsInflow)
+            .where((item) => item.status == 'PENDING' && item.decidedAlone)
             .length ??
         0;
     final page = _activePage;
@@ -790,7 +790,7 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
             subtitle: item.recipientName ?? item.destinationTreasuryName,
           ),
           Text(item.creatorName ?? '—'),
-          item.status == 'PENDING' && _canApprove && !item.followsInflow
+          item.status == 'PENDING' && _canApprove && item.decidedAlone
               ? const AppTag('بانتظارك', tone: AppTone.warning)
               : Text(
                   item.reviewerName ?? '—',
@@ -837,6 +837,7 @@ class _TreasuryScreenState extends State<TreasuryScreen> {
           if (_canApprove)
             entry.status == 'EXECUTED' &&
                     entry.reversedOperationId == null &&
+                    entry.sourceType == null &&
                     _reversibleOperationKinds.contains(entry.type)
                 ? OutlinedButton.icon(
                     onPressed: () => _reverseOperation(entry),
@@ -1513,6 +1514,8 @@ class _MovementDetailState extends State<_MovementDetail> {
                       ('نوع الإيداع', _depositKindLabel(m.depositKind!)),
                     if (m.followsInflow)
                       ('مرتبط بـ', 'وارد المشروع اللي اتقسم منه'),
+                    if (m.sourceType != null)
+                      ('المستند', _movementSourceLabel(m.sourceType!)),
                     ('البيان', m.description ?? '—'),
                     ('أنشأها', m.creatorName ?? '—'),
                     if (m.reviewerName != null) ('راجعها', m.reviewerName!),
@@ -1573,6 +1576,12 @@ class _MovementDetailState extends State<_MovementDetail> {
               const SizedBox(height: 14),
               Text(
                 'سند الأتعاب بيتعتمد ويترفض ويتعكس مع وارد المشروع اللي اتقسم منه.',
+                style: TextStyle(color: tokens.muted),
+              ),
+            ] else if (m.sourceType != null) ...[
+              const SizedBox(height: 14),
+              Text(
+                'هذه الحركة جزء من ${_movementSourceLabel(m.sourceType!)}، وتُراجَع وتُعكس من المستند نفسه على الويب.',
                 style: TextStyle(color: tokens.muted),
               ),
             ] else if (widget.workflow != null) ...[
@@ -2698,7 +2707,16 @@ const _reversibleOperationKinds = {
   'CORRECTION',
 };
 
-String _depositKindLabel(String kind) => _depositKinds[kind] ?? kind;
+// Names a deposit kind; a material supply receipt is posted by its document, never chosen here.
+String _depositKindLabel(String kind) =>
+    kind == 'MATERIAL_SUPPLY' ? 'توريد خامات' : _depositKinds[kind] ?? kind;
+
+// Names the document that posted a movement, with the web's words.
+String _movementSourceLabel(String sourceType) => switch (sourceType) {
+  'INTERNAL_SUPPLY_PAYMENT' => 'سداد فاتورة توريد داخلي',
+  'SUPPLIER_INVOICE_PAYMENT' => 'سداد فاتورة مورد',
+  _ => 'مستند آخر',
+};
 
 String _tabLabel(_TreasuryTab tab) => switch (tab) {
   _TreasuryTab.movements => 'حركات الخزنة',

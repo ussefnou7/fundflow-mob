@@ -57,6 +57,7 @@ class TreasuryMovement {
     this.depositKind,
     this.docType = 'TREASURY_OPERATION',
     this.feeReceiptOfId,
+    this.sourceType,
   });
 
   factory TreasuryMovement.fromJson(Map<String, dynamic> json) =>
@@ -84,6 +85,7 @@ class TreasuryMovement {
         version: (json['version'] as num?)?.toInt() ?? 0,
         docType: json['docType']?.toString() ?? 'TREASURY_OPERATION',
         feeReceiptOfId: json['feeReceiptOfId']?.toString(),
+        sourceType: json['sourceType']?.toString(),
       );
 
   final String id;
@@ -107,15 +109,22 @@ class TreasuryMovement {
   final int version;
 
   /// The workflow type it is approved under: TREASURY_OPERATION,
-  /// TREASURY_DISBURSEMENT or CONTRACTOR_PAYMENT.
+  /// TREASURY_DISBURSEMENT, CONTRACTOR_PAYMENT, or the type of its source document.
   final String docType;
 
   /// On a fees receipt split from an inclusive project inflow: that inflow.
   /// The receipt is approved, rejected and reversed with it, never alone.
   final String? feeReceiptOfId;
 
+  /// The type of the document that posted this movement, which alone reviews and reverses
+  /// it; null for a movement entered on its own.
+  final String? sourceType;
+
   /// Whether this is a fees receipt that follows its inflow's decision.
   bool get followsInflow => feeReceiptOfId != null;
+
+  /// Whether the movement is decided here, not with its inflow or its source document.
+  bool get decidedAlone => feeReceiptOfId == null && sourceType == null;
 
   TreasuryMovement copyWith({String? status}) => TreasuryMovement(
     id: id,
@@ -139,6 +148,7 @@ class TreasuryMovement {
     depositKind: depositKind,
     docType: docType,
     feeReceiptOfId: feeReceiptOfId,
+    sourceType: sourceType,
   );
 }
 
@@ -210,6 +220,7 @@ class TreasuryLedgerEntry {
     required this.entryDate,
     required this.description,
     this.reversedOperationId,
+    this.sourceType,
   });
 
   factory TreasuryLedgerEntry.fromJson(Map<String, dynamic> json) =>
@@ -225,6 +236,7 @@ class TreasuryLedgerEntry {
         entryDate: json['entryDate']?.toString() ?? '',
         description: json['description']?.toString() ?? '',
         reversedOperationId: json['reversedOperationId']?.toString(),
+        sourceType: json['sourceType']?.toString(),
       );
 
   final String operationId;
@@ -238,6 +250,9 @@ class TreasuryLedgerEntry {
   final String entryDate;
   final String description;
   final String? reversedOperationId;
+
+  /// The type of the document that posted the entry and alone reverses it; null otherwise.
+  final String? sourceType;
 }
 
 class TreasuryLedgerPage {

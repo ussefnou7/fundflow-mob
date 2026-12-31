@@ -10,6 +10,10 @@ project 'Runner', {
   'Release' => :release,
 }
 
+# file_picker chooses PDFs and images from Files only. Without this it compiles in the music
+# library, which Apple refuses in an app that has no Apple Music usage text.
+Pod::PICKER_AUDIO = false
+
 def flutter_root
   generated_xcode_build_settings_path = File.expand_path(File.join('..', 'Flutter', 'Generated.xcconfig'), __FILE__)
   unless File.exist?(generated_xcode_build_settings_path)

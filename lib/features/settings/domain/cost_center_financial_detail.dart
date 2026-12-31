@@ -272,22 +272,47 @@ class CenterSpendingLine {
 }
 
 class ClientContractSummary {
+  /// Keep older extract-only responses readable while fixed-price contracts roll out.
   const ClientContractSummary({
+    this.billingType = 'EXTRACTS',
+    this.collection,
     required this.id,
     required this.status,
     required this.totalValue,
     required this.remaining,
   });
 
+  /// Read posted collections separately from the signed contract value.
   factory ClientContractSummary.fromJson(Map<String, dynamic> json) =>
       ClientContractSummary(
+        billingType: _s(json['billingType'], 'EXTRACTS'),
+        collection: _map(json['collection']) == null
+            ? null
+            : FixedPriceCollection.fromJson(_map(json['collection'])!),
         id: _s(json['id'], ''),
         status: _s(json['status'], ''),
         totalValue: _s(json['totalValue']),
         remaining: _s(json['remaining']),
       );
 
-  final String id, status, totalValue, remaining;
+  final String id, status, totalValue, remaining, billingType;
+  final FixedPriceCollection? collection;
+}
+
+/// Receipt coverage calculated by the server from executed deposits.
+class FixedPriceCollection {
+  /// Preserve amounts as decimal strings without recalculating a contract's coverage.
+  FixedPriceCollection.fromJson(Map<String, dynamic> json)
+    : settled = _s(json['settled']),
+      settledPercent = _s(json['settledPercent']),
+      advanceSettled = _s(json['advanceSettled']),
+      advanceRemaining = _s(json['advanceRemaining']),
+      settledAfterAdvance = _s(json['settledAfterAdvance']);
+  final String settled,
+      settledPercent,
+      advanceSettled,
+      advanceRemaining,
+      settledAfterAdvance;
 }
 
 /// The client contract, read-only on the phone; it is edited on the web.
@@ -351,6 +376,8 @@ class ClientContract {
 }
 
 const clientMovementKindLabels = <String, String>{
+  'CONTRACT_VALUE': 'قيمة العقد',
+  'VARIATION_ORDER': 'أمر تغيير',
   'CONTRACTOR_EXTRACT': 'مستخلص مقاول',
   'CUSTODY_EXPENSE': 'صرف من عهدة',
   'TREASURY_EXPENSE': 'صرف من الخزنة',

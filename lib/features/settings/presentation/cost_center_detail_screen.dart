@@ -144,6 +144,7 @@ class _CostCenterDetailScreenState extends State<CostCenterDetailScreen> {
     ),
   ];
 
+  // Pass the centre’s server-calculated collection to its read-only contract tab.
   @override
   Widget build(BuildContext context) {
     final detail = _detail;
@@ -194,6 +195,8 @@ class _CostCenterDetailScreenState extends State<CostCenterDetailScreen> {
             client: detail.client!,
           ),
           _Tab.contract => _ContractTab(
+            key: ValueKey(center.id),
+            summary: detail.contract,
             repository: widget.repository,
             centerId: center.id,
           ),
@@ -267,6 +270,7 @@ class _SummaryCards extends StatelessWidget {
   final bool showContract;
   final ValueChanged<_Tab> onOpen;
 
+  // A negative fixed-price remainder is an overpayment.
   @override
   Widget build(BuildContext context) {
     final client = detail.client;
@@ -379,7 +383,9 @@ class _SummaryCards extends StatelessWidget {
                 label: contract == null
                     ? 'قيمة العقد'
                     : overContract
-                    ? 'تجاوز قيمة العقد'
+                    ? (contract.billingType == 'FIXED_PRICE'
+                          ? 'تحصيل زائد'
+                          : 'تجاوز قيمة العقد')
                     : 'المتبقي من العقد',
                 icon: LucideIcons.fileText,
                 value: contract?.remaining.replaceFirst('-', ''),
@@ -771,7 +777,14 @@ class _SnagTab extends StatelessWidget {
 
 /// The client contract, read only; it is created and changed on the web.
 class _ContractTab extends StatefulWidget {
-  const _ContractTab({required this.repository, required this.centerId});
+  // Bind the cards to the same centre as the contract.
+  const _ContractTab({
+    super.key,
+    required this.summary,
+    required this.repository,
+    required this.centerId,
+  });
+  final ClientContractSummary? summary;
   final SettingsRepository repository;
   final String centerId;
 
@@ -784,6 +797,7 @@ class _ContractTabState extends State<_ContractTab> {
     widget.centerId,
   );
 
+  // Display executed changes and collection amounts without inferring payments from the agreement.
   @override
   Widget build(BuildContext context) => FutureBuilder<ClientContract?>(
     future: _contract,
@@ -874,6 +888,25 @@ class _ContractTabState extends State<_ContractTab> {
                           ('الإضافات', _money(contract.additionsTotal)),
                           ('إجمالي العقد', _money(contract.totalValue)),
                           ('المقدَّم', advance),
+                          if (widget.summary?.billingType == 'FIXED_PRICE')
+                            ('طريقة التحصيل', 'سعر ثابت'),
+                          if (widget.summary?.collection case final collection?
+                              when contract.status != 'DRAFT') ...[
+                            ('المحصّل', _money(collection.settled)),
+                            ('نسبة التحصيل', '${collection.settledPercent}%'),
+                            (
+                              'المحصّل من المقدم',
+                              _money(collection.advanceSettled),
+                            ),
+                            (
+                              'الباقي من المقدم',
+                              _money(collection.advanceRemaining),
+                            ),
+                            (
+                              'بعد المقدم',
+                              _money(collection.settledAfterAdvance),
+                            ),
+                          ],
                           ('البداية', _date(contract.fromDate)),
                           ('النهاية', _date(contract.toDate)),
                           ('المدة', '${contract.durationDays} يوم'),
@@ -904,12 +937,12 @@ class _ContractTabState extends State<_ContractTab> {
             ),
           ),
           const SizedBox(height: 14),
-          const _Heading('ملاحق العقد'),
+          const _Heading('أوامر التغيير النافذة'),
           AppDataTable(
             rows: contract.addenda,
             empty: const AppEmptyState(
               icon: LucideIcons.filePlus2,
-              title: 'لا توجد ملاحق',
+              title: 'لا توجد أوامر تغيير نافذة',
             ),
             columns: const [
               AppTableColumn('البيان', 190),

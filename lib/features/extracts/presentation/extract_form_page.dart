@@ -45,6 +45,10 @@ class ExtractFormPage extends StatefulWidget {
   /// What the list was filtered to, chosen in advance on a new extract.
   final String contractorId, centerId;
 
+  /// The day a new extract starts on; screen tests fix it so their pictures stay the same.
+  @visibleForTesting
+  static DateTime Function() today = DateTime.now;
+
   /// Creates the page's state.
   @override
   State<ExtractFormPage> createState() => _ExtractFormPageState();
@@ -58,7 +62,7 @@ class _ExtractFormPageState extends State<ExtractFormPage> {
   late String _centerId = widget.extract?.centerId ?? widget.centerId;
   late String _date =
       widget.extract?.extractDate ??
-      DateTime.now().toIso8601String().substring(0, 10);
+      ExtractFormPage.today().toIso8601String().substring(0, 10);
   late final List<ExtractDraftLine> _lines = [
     for (final item in widget.extract?.items ?? const <ExtractItem>[])
       ExtractDraftLine.fromItem(item),

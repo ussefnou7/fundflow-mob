@@ -36,6 +36,8 @@ import '../../notifications/domain/notification_models.dart';
 import '../../notifications/presentation/notification_sheet.dart';
 import '../../meetings/presentation/meetings_screen.dart';
 import '../../tasks/presentation/tasks_screen.dart';
+import '../../workorders/presentation/phases_screen.dart';
+import '../../workorders/presentation/work_orders_screen.dart';
 import '../../plans/domain/plan_models.dart';
 import '../../plans/presentation/plans_screen.dart';
 import '../../settings/domain/settings_models.dart';
@@ -411,6 +413,36 @@ class _WorkspaceShellState extends State<WorkspaceShell>
               plansLabel,
               LucideIcons.clipboardList,
               () => PlansScreen(repository: planRepository, access: planAccess),
+            ),
+          );
+        }
+        // «أوامر العمل» for whoever reads or runs orders (an order's manager holds
+        // WORK_ORDER_ASSIGNED and sees the orders they manage); «المراحل» for the responsible.
+        final workOrders = widget.workspace.workOrders;
+        final workOrderPermissions = workspace.permissions;
+        if (workOrders != null &&
+            (workOrderPermissions.contains('WORK_ORDER_VIEW') ||
+                workOrderPermissions.contains('WORK_ORDER_MANAGE') ||
+                workOrderPermissions.contains('WORK_ORDER_ASSIGNED'))) {
+          pages.add(
+            _ShellPage(
+              'أوامر العمل',
+              LucideIcons.clipboardCheck,
+              () => WorkOrdersScreen(
+                repository: workOrders,
+                viewerId: widget.auth.user?.id,
+                canCreate: workOrderPermissions.contains('WORK_ORDER_MANAGE'),
+              ),
+            ),
+          );
+        }
+        if (workOrders != null &&
+            workOrderPermissions.contains('WORK_ORDER_ASSIGNED')) {
+          pages.add(
+            _ShellPage(
+              'المراحل',
+              LucideIcons.listChecks,
+              () => PhasesScreen(repository: workOrders),
             ),
           );
         }
@@ -1024,6 +1056,8 @@ class _WorkspaceShellState extends State<WorkspaceShell>
     'المستخلصات',
     'دفعات المقاولين',
     plansLabel,
+    'أوامر العمل',
+    'المراحل',
     'طلبات الشراء',
     'أوامر الشراء',
     'أوامر الاستلام',
@@ -1415,6 +1449,33 @@ class _WorkspaceShellState extends State<WorkspaceShell>
       return true;
     }
 
+    // A work order: its page inside «أوامر العمل».
+    if (type == 'WORK_ORDER' && id != null && _hasPage(pages, 'أوامر العمل')) {
+      _selectPage(pages, 'أوامر العمل');
+      focusWorkOrder(id);
+      return true;
+    }
+
+    // A phase: the responsible's «المراحل» with the phase's sheet; the manager's notices
+    // about a phase carry no order id, so they open the orders list.
+    if (type == 'WORK_ORDER_PHASE' && id != null) {
+      const managerKinds = {
+        'WORK_ORDER_PHASE_STARTED',
+        'WORK_ORDER_PHASE_DELIVERED',
+      };
+      final toResponsible =
+          !managerKinds.contains(target.kind) && _hasPage(pages, 'المراحل');
+      if (toResponsible) {
+        _selectPage(pages, 'المراحل');
+        focusPhase(id);
+        return true;
+      }
+      if (_hasPage(pages, 'أوامر العمل')) {
+        _selectPage(pages, 'أوامر العمل');
+        return true;
+      }
+    }
+
     // An inspection or a lead: its own page.
     final crm = workspace.crm;
     if (crm != null && id != null && type == 'CRM_INSPECTION') {
@@ -1571,6 +1632,13 @@ class _WorkspaceShellState extends State<WorkspaceShell>
       _selectPage(pages, 'الحضور');
     } else if (kind.startsWith('TASK_')) {
       _selectPage(pages, 'المهام');
+    } else if (kind == 'WORK_ORDER_MANAGER_ASSIGNED' ||
+        kind == 'WORK_ORDER_PHASE_STARTED' ||
+        kind == 'WORK_ORDER_PHASE_DELIVERED') {
+      _selectPage(pages, 'أوامر العمل');
+    } else if (kind.startsWith('WORK_ORDER_')) {
+      final hasPhases = pages.any((page) => page.label == 'المراحل');
+      _selectPage(pages, hasPhases ? 'المراحل' : 'أوامر العمل');
     } else if (kind.startsWith('WORKFLOW_')) {
       _selectPage(pages, 'طلبات الموافقة');
     } else if (kind.startsWith('MEETING_')) {
@@ -2032,6 +2100,7 @@ class _WorkspaceDrawerState extends State<_WorkspaceDrawer> {
     'إعدادات المستخلصات',
   };
   static const _projectLabels = {plansLabel};
+  static const _workOrderLabels = {'أوامر العمل', 'المراحل'};
   static const _custodyLabels = {'العهدة', 'طلبات العهدة', 'مُجمّع العُهد'};
   static const _hrLabels = {
     'لوحة الموارد البشرية',
@@ -2075,6 +2144,7 @@ class _WorkspaceDrawerState extends State<_WorkspaceDrawer> {
     if (_scmLabels.contains(label)) return 'scm';
     if (_crmLabels.contains(label)) return 'crm';
     if (_projectLabels.contains(label)) return 'projects';
+    if (_workOrderLabels.contains(label)) return 'workorders';
     if (_settingsLabels.contains(label)) return 'settings';
     return null;
   }
@@ -2144,6 +2214,11 @@ class _WorkspaceDrawerState extends State<_WorkspaceDrawer> {
           'إدارة المشاريع',
           'خطط تنفيذ المشاريع',
           LucideIcons.briefcase,
+        ),
+        'workorders' => (
+          'متابعة أوامر العمل',
+          'أوامر العمل ومراحلها',
+          LucideIcons.clipboardCheck,
         ),
         'settings' => ('الإعدادات', 'البيانات الأساسية', LucideIcons.settings),
         'hr' => (

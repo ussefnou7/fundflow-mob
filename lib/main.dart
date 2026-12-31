@@ -12,6 +12,7 @@ import 'features/dashboard/data/dashboard_repository.dart';
 import 'features/crm/data/crm_repository.dart';
 import 'features/meetings/data/meetings_repository.dart';
 import 'features/tasks/data/tasks_repository.dart';
+import 'features/workorders/data/work_orders_repository.dart';
 import 'features/extracts/data/extract_repository.dart';
 import 'features/hr/application/punch_sensors.dart';
 import 'features/hr/data/hr_repository.dart';
@@ -54,6 +55,7 @@ Future<void> main() async {
       crm: CrmRepository(client),
       meetings: MeetingsRepository(client),
       tasks: TasksRepository(client),
+      workOrders: WorkOrdersRepository(client),
       plans: PlanRepository(client),
       workflow: WorkflowRepository(client, cache: lastSeen),
       users: UsersRepository(client),
