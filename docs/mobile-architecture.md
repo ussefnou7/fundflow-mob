@@ -132,6 +132,53 @@ Other errors, including `409` replies, remain ordinary action errors.
 
 Run `flutter test test/company_access_test.dart test/company_request_test.dart test/security_regression_test.dart test/workspace_test.dart` to check company selection, refusals, context changes and financial retries.
 
+### Company currencies
+
+A currency is identified by its global UUID. Requests, comparisons and form
+values use `currencyId` (`principalCurrencyId` on a loan); `currencyCode` and
+`currencyCodeAr` in responses are labels only. The app converts nothing between
+currencies.
+
+`GET /api/currencies`, with the workspace's `X-Company-Id`, returns:
+
+```json
+{
+  "defaultCurrencyId": "00000000-0000-0000-0000-000000000002",
+  "currencies": [
+    {
+      "id": "00000000-0000-0000-0000-000000000002",
+      "code": "SAR",
+      "codeAr": "ر.س",
+      "nameAr": "ريال سعودي",
+      "nameEn": "Saudi Riyal",
+      "decimals": 2,
+      "active": true
+    }
+  ]
+}
+```
+
+The server decides the company's default: it follows the treasury, and is EGP
+for a new company without one. The app holds no fixed currency.
+
+| Use | Source | When it fails |
+| --- | --- | --- |
+| Choosing a purchase order's currency | A fresh catalog each time the form opens (`CurrencyRepository`) | The form shows the error with a retry, and saving waits |
+| Label of an amount with its own currency (treasury, loan, purchasing document) | The response | The ISO code is shown |
+| Label of an amount without one (custody, extracts, work orders, inspections, cash invoices) | The company default through `CompanyCurrencyScope.labelOf` | The amount is shown without a unit, never with a guessed one |
+
+`CompanyCurrencies` loads the catalog for labels in the background, the first
+time a screen needs one, and keeps it in memory. A failed load rests 30 seconds
+before another screen build repeats it. Returning to the app rereads a catalog
+already in use, so a default changed by the first treasury appears then. A
+company switch, refusal or logout drops it, and late replies are ignored.
+
+The follow-up board's cache entry was renamed (`dashboard-currency-ids`), so a
+board saved before the IDs is not read. Deploy the backend that accepts
+`currencyId` before this version; older app versions still send `currencyCode`.
+
+Run `flutter test test/currency_ids_test.dart` to check these rules.
+
 ### Cost direction options
 
 Treasury invoices and custody review read `costDirectionEnabled`, `costDirectionInternalOnly` and `labels` from `/api/settings/cost-directions/options` for the selected company. Deploy with the matching CC-04E.2-A backend. Inactive labels remain available for historical display.

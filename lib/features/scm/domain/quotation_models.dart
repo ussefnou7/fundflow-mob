@@ -10,10 +10,12 @@ List<T> _listOf<T>(dynamic value, T Function(Map<String, dynamic>) read) =>
 
 /// An approved estimate with a cost centre, which quotations can be recorded on.
 class QuotableEstimate {
+  /// Describes the estimate whose currency its quotations are recorded in.
   const QuotableEstimate({
     required this.id,
     required this.projectName,
     required this.costCenter,
+    required this.currencyId,
     required this.currencyCode,
     required this.assignee,
   });
@@ -25,11 +27,16 @@ class QuotableEstimate {
         id: json['id']?.toString() ?? '',
         projectName: json['projectName']?.toString() ?? '—',
         costCenter: ScmRef.fromJson(json['costCenter']),
-        currencyCode: json['currencyCode']?.toString() ?? 'EGP',
+        currencyId: json['currencyId']?.toString(),
+        currencyCode: json['currencyCode']?.toString() ?? '',
         assignee: ScmRef.fromJson(json['assignee']),
       );
 
-  final String id, projectName, currencyCode;
+  final String id, projectName;
+
+  /// Sent with a new quotation; [currencyCode] is only its label.
+  final String? currencyId;
+  final String currencyCode;
   final ScmRef costCenter;
 
   /// The purchasing user named on the request for quotations.
@@ -192,6 +199,7 @@ enum QuotationType {
 
 /// A material or contractor quotation as one card shows it.
 class Quotation {
+  /// Describes one recorded offer with its total in its own currency.
   const Quotation({
     required this.type,
     required this.id,
@@ -201,6 +209,7 @@ class Quotation {
     required this.estimateItemId,
     required this.party,
     required this.totalAmount,
+    required this.currencyId,
     required this.currencyCode,
     required this.status,
     required this.lines,
@@ -225,7 +234,8 @@ class Quotation {
       party: ScmRef.fromJson(json[material ? 'supplier' : 'contractor']),
       validUntil: json['validUntil']?.toString(),
       totalAmount: json['totalAmount']?.toString() ?? '0',
-      currencyCode: json['currencyCode']?.toString() ?? 'EGP',
+      currencyId: json['currencyId']?.toString(),
+      currencyCode: json['currencyCode']?.toString() ?? '',
       notes: json['notes']?.toString(),
       status: json['status']?.toString() ?? 'DRAFT',
       reason:
@@ -246,6 +256,9 @@ class Quotation {
   final String id, documentNo, date, estimateId, estimateItemId;
   final ScmRef party;
   final String totalAmount, currencyCode, status;
+
+  /// Sent back when the draft is edited; [currencyCode] is only its label.
+  final String? currencyId;
   final String? validUntil, notes;
 
   /// Why it was rejected or cancelled, when it was.

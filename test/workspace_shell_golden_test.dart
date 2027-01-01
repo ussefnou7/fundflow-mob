@@ -21,6 +21,8 @@ import 'package:fundflow_mob/features/treasury/data/treasury_repository.dart';
 import 'package:fundflow_mob/features/workspace/application/workspace_controller.dart';
 import 'package:fundflow_mob/features/workspace/domain/workspace_context.dart';
 
+import 'support/currency_fixtures.dart';
+
 void main() {
   setUpAll(_loadFonts);
 
@@ -36,6 +38,7 @@ void main() {
     await auth.initialize();
     final dashboard = _FakeDashboardRepository();
     final workspace = WorkspaceController.seeded(
+      currencies: companyCurrencies(),
       custody: _FakeCustodyRepository(),
       settings: _FakeSettingsRepository(),
       treasury: _FakeTreasuryRepository(),

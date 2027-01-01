@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/currency/company_currencies.dart';
 import '../../../core/widgets/monetizer_loader.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_date_picker.dart';
@@ -729,6 +730,7 @@ class _LedgerDetailState extends State<_LedgerDetail> {
     ),
   ];
 
+  /// The fields of a correction, beside the values recorded first.
   List<Widget> _correctFields(BuildContext context) => [
     _Section(
       title: 'تصحيح إداري',
@@ -737,6 +739,7 @@ class _LedgerDetailState extends State<_LedgerDetail> {
         children: [
           AppAmountField(
             controller: _amount,
+            currency: CompanyCurrencyScope.labelOf(context),
             label: 'المبلغ الصحيح *',
             enabled: !_busy,
             hint: 'المبلغ المسجّل',
@@ -786,6 +789,7 @@ class _Hero extends StatelessWidget {
   final LedgerLook look;
   final bool showSnag;
 
+  /// Leads with the signed amount in the company's currency.
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
@@ -816,7 +820,7 @@ class _Hero extends StatelessWidget {
               AppMoney(look.amount, tone: look.tone, size: 30),
               const SizedBox(width: 6),
               Text(
-                'ج.م',
+                CompanyCurrencyScope.labelOf(context),
                 style: TextStyle(
                   color: tokens.muted,
                   fontWeight: FontWeight.w700,

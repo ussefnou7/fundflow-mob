@@ -2,6 +2,8 @@ import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/currency/company_currencies.dart';
+import '../../../core/format/app_value.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_decision.dart';
@@ -320,9 +322,11 @@ class _RequestCard extends StatelessWidget {
   final Future<void> Function()? onReject;
   final Future<void> Function()? onFund;
 
+  /// Shows who asked, for how much in the company's currency, and the actions.
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
+    final currency = CompanyCurrencyScope.labelOf(context);
     final initials = item.requesterName
         .split(' ')
         .where((part) => part.isNotEmpty)
@@ -399,7 +403,7 @@ class _RequestCard extends StatelessWidget {
                   AppMoney(money(item.amount), size: 24),
                   const SizedBox(width: 6),
                   Text(
-                    'ج.م',
+                    currency,
                     style: TextStyle(
                       color: tokens.muted,
                       fontWeight: FontWeight.w700,
@@ -408,7 +412,10 @@ class _RequestCard extends StatelessWidget {
                 ],
               ),
               if (item.fundingStatus == 'FUNDED' && item.fundedAmount != null)
-                Text('المبلغ المحوّل ${money(item.fundedAmount!)} ج.م'),
+                Text(
+                  'المبلغ المحوّل '
+                  '${amountWithCurrency(money(item.fundedAmount!), currency)}',
+                ),
               if (item.description?.isNotEmpty == true)
                 Text(
                   item.description!,
@@ -529,6 +536,7 @@ class _ReviewSheetState extends State<_ReviewSheet> {
     super.dispose();
   }
 
+  /// Repeats the amount under decision; a rejection also needs its reason.
   @override
   Widget build(BuildContext context) => AppSheetScaffold(
     title: widget.approve ? 'الموافقة على الطلب' : 'رفض طلب العهدة',
@@ -550,7 +558,15 @@ class _ReviewSheetState extends State<_ReviewSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Center(child: AppMoney('${money(widget.item.amount)} ج.م', size: 26)),
+          Center(
+            child: AppMoney(
+              amountWithCurrency(
+                money(widget.item.amount),
+                CompanyCurrencyScope.labelOf(context),
+              ),
+              size: 26,
+            ),
+          ),
           const SizedBox(height: 6),
           Text(
             widget.approve
@@ -660,6 +676,8 @@ class _FundSheetState extends State<_FundSheet> {
     }
   }
 
+  /// Labels the amount in the chosen treasury's currency, or the company's
+  /// until one is chosen.
   @override
   Widget build(BuildContext context) {
     final selected = _treasuries
@@ -711,11 +729,11 @@ class _FundSheetState extends State<_FundSheet> {
               enabled: !_busy,
               hint: 'مبلغ الطلب',
               hintValue: money(widget.request.amount),
-              currency:
-                  selected?.currencyCode == null ||
-                      selected!.currencyCode == 'EGP'
-                  ? 'ج.م'
-                  : selected.currencyCode,
+              currency: CompanyCurrencyScope.labelOf(
+                context,
+                currencyId: selected?.currencyId,
+                currencyCode: selected?.currencyCode,
+              ),
               validator: (value) => (double.tryParse(value ?? '') ?? 0) <= 0
                   ? 'أدخل مبلغًا صحيحًا أكبر من صفر'
                   : null,

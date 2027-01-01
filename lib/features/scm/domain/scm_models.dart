@@ -170,6 +170,7 @@ class ScmDocumentLine {
 }
 
 class ScmDocumentDetail {
+  /// Describes one document; prices and currency are null when it has none.
   const ScmDocumentDetail({
     required this.id,
     required this.documentNo,
@@ -182,6 +183,7 @@ class ScmDocumentDetail {
     this.notes,
     this.total,
     this.transportCost,
+    this.currencyId,
     this.currency,
     this.pricesVisible = false,
     this.needDate,
@@ -201,6 +203,7 @@ class ScmDocumentDetail {
     this.rejectionReason,
   });
 
+  /// Reads any purchasing document; each type fills only its own fields.
   factory ScmDocumentDetail.fromJson(Map<String, dynamic> json) {
     String? person(dynamic value) {
       if (value is Map) return value['name']?.toString();
@@ -221,6 +224,7 @@ class ScmDocumentDetail {
       notes: json['notes']?.toString(),
       total: json['totalAmount']?.toString(),
       transportCost: json['transportCost']?.toString(),
+      currencyId: json['currencyId']?.toString(),
       currency: json['currencyCode']?.toString(),
       pricesVisible:
           json['pricesVisible'] == true || json['totalAmount'] != null,
@@ -262,7 +266,10 @@ class ScmDocumentDetail {
   final ScmRef warehouse;
   final List<ScmDocumentLine> lines;
   final int version;
-  final String? party, notes, total, transportCost, currency;
+  final String? party, notes, total, transportCost;
+
+  /// The document's own currency; [currency] is its ISO label.
+  final String? currencyId, currency;
   final String? needDate, deliveryDate, supplierDeliveryNo;
   final ScmRef? supplier, receiver, requestedBy, receivedBy;
   final ScmRef? buyer, purchasedBy, costCenter, category;

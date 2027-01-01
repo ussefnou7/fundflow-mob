@@ -390,6 +390,20 @@ class _QuotationItemScreenState extends State<QuotationItemScreen> {
   Future<void> _openForm(QuotationType type, {Quotation? quotation}) async {
     final details = _details;
     if (details == null) return;
+    // A draft keeps its own currency; a new offer takes the estimate's.
+    final currencyId = quotation == null
+        ? details.estimate.currencyId
+        : quotation.currencyId;
+    final currencyCode =
+        quotation?.currencyCode ?? details.estimate.currencyCode;
+    if (currencyId == null) {
+      showAppToast(
+        context,
+        'تعذر تحديد عملة العرض. حدّث الصفحة وحاول مرة أخرى.',
+        tone: AppTone.danger,
+      );
+      return;
+    }
     final saved = await showAppSheet<bool>(
       context,
       tall: true,
@@ -398,13 +412,15 @@ class _QuotationItemScreenState extends State<QuotationItemScreen> {
           ? _MaterialQuotationSheet(
               scm: widget.scm,
               item: details.item,
-              currencyCode: details.estimate.currencyCode,
+              currencyId: currencyId,
+              currencyCode: currencyCode,
               quotation: quotation,
             )
           : _ContractorQuotationSheet(
               quotations: _quotations,
               item: details.item,
-              currencyCode: details.estimate.currencyCode,
+              currencyId: currencyId,
+              currencyCode: currencyCode,
               quotation: quotation,
             ),
     );
@@ -858,15 +874,18 @@ String _today() => DateTime.now().toIso8601String().substring(0, 10);
 
 /// Records a supplier's prices for system materials on the item, or edits a draft.
 class _MaterialQuotationSheet extends StatefulWidget {
+  /// Saves in [currencyId], shown as [currencyCode]; no [quotation] adds one.
   const _MaterialQuotationSheet({
     required this.scm,
     required this.item,
+    required this.currencyId,
     required this.currencyCode,
     this.quotation,
   });
 
   final ScmRepository scm;
   final QuotationBoardItem item;
+  final String currencyId;
   final String currencyCode;
   final Quotation? quotation;
 
@@ -975,7 +994,7 @@ class _MaterialQuotationSheetState extends State<_MaterialQuotationSheet> {
         date: _date,
         partyId: _supplierId,
         validUntil: _validUntil.isEmpty ? null : _validUntil,
-        currencyCode: widget.quotation?.currencyCode ?? widget.currencyCode,
+        currencyId: widget.currencyId,
         notes: _notes.text,
         lines: lines,
       );
@@ -1145,15 +1164,18 @@ class _ContractorLineDraft {
 
 /// Records a registered contractor's rates for the item's work, or edits a draft.
 class _ContractorQuotationSheet extends StatefulWidget {
+  /// Saves in [currencyId], shown as [currencyCode]; no [quotation] adds one.
   const _ContractorQuotationSheet({
     required this.quotations,
     required this.item,
+    required this.currencyId,
     required this.currencyCode,
     this.quotation,
   });
 
   final QuotationRepository quotations;
   final QuotationBoardItem item;
+  final String currencyId;
   final String currencyCode;
   final Quotation? quotation;
 
@@ -1255,7 +1277,7 @@ class _ContractorQuotationSheetState extends State<_ContractorQuotationSheet> {
         date: _date,
         partyId: _contractorId,
         validUntil: _validUntil.isEmpty ? null : _validUntil,
-        currencyCode: widget.quotation?.currencyCode ?? widget.currencyCode,
+        currencyId: widget.currencyId,
         notes: _notes.text,
         lines: lines,
       );

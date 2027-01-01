@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/currency/company_currencies.dart';
+import '../../../core/currency/currency_catalog.dart';
 import '../../../core/network/api_error.dart';
 import '../../../core/widgets/monetizer_loader.dart';
 import '../../../core/widgets/app_buttons.dart';
@@ -569,11 +571,16 @@ class _PurchaseDocumentSheetState extends State<_PurchaseDocumentSheet> {
   final _notes = TextEditingController();
   final _supplierName = TextEditingController();
   final _invoiceNo = TextEditingController();
-  final _currency = TextEditingController(text: 'EGP');
   final _transportCost = TextEditingController(text: '0');
   final _picker = ImagePicker();
   final List<ScmLineDraft> _lines = [];
   ScmOptions? _options;
+  // Null until a purchase order's currencies arrive; never loaded for cash.
+  CurrencyCatalog? _currencies;
+  // The order's currency: the draft's own, or the company default once known.
+  String? _currencyId;
+  // Why a list is missing; stays with its retry while the form is filled in.
+  String? _loadError;
   // Null until the chosen warehouse's categories arrive.
   List<ExpenseReference>? _categories;
   int _categoryRequest = 0;
@@ -598,6 +605,16 @@ class _PurchaseDocumentSheetState extends State<_PurchaseDocumentSheet> {
         (ExactDecimal.tryParse(_transportCost.text) ?? ExactDecimal.zero);
   }
 
+  /// Whether every list the document needs has arrived, so it can be saved.
+  bool get _ready => _options != null && (_cash || _currencies != null);
+
+  /// The unit beside the totals: cash is paid from custody in the company's
+  /// currency, an order is in the one chosen on the form.
+  String _currencyLabel(BuildContext context) => _cash
+      ? CompanyCurrencyScope.labelOf(context)
+      : _currencies?.find(_currencyId)?.code ?? widget.document?.currency ?? '';
+
+  /// Fills the form from the draft being edited, then loads its lists.
   @override
   void initState() {
     super.initState();
@@ -610,22 +627,43 @@ class _PurchaseDocumentSheetState extends State<_PurchaseDocumentSheet> {
       _deliveryDate = document.deliveryDate == null
           ? null
           : DateTime.parse(document.deliveryDate!);
-      _currency.text = document.currency ?? 'EGP';
+      _currencyId = document.currencyId;
       _transportCost.text = document.transportCost ?? '0';
       _notes.text = document.notes ?? '';
       _lines.addAll(document.lines.map(_draftFromLine));
     }
-    _loadOptions();
+    _loadLists();
   }
 
-  Future<void> _loadOptions() async {
+  /// Loads the form's lists together; a retry clears the earlier error and
+  /// keeps everything already entered.
+  Future<void> _loadLists() async {
+    setState(() {
+      _loadError = null;
+      _error = null;
+    });
     try {
-      final options = await widget.repository.options();
-      if (!mounted) return;
-      setState(() => _options = options);
+      await Future.wait([_loadOptions(), if (!_cash) _loadCurrencies()]);
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) setState(() => _loadError = error.toString());
     }
+  }
+
+  /// Loads the warehouses, suppliers, members and materials.
+  Future<void> _loadOptions() async {
+    final options = await widget.repository.options();
+    if (mounted) setState(() => _options = options);
+  }
+
+  /// Loads the currencies and starts a new order on the company's default,
+  /// without replacing a currency the draft or the user already chose.
+  Future<void> _loadCurrencies() async {
+    final currencies = await widget.repository.currencies.catalog();
+    if (!mounted) return;
+    setState(() {
+      _currencies = currencies;
+      _currencyId ??= currencies.defaultCurrency?.id;
+    });
   }
 
   // A cash invoice goes to a cost centre's warehouse only.
@@ -677,12 +715,12 @@ class _PurchaseDocumentSheetState extends State<_PurchaseDocumentSheet> {
     return categories.isEmpty ? 'لا توجد بنود متاحة لهذا المركز' : 'اختر…';
   }
 
+  /// Releases the text controllers, including those of unsaved lines.
   @override
   void dispose() {
     _notes.dispose();
     _supplierName.dispose();
     _invoiceNo.dispose();
-    _currency.dispose();
     _transportCost.dispose();
     for (final line in _lines) {
       line.dispose();
@@ -760,7 +798,7 @@ class _PurchaseDocumentSheetState extends State<_PurchaseDocumentSheet> {
           supplierId: _supplierId.isEmpty ? null : _supplierId,
           receiverId: _receiverId.isEmpty ? null : _receiverId,
           deliveryDate: _deliveryDate?.toIso8601String().substring(0, 10),
-          currencyCode: _currency.text.trim().toUpperCase(),
+          currencyId: _currencyId!,
           transportCost: _transportCost.text,
           notes: _notes.text,
           lines: lines,
@@ -774,7 +812,7 @@ class _PurchaseDocumentSheetState extends State<_PurchaseDocumentSheet> {
           supplierId: _supplierId.isEmpty ? null : _supplierId,
           receiverId: _receiverId.isEmpty ? null : _receiverId,
           deliveryDate: _deliveryDate?.toIso8601String().substring(0, 10),
-          currencyCode: _currency.text.trim().toUpperCase(),
+          currencyId: _currencyId!,
           transportCost: _transportCost.text,
           notes: _notes.text,
           lines: lines,
@@ -798,6 +836,8 @@ class _PurchaseDocumentSheetState extends State<_PurchaseDocumentSheet> {
     }
   }
 
+  /// Shows the fields of a cash invoice or of a purchase order. A failed list
+  /// keeps the entries on screen and saving waits for a successful retry.
   @override
   Widget build(BuildContext context) => AppSheetScaffold(
     title: _cash
@@ -813,23 +853,23 @@ class _PurchaseDocumentSheetState extends State<_PurchaseDocumentSheet> {
           ? 'حفظ الأمر'
           : 'حفظ التعديلات',
       busy: _saving,
-      onPrimary: _options == null ? null : _save,
+      onPrimary: _ready ? _save : null,
       secondaryLabel: 'إلغاء',
       onSecondary: () => Navigator.pop(context),
     ),
-    child: _options == null && _error == null
+    child: _options == null && _loadError == null
         ? const Center(child: MonetizerLoader())
         : Form(
             key: _form,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (_error != null)
-                  MessagePanel(message: _error!, onRetry: _loadOptions),
+                if (_loadError ?? _error case final message?)
+                  MessagePanel(message: message, onRetry: _loadLists),
                 ScmDocumentMasterCard(
                   title: _cash ? 'بيانات الفاتورة' : 'بيانات أمر الشراء',
                   total: _total.money(),
-                  currency: _cash ? 'EGP' : _currency.text.trim().toUpperCase(),
+                  currency: _currencyLabel(context),
                   children: [
                     AppSelect<String>(
                       label: 'المخزن *',
@@ -917,20 +957,24 @@ class _PurchaseDocumentSheetState extends State<_PurchaseDocumentSheet> {
                           ),
                           const SizedBox(width: 8),
                           Expanded(
-                            child: AppTextField(
-                              label: 'العملة',
-                              required: true,
-                              showCounter: false,
-                              controller: _currency,
-                              textCapitalization: TextCapitalization.characters,
-                              maxLength: 3,
-                              onChanged: (_) => setState(() {}),
+                            child: AppSelect<String>(
+                              label: 'العملة *',
+                              value: _currencyId,
+                              enabled: _currencies != null,
+                              options: [
+                                for (final currency
+                                    in _currencies?.choicesFor(_currencyId) ??
+                                        const <CurrencyOption>[])
+                                  AppSelectOption(
+                                    value: currency.id,
+                                    label: currency.code,
+                                    subtitle: currency.nameAr,
+                                  ),
+                              ],
                               validator: (value) =>
-                                  RegExp(
-                                    r'^[A-Za-z]{3}$',
-                                  ).hasMatch(value?.trim() ?? '')
-                                  ? null
-                                  : '3 حروف',
+                                  value == null ? 'اختر العملة' : null,
+                              onChanged: (value) =>
+                                  setState(() => _currencyId = value),
                             ),
                           ),
                         ],
@@ -992,7 +1036,7 @@ class _PurchaseDocumentSheetState extends State<_PurchaseDocumentSheet> {
                   lines: _lines,
                   materials: _options?.materials ?? const [],
                   priced: true,
-                  currency: _cash ? 'EGP' : _currency.text.trim().toUpperCase(),
+                  currency: _currencyLabel(context),
                   onChanged: () => setState(() => _error = null),
                 ),
               ],

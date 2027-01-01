@@ -18,6 +18,8 @@ import 'package:fundflow_mob/features/treasury/presentation/contractor_payments_
 import 'package:fundflow_mob/features/workflow/data/workflow_repository.dart';
 import 'package:fundflow_mob/features/workflow/domain/workflow_models.dart';
 
+import 'support/currency_fixtures.dart';
+
 Future<void> _loadFonts() async {
   final cairo = FontLoader('Cairo')
     ..addFont(rootBundle.load('assets/fonts/Cairo.ttf'));
@@ -239,6 +241,7 @@ class _FakeTreasury extends TreasuryRepository {
       id: 'treasury-1',
       code: 'TR-001',
       name: 'الخزنة الرئيسية',
+      currencyId: egpId,
       currencyCode: 'EGP',
       defaultTreasury: true,
       active: true,

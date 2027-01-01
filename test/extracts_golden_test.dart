@@ -13,6 +13,8 @@ import 'package:fundflow_mob/features/extracts/domain/extract_models.dart';
 import 'package:fundflow_mob/features/extracts/presentation/contractor_extract_screen.dart';
 import 'package:fundflow_mob/features/settings/domain/settings_models.dart';
 
+import 'support/currency_fixtures.dart';
+
 /// What a manager with every extract permission holds.
 const _manager = {
   'CONTRACTOR_EXTRACT_VIEW',
@@ -65,17 +67,19 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
     await tester.pumpWidget(
-      MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.light(),
-        // Around the navigator, so pushed pages read right to left.
-        builder: (context, page) =>
-            Directionality(textDirection: TextDirection.rtl, child: page!),
-        home: Scaffold(
-          body: SafeArea(
-            child: ContractorExtractScreen(
-              repository: extracts,
-              permissions: permissions,
+      withCompanyCurrency(
+        MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.light(),
+          // Around the navigator, so pushed pages read right to left.
+          builder: (context, page) =>
+              Directionality(textDirection: TextDirection.rtl, child: page!),
+          home: Scaffold(
+            body: SafeArea(
+              child: ContractorExtractScreen(
+                repository: extracts,
+                permissions: permissions,
+              ),
             ),
           ),
         ),

@@ -191,14 +191,16 @@ class _WorkspaceShellState extends State<WorkspaceShell>
     _companyRefused = refused;
   }
 
-  /// On return to the app, refreshes counts and the chosen company's context
-  /// so revoked access or changed permissions show without a restart.
+  /// On return to the app, refreshes counts, the chosen company's context and
+  /// any currency labels in use, so revoked access, changed permissions or a
+  /// changed company currency show without a restart.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _loadNotifications();
       unawaited(widget.workspace.refreshApprovals());
       unawaited(widget.workspace.reloadContext());
+      unawaited(widget.workspace.currencies?.refresh());
     }
   }
 

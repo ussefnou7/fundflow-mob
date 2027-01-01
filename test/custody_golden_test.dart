@@ -20,6 +20,8 @@ import 'package:fundflow_mob/features/custody/presentation/aggregate_custody_scr
 import 'package:fundflow_mob/features/treasury/data/treasury_repository.dart';
 import 'package:fundflow_mob/features/treasury/domain/treasury_models.dart';
 
+import 'support/currency_fixtures.dart';
+
 void main() {
   setUpAll(_loadFonts);
 
@@ -440,12 +442,14 @@ Widget _custody([CustodyRepository? repository]) => CustodyScreen(
   },
 );
 
-Widget _app(Widget screen) => MaterialApp(
-  debugShowCheckedModeBanner: false,
-  locale: const Locale('ar'),
-  builder: _rtlBuilder,
-  theme: AppTheme.light(),
-  home: Scaffold(body: screen),
+Widget _app(Widget screen) => withCompanyCurrency(
+  MaterialApp(
+    debugShowCheckedModeBanner: false,
+    locale: const Locale('ar'),
+    builder: _rtlBuilder,
+    theme: AppTheme.light(),
+    home: Scaffold(body: screen),
+  ),
 );
 
 Widget _rtlBuilder(BuildContext context, Widget? child) => Directionality(
@@ -826,6 +830,7 @@ class _FakeTreasuryRepository extends TreasuryRepository {
       id: 'treasury-1',
       code: 'TR-01',
       name: 'الخزينة الرئيسية',
+      currencyId: egpId,
       currencyCode: 'EGP',
       defaultTreasury: true,
       active: true,

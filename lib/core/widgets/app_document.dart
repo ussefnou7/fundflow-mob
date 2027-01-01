@@ -15,13 +15,14 @@ typedef AppDocumentFact = ({String label, String value});
 /// The head of every document page: who it concerns, its total and its facts,
 /// two to a row. Facts with an empty value are left out.
 class AppDocumentSummary extends StatelessWidget {
+  /// Leaves the unit out of the total unless [currency] is given.
   const AppDocumentSummary({
     super.key,
     required this.partyLabel,
     required this.party,
     required this.facts,
     this.total,
-    this.currency = 'ج.م',
+    this.currency = '',
   });
 
   final String partyLabel, party;

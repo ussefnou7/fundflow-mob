@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/currency/company_currencies.dart';
 import '../../../core/format/app_value.dart';
 import '../../../core/theme/app_text.dart';
 import '../../../core/widgets/app_buttons.dart';
@@ -161,7 +162,8 @@ class _ScmDocumentPageState extends State<ScmDocumentPage> {
     final total = document.total;
     return total == null
         ? name
-        : '$name بقيمة ${formatMoney(total)} ${_currency(document)}';
+        : '$name بقيمة '
+              '${amountWithCurrency(formatMoney(total), _currency(document))}';
   }
 
   /// Sends the draft for approval, or confirms a receipt.
@@ -391,7 +393,7 @@ class _ScmDocumentPageState extends State<ScmDocumentPage> {
       partyLabel: partyLabel,
       party: party ?? '—',
       total: total == null ? null : formatMoney(total),
-      currency: _currency(document),
+      currency: total == null ? '' : _currency(document),
       facts: facts,
     );
     return switch (widget.kind) {
@@ -444,11 +446,13 @@ class _ScmDocumentPageState extends State<ScmDocumentPage> {
     );
   }
 
-  /// Egyptian pounds read as «ج.م»; any other currency keeps its code.
-  String _currency(ScmDocumentDetail document) {
-    final code = document.currency;
-    return code == null || code == 'EGP' ? 'ج.م' : code;
-  }
+  /// The document's own currency; a cash invoice without one is in the
+  /// company's.
+  String _currency(ScmDocumentDetail document) => CompanyCurrencyScope.labelOf(
+    context,
+    currencyId: document.currencyId,
+    currencyCode: document.currency,
+  );
 }
 
 /// One item in two lines: its name beside the figure that matters for the

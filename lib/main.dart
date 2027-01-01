@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import 'app/app.dart';
 import 'core/cache/last_seen_cache.dart';
+import 'core/currency/company_currencies.dart';
+import 'core/currency/currency_repository.dart';
 import 'core/network/api_client.dart';
 import 'core/theme/app_theme.dart';
 import 'features/auth/application/auth_controller.dart';
@@ -44,6 +46,7 @@ Future<void> main() async {
       repository,
       biometrics: BiometricAuthCoordinator(client: client, prefs: preferences),
     );
+    final currencies = CompanyCurrencies(CurrencyRepository(client));
     final workspace = WorkspaceController(
       repository: WorkspaceRepository(client),
       custody: CustodyRepository(client, cache: lastSeen),
@@ -62,6 +65,7 @@ Future<void> main() async {
       dashboard: DashboardRepository(client, cache: lastSeen),
       hr: HrRepository(client),
       punchSensors: DevicePunchSensors(preferences),
+      currencies: currencies,
     );
     controller.onSessionEnded = () {
       workspace.reset();
@@ -76,6 +80,7 @@ Future<void> main() async {
         userId: controller.user?.id,
         companyId: workspace.context?.activeCompanyId,
       );
+      currencies.selectCompany(workspace.context?.activeCompanyId);
     });
     client.onSessionExpired = controller.expireSession;
     client.onCompanyAccessLost = workspace.blockCompany;

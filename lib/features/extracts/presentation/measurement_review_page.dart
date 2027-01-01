@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/currency/company_currencies.dart';
 import '../../../core/format/app_value.dart';
 import '../../../core/navigation/app_page_route.dart';
 import '../../../core/theme/app_text.dart';
@@ -292,16 +293,20 @@ class _MeasurementReviewPageState extends State<MeasurementReviewPage> {
     final waiting = _waiting;
     final change = waiting?.change;
     final decreases = extractDecreases(change);
+    final currency = CompanyCurrencyScope.labelOf(context);
     return [
       if (waiting?.netAfter != null && change != null) ...[
         AppHero(
           label: 'المستحق بعد الاعتماد',
-          value: AppValue.money(waiting!.netAfter!),
+          value: AppValue.money(waiting!.netAfter!, currency: currency),
           metrics: [
-            AppMetric('المستحق الآن', AppValue.money(extract.net ?? '0')),
+            AppMetric(
+              'المستحق الآن',
+              AppValue.money(extract.net ?? '0', currency: currency),
+            ),
             AppMetric(
               decreases ? 'النقص' : 'الزيادة',
-              AppValue.money(change.replaceFirst('-', '')),
+              AppValue.money(change.replaceFirst('-', ''), currency: currency),
               needsAttention: decreases,
             ),
           ],

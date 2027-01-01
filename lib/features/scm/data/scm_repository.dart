@@ -1,3 +1,4 @@
+import '../../../core/currency/currency_repository.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_error.dart';
 import '../../custody/domain/custody_models.dart';
@@ -11,6 +12,9 @@ class ScmRepository {
 
   /// The quotations on estimate items, through the same company-scoped client.
   QuotationRepository get quotations => QuotationRepository(_client);
+
+  /// The currencies a purchase order can be in, through the same client.
+  CurrencyRepository get currencies => CurrencyRepository(_client);
 
   /// One page of a document type, narrowed on the server by status and
   /// warehouse when given.
@@ -191,13 +195,14 @@ class ScmRepository {
         ),
       );
 
+  /// Saves a draft purchase order in the currency chosen on the form.
   Future<ScmDocumentDetail> createOrder({
     required String warehouseId,
     required String date,
     String? supplierId,
     String? receiverId,
     String? deliveryDate,
-    String currencyCode = 'EGP',
+    required String currencyId,
     String transportCost = '0',
     String? notes,
     required List<Map<String, dynamic>> lines,
@@ -209,7 +214,7 @@ class ScmRepository {
         'supplierId': ?supplierId,
         'receiverId': ?receiverId,
         'deliveryDate': ?deliveryDate,
-        'currencyCode': currencyCode,
+        'currencyId': currencyId,
         'transportCost': transportCost,
         if (notes?.trim().isNotEmpty == true) 'notes': notes!.trim(),
         'lines': lines,
@@ -217,6 +222,7 @@ class ScmRepository {
     ),
   );
 
+  /// Replaces a draft purchase order, refused when [version] is out of date.
   Future<ScmDocumentDetail> updateOrder({
     required String id,
     required int version,
@@ -225,7 +231,7 @@ class ScmRepository {
     String? supplierId,
     String? receiverId,
     String? deliveryDate,
-    String currencyCode = 'EGP',
+    required String currencyId,
     String transportCost = '0',
     String? notes,
     required List<Map<String, dynamic>> lines,
@@ -238,7 +244,7 @@ class ScmRepository {
         'supplierId': ?supplierId,
         'receiverId': ?receiverId,
         'deliveryDate': ?deliveryDate,
-        'currencyCode': currencyCode,
+        'currencyId': currencyId,
         'transportCost': transportCost,
         if (notes?.trim().isNotEmpty == true) 'notes': notes!.trim(),
         'lines': lines,
