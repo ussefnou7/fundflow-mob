@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
+import '../core/currency/company_currencies.dart';
 import '../core/widgets/monetizer_loader.dart';
 import '../core/widgets/tavros_logo.dart';
 import '../core/theme/app_theme.dart';
@@ -79,6 +80,14 @@ class _FundFlowAppState extends State<FundFlowApp> with WidgetsBindingObserver {
     }
   }
 
+  /// Puts the open company's currency above the navigator, so that sheets and
+  /// dialogs label their amounts as the pages under them do.
+  Widget _withCompanyCurrency(Widget navigator) {
+    final currencies = workspaceController.currencies;
+    if (currencies == null) return navigator;
+    return CompanyCurrencyScope(currencies: currencies, child: navigator);
+  }
+
   /// Renders the app with the active Tavros or tenant palette.
   @override
   Widget build(BuildContext context) {
@@ -107,7 +116,7 @@ class _FundFlowAppState extends State<FundFlowApp> with WidgetsBindingObserver {
             textDirection: TextDirection.rtl,
             child: Stack(
               children: [
-                child ?? const SizedBox.shrink(),
+                _withCompanyCurrency(child ?? const SizedBox.shrink()),
                 if (_obscured)
                   const Positioned.fill(
                     child: ColoredBox(color: AppTokens.brownStrong),

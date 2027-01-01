@@ -54,7 +54,7 @@ class QuotationRepository {
     required String date,
     required String partyId,
     String? validUntil,
-    required String currencyCode,
+    required String currencyId,
     String? notes,
     required List<Map<String, dynamic>> lines,
   }) async {
@@ -63,7 +63,7 @@ class QuotationRepository {
       'dateTrx': date,
       type == QuotationType.material ? 'supplierId' : 'contractorId': partyId,
       'validUntil': ?validUntil,
-      'currencyCode': currencyCode,
+      'currencyId': currencyId,
       if (notes?.trim().isNotEmpty == true) 'notes': notes!.trim(),
       'lines': lines,
       'version': ?version,

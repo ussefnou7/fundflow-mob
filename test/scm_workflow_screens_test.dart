@@ -15,6 +15,7 @@ import 'package:fundflow_mob/core/navigation/app_page_route.dart';
 import 'package:fundflow_mob/core/widgets/app_dialogs.dart';
 import 'package:fundflow_mob/core/widgets/app_screen.dart';
 import 'package:fundflow_mob/core/format/app_value.dart';
+import 'package:fundflow_mob/core/currency/currency_repository.dart';
 import 'package:fundflow_mob/core/network/api_client.dart';
 import 'package:fundflow_mob/core/theme/app_theme.dart';
 import 'package:fundflow_mob/core/widgets/app_select.dart';
@@ -29,6 +30,8 @@ import 'package:fundflow_mob/features/workflow/data/workflow_repository.dart';
 import 'package:fundflow_mob/features/workflow/domain/workflow_models.dart';
 import 'package:fundflow_mob/features/workflow/presentation/approvals_screen.dart';
 import 'package:fundflow_mob/features/workflow/presentation/workflow_panel.dart';
+
+import 'support/currency_fixtures.dart';
 
 // Covers SCM document forms, their validation and workflow actions.
 void main() {
@@ -88,13 +91,15 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
     await tester.pumpWidget(
-      MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.light(),
-        // Around the navigator, so pushed pages read right to left as in the app.
-        builder: (context, page) =>
-            Directionality(textDirection: TextDirection.rtl, child: page!),
-        home: Scaffold(body: SafeArea(child: child)),
+      withCompanyCurrency(
+        MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.light(),
+          // Around the navigator, so pushed pages read right to left as in the app.
+          builder: (context, page) =>
+              Directionality(textDirection: TextDirection.rtl, child: page!),
+          home: Scaffold(body: SafeArea(child: child)),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -912,6 +917,10 @@ class _FakeScmRepository extends ScmRepository {
   /// Answers with a partly received receipt, which carries no prices.
   final bool receipt;
 
+  // The purchase order form's currencies, without a network.
+  @override
+  CurrencyRepository get currencies => FakeCurrencyRepository();
+
   /// The status sent with each list request, in order.
   final List<String?> requestedStatuses = [];
 
@@ -962,6 +971,7 @@ class _FakeScmRepository extends ScmRepository {
       notes: 'توريد عاجل',
       total: '5100.00',
       transportCost: '100.00',
+      currencyId: egpId,
       currency: 'EGP',
       pricesVisible: true,
       needDate: '2026-11-28',

@@ -323,9 +323,11 @@ class AppSheetActions extends StatelessWidget {
 
 /// The large amount entry used at the top of money forms, with a balance line.
 class AppAmountField extends StatelessWidget {
+  /// Requires the unit, so that no form assumes a fixed currency.
   const AppAmountField({
     super.key,
     required this.controller,
+    required this.currency,
     this.label = 'المبلغ *',
     this.hint,
     this.hintValue,
@@ -333,7 +335,6 @@ class AppAmountField extends StatelessWidget {
     this.enabled = true,
     this.validator,
     this.onChanged,
-    this.currency = 'ج.م',
   });
 
   final TextEditingController controller;
@@ -344,6 +345,8 @@ class AppAmountField extends StatelessWidget {
   final bool enabled;
   final FormFieldValidator<String>? validator;
   final ValueChanged<String>? onChanged;
+
+  /// The unit beside the amount; empty while the currency is unknown.
   final String currency;
 
   @override

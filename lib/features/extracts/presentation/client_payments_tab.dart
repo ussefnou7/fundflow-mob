@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/currency/company_currencies.dart';
 import '../../../core/interaction/app_feedback.dart';
 import '../../../core/network/api_page.dart';
 import '../../../core/widgets/app_pagination.dart';
@@ -393,6 +394,7 @@ class _ClientPaymentSheetState extends State<_ClientPaymentSheet> {
     }
   }
 
+  /// Asks who was paid, how much in the company's currency, and when.
   @override
   Widget build(BuildContext context) => AppSheetScaffold(
     title: _editing ? 'تعديل دفعة العميل' : 'دفعة عميل جديدة',
@@ -430,6 +432,7 @@ class _ClientPaymentSheetState extends State<_ClientPaymentSheet> {
           const SizedBox(height: 12),
           AppAmountField(
             controller: _amount,
+            currency: CompanyCurrencyScope.labelOf(context),
             enabled: !_saving,
             validator: (value) => (double.tryParse(value ?? '') ?? 0) <= 0
                 ? 'أدخل مبلغًا صحيحًا'

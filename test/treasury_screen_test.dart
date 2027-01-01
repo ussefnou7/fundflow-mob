@@ -18,6 +18,8 @@ import 'package:fundflow_mob/features/treasury/presentation/treasury_screen.dart
 import 'package:fundflow_mob/features/workflow/data/workflow_repository.dart';
 import 'package:fundflow_mob/features/workflow/domain/workflow_models.dart';
 
+import 'support/currency_fixtures.dart';
+
 void main() {
   setUpAll(_loadFonts);
 
@@ -591,6 +593,7 @@ class _FakeTreasuryRepository extends TreasuryRepository {
       id: 'treasury-1',
       code: 'TR-001',
       name: 'سكاى هاوس',
+      currencyId: egpId,
       currencyCode: 'EGP',
       defaultTreasury: true,
       active: true,
@@ -601,6 +604,7 @@ class _FakeTreasuryRepository extends TreasuryRepository {
       id: 'treasury-2',
       code: 'TR-002',
       name: 'خزنة الموقع',
+      currencyId: egpId,
       currencyCode: 'EGP',
       defaultTreasury: false,
       active: true,
@@ -730,6 +734,7 @@ class _FakeTreasuryRepository extends TreasuryRepository {
                 id: 'treasury-1',
                 code: 'TR-001',
                 name: 'الخزنة الرئيسية',
+                currencyId: egpId,
                 currencyCode: 'EGP',
               ),
             ],
@@ -745,6 +750,7 @@ class _FakeTreasuryRepository extends TreasuryRepository {
                 id: 'treasury-3',
                 code: 'TR-003',
                 name: 'خزنة المالية',
+                currencyId: egpId,
                 currencyCode: 'EGP',
               ),
             ],
@@ -762,6 +768,7 @@ class _FakeTreasuryRepository extends TreasuryRepository {
             lenderCompanyName: 'سكاي هاوس',
             borrowerCompanyId: 'company-2',
             borrowerCompanyName: 'الإدارة المالية',
+            currencyId: egpId,
             currencyCode: 'EGP',
             principalAmount: '71024.00',
             principalOutstanding: '51024.00',

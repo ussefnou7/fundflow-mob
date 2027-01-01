@@ -9,6 +9,8 @@ import 'package:fundflow_mob/features/dashboard/data/dashboard_repository.dart';
 import 'package:fundflow_mob/features/dashboard/domain/dashboard_models.dart';
 import 'package:fundflow_mob/features/dashboard/presentation/dashboard_screen.dart';
 
+import 'support/currency_fixtures.dart';
+
 void main() {
   setUpAll(_loadFonts);
 
@@ -92,15 +94,30 @@ Widget _app(DashboardRepository repository, ValueChanged<String> onOpen) =>
     );
 
 const _money = [
-  {'currencyCode': 'EGP', 'currencyCodeAr': 'ج.م', 'amount': '4860250.00'},
-  {'currencyCode': 'SAR', 'currencyCodeAr': 'ر.س', 'amount': '312400.00'},
+  {
+    'currencyId': egpId,
+    'currencyCode': 'EGP',
+    'currencyCodeAr': 'ج.م',
+    'amount': '4860250.00',
+  },
+  {
+    'currencyId': sarId,
+    'currencyCode': 'SAR',
+    'currencyCodeAr': 'ر.س',
+    'amount': '312400.00',
+  },
 ];
 
 Map<String, Object?> _month(int month, String amount) => {
   'year': 2026,
   'month': month,
   'totals': [
-    {'currencyCode': 'EGP', 'currencyCodeAr': 'ج.م', 'amount': amount},
+    {
+      'currencyId': egpId,
+      'currencyCode': 'EGP',
+      'currencyCodeAr': 'ج.م',
+      'amount': amount,
+    },
   ],
 };
 
@@ -121,6 +138,7 @@ final _sample = <String, Object?>{
       {
         'id': 't1',
         'name': 'الخزينة الرئيسية',
+        'currencyId': egpId,
         'currencyCode': 'EGP',
         'currencyCodeAr': 'ج.م',
         'balance': '2140000.00',
@@ -128,6 +146,7 @@ final _sample = <String, Object?>{
       {
         'id': 't2',
         'name': 'بنك مصر — جاري',
+        'currencyId': egpId,
         'currencyCode': 'EGP',
         'currencyCodeAr': 'ج.م',
         'balance': '2315250.00',
@@ -135,6 +154,7 @@ final _sample = <String, Object?>{
       {
         'id': 't3',
         'name': 'خزينة الموقع',
+        'currencyId': egpId,
         'currencyCode': 'EGP',
         'currencyCodeAr': 'ج.م',
         'balance': '405000.00',
@@ -142,6 +162,7 @@ final _sample = <String, Object?>{
       {
         'id': 't4',
         'name': 'الراجحي — جاري',
+        'currencyId': sarId,
         'currencyCode': 'SAR',
         'currencyCodeAr': 'ر.س',
         'balance': '312400.00',
@@ -151,14 +172,29 @@ final _sample = <String, Object?>{
     'custody': {
       'holders': 18,
       'balances': [
-        {'currencyCode': 'EGP', 'currencyCodeAr': 'ج.م', 'amount': '726900.00'},
+        {
+          'currencyId': egpId,
+          'currencyCode': 'EGP',
+          'currencyCodeAr': 'ج.م',
+          'amount': '726900.00',
+        },
       ],
     },
     'monthCustodyExpenses': [
-      {'currencyCode': 'EGP', 'currencyCodeAr': 'ج.م', 'amount': '936000.00'},
+      {
+        'currencyId': egpId,
+        'currencyCode': 'EGP',
+        'currencyCodeAr': 'ج.م',
+        'amount': '936000.00',
+      },
     ],
     'previousMonthCustodyExpenses': [
-      {'currencyCode': 'EGP', 'currencyCodeAr': 'ج.م', 'amount': '3785000.00'},
+      {
+        'currencyId': egpId,
+        'currencyCode': 'EGP',
+        'currencyCodeAr': 'ج.م',
+        'amount': '3785000.00',
+      },
     ],
   },
   'alerts': [

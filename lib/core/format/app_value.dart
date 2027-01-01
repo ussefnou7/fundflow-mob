@@ -5,7 +5,7 @@ sealed class AppValue {
   const AppValue();
 
   /// An exact amount as the API sends it ("12500.5"); never parsed through a
-  /// double for the final display.
+  /// double for the final display. Without a currency it shows no unit.
   const factory AppValue.money(
     String amount, {
     String currency,
@@ -39,9 +39,10 @@ sealed class AppValue {
 }
 
 final class AppMoneyValue extends AppValue {
+  /// Leaves the unit out unless the caller knows the [currency].
   const AppMoneyValue(
     this.amount, {
-    this.currency = 'ج.م',
+    this.currency = '',
     this.dropZeroDecimals = false,
   });
 
@@ -145,6 +146,11 @@ String formatMoney(String value) {
   final fraction = (parts.length > 1 ? parts[1] : '').padRight(2, '0');
   return '${negative ? '-' : ''}$whole.${fraction.substring(0, 2)}';
 }
+
+/// "12,500.00" and "ر.س" → "12,500.00 ر.س". Leaves the unit out while the
+/// currency is unknown.
+String amountWithCurrency(String amount, String currency) =>
+    currency.isEmpty ? amount : '$amount $currency';
 
 /// "2500.0000" → "2,500" and "2.5000" → "2.5": a quantity without the
 /// padding zeros of its storage scale.

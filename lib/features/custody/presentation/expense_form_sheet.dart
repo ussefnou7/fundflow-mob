@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/currency/company_currencies.dart';
 import '../../../core/network/api_error.dart';
 import '../../../core/widgets/monetizer_loader.dart';
 import '../../../core/interaction/app_feedback.dart';
@@ -389,6 +390,7 @@ class _ExpenseFormSheetState extends State<_ExpenseFormSheet> {
                   ],
                   AppAmountField(
                     controller: _amount,
+                    currency: CompanyCurrencyScope.labelOf(context),
                     enabled: !_busy,
                     hint: hint,
                     hintValue: hintValue,

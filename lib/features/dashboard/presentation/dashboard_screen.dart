@@ -502,7 +502,9 @@ Widget _liquidityHero(Liquidity l, String today, ValueChanged<String> onOpen) {
   final shown = totals == null
       ? null
       : (totals.isEmpty
-            ? const [CurrencyAmount(code: '', arabicCode: '', amount: '0')]
+            ? const [
+                CurrencyAmount(currencyId: '', arabicCode: '', amount: '0'),
+              ]
             : totals);
   String first(List<CurrencyAmount> rows) =>
       rows.isEmpty ? '0' : rows.first.amount;
@@ -1207,16 +1209,21 @@ class _TrendSectionState extends State<_TrendSection> {
     return step * 4;
   }
 
+  /// Draws the months of one currency, the first the trend lists.
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     final trend = widget.trend;
     final first = trend.expand((m) => m.totals).firstOrNull;
-    final code = first?.code;
+    final chartCurrencyId = first?.currencyId;
     final values = [
       for (final m in trend)
         double.tryParse(
-              m.totals.where((t) => t.code == code).firstOrNull?.amount ?? '0',
+              m.totals
+                      .where((total) => total.currencyId == chartCurrencyId)
+                      .firstOrNull
+                      ?.amount ??
+                  '0',
             ) ??
             0,
     ];

@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/currency/company_currencies.dart';
+import '../../../core/format/app_value.dart';
 import '../../../core/format/exact_decimal.dart';
 import '../../../core/media/invoice_picker.dart';
 import '../../../core/theme/app_theme.dart';
@@ -94,9 +96,11 @@ class RequestSummary extends StatelessWidget {
   const RequestSummary({super.key, required this.item});
   final CustodyRequestItem item;
 
+  /// Labels every amount in the company's currency, which custody follows.
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
+    final currency = CompanyCurrencyScope.labelOf(context);
     final approved = item.status == 'APPROVED';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -117,7 +121,12 @@ class RequestSummary extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 10),
-        Center(child: AppMoney('${money(item.amount)} ج.م', size: 28)),
+        Center(
+          child: AppMoney(
+            amountWithCurrency(money(item.amount), currency),
+            size: 28,
+          ),
+        ),
         if (item.description?.isNotEmpty == true)
           Text(
             item.description!,
@@ -131,14 +140,17 @@ class RequestSummary extends StatelessWidget {
           ('مقدّم الطلب', item.requesterName),
           ('الموقع', item.centerName),
           ('تاريخ الطلب', dateTimeLabel(item.createdAt)),
-          ('المبلغ المطلوب', '${money(item.amount)} ج.م'),
+          ('المبلغ المطلوب', amountWithCurrency(money(item.amount), currency)),
           if (item.fundingStatus == 'FUNDED' && item.fundedAmount != null)
-            ('المبلغ المحوّل', '${money(item.fundedAmount!)} ج.م'),
+            (
+              'المبلغ المحوّل',
+              amountWithCurrency(money(item.fundedAmount!), currency),
+            ),
           for (final movement in item.fundingMovements)
             (
               'حركة التمويل',
               '${movement.referenceNo} · ${shortDate(movement.entryDate)} · '
-                  '${money(movement.amount)} ج.م',
+                  '${amountWithCurrency(money(movement.amount), currency)}',
             ),
         ]),
         const SizedBox(height: 16),
@@ -255,6 +267,7 @@ class _RequestFormState extends State<_RequestForm> {
     }
   }
 
+  /// Asks for the amount, in the company's currency, and the site it is for.
   @override
   Widget build(BuildContext context) => AppSheetScaffold(
     title: 'طلب عهدة',
@@ -279,6 +292,7 @@ class _RequestFormState extends State<_RequestForm> {
           ],
           AppAmountField(
             controller: _amount,
+            currency: CompanyCurrencyScope.labelOf(context),
             enabled: !_busy,
             validator: (value) => (double.tryParse(value ?? '') ?? 0) <= 0
                 ? 'أدخل مبلغًا صحيحًا أكبر من صفر'
@@ -394,6 +408,8 @@ List<Widget> transferCells(
   ];
 }
 
+/// Opens a transfer signed from the viewer's side; a waiting incoming one
+/// offers [onReceive].
 Future<void> showTransferDetail(
   BuildContext context,
   CustodyTransferItem item, {
@@ -420,7 +436,10 @@ Future<void> showTransferDetail(
         children: [
           Center(
             child: AppMoney(
-              '${incoming ? '+' : '−'}${money(item.amount)} ج.م',
+              amountWithCurrency(
+                '${incoming ? '+' : '−'}${money(item.amount)}',
+                CompanyCurrencyScope.labelOf(context),
+              ),
               tone: incoming ? AppMoneyTone.incoming : AppMoneyTone.plain,
               size: 28,
             ),
@@ -490,6 +509,7 @@ class _ReceiveSheetState extends State<_ReceiveSheet> {
     }
   }
 
+  /// Repeats the amount and says that receiving it cannot be undone here.
   @override
   Widget build(BuildContext context) => AppSheetScaffold(
     title: 'استلام تحويل عهدة',
@@ -505,7 +525,13 @@ class _ReceiveSheetState extends State<_ReceiveSheet> {
     ),
     child: Column(
       children: [
-        AppMoney('${money(widget.item.amount)} ج.م', size: 28),
+        AppMoney(
+          amountWithCurrency(
+            money(widget.item.amount),
+            CompanyCurrencyScope.labelOf(context),
+          ),
+          size: 28,
+        ),
         const SizedBox(height: 8),
         Text(
           'بعد الاستلام يُضاف المبلغ إلى رصيدك الحالي، ولا يمكن التراجع عنه من التطبيق.',
@@ -635,6 +661,7 @@ class _TransferFormState extends State<_TransferForm> {
     }
   }
 
+  /// Asks for the recipient, the amount in the company's currency and a proof.
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
@@ -678,6 +705,7 @@ class _TransferFormState extends State<_TransferForm> {
             const SizedBox(height: 14),
             AppAmountField(
               controller: _amount,
+              currency: CompanyCurrencyScope.labelOf(context),
               enabled: !_busy,
               hint: _overBalance ? 'أكبر من رصيد عهدتك' : 'رصيد عهدتك الحالي',
               hintValue: _balance == null ? null : money(_balance!.remaining),

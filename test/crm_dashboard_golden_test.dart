@@ -9,6 +9,8 @@ import 'package:fundflow_mob/features/crm/data/crm_repository.dart';
 import 'package:fundflow_mob/features/crm/domain/crm_models.dart';
 import 'package:fundflow_mob/features/crm/presentation/inspection_dashboard_screen.dart';
 
+import 'support/currency_fixtures.dart';
+
 void main() {
   setUpAll(() async {
     final cairo = FontLoader('Cairo')
@@ -29,16 +31,18 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
 
     await tester.pumpWidget(
-      MaterialApp(
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.light(),
-        home: Directionality(
-          textDirection: TextDirection.rtl,
-          child: Scaffold(
-            body: InspectionDashboardScreen(
-              repository: _DashboardRepository(),
-              permissions: const {'CRM_INSPECTION_DASHBOARD'},
-              onOpenAll: () {},
+      withCompanyCurrency(
+        MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.light(),
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: Scaffold(
+              body: InspectionDashboardScreen(
+                repository: _DashboardRepository(),
+                permissions: const {'CRM_INSPECTION_DASHBOARD'},
+                onOpenAll: () {},
+              ),
             ),
           ),
         ),

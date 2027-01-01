@@ -10,6 +10,8 @@ import 'package:fundflow_mob/features/workorders/domain/work_order_models.dart';
 import 'package:fundflow_mob/features/workorders/presentation/phases_screen.dart';
 import 'package:fundflow_mob/features/workorders/presentation/work_orders_screen.dart';
 
+import 'support/currency_fixtures.dart';
+
 void main() {
   setUpAll(_loadFonts);
 
@@ -170,12 +172,14 @@ void _phoneSize(WidgetTester tester) {
 }
 
 // Wraps a screen in the app's theme, right to left.
-Widget _app(Widget screen) => MaterialApp(
-  debugShowCheckedModeBanner: false,
-  theme: AppTheme.light(),
-  home: Directionality(
-    textDirection: TextDirection.rtl,
-    child: Scaffold(body: screen),
+Widget _app(Widget screen) => withCompanyCurrency(
+  MaterialApp(
+    debugShowCheckedModeBanner: false,
+    theme: AppTheme.light(),
+    home: Directionality(
+      textDirection: TextDirection.rtl,
+      child: Scaffold(body: screen),
+    ),
   ),
 );
 

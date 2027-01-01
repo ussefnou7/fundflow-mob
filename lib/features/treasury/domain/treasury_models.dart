@@ -1,10 +1,12 @@
 import '../../custody/domain/custody_models.dart';
 
 class TreasuryAccount {
+  /// Describes one treasury of the company with its posted balance.
   const TreasuryAccount({
     required this.id,
     required this.code,
     required this.name,
+    required this.currencyId,
     required this.currencyCode,
     required this.defaultTreasury,
     required this.active,
@@ -12,12 +14,14 @@ class TreasuryAccount {
     required this.version,
   });
 
+  /// Reads one entry of `GET /treasuries`, live or from the last-seen cache.
   factory TreasuryAccount.fromJson(Map<String, dynamic> json) =>
       TreasuryAccount(
         id: json['id'].toString(),
         code: json['code']?.toString() ?? '',
         name: json['name']?.toString() ?? '',
-        currencyCode: json['currencyCode']?.toString() ?? 'EGP',
+        currencyId: json['currencyId']?.toString(),
+        currencyCode: json['currencyCode']?.toString() ?? '',
         defaultTreasury: json['defaultTreasury'] == true,
         active: json['active'] == true,
         balance: json['balance']?.toString() ?? '0',
@@ -27,6 +31,11 @@ class TreasuryAccount {
   final String id;
   final String code;
   final String name;
+
+  /// Null only in a list cached before the server sent currency IDs.
+  final String? currencyId;
+
+  /// A label only; [currencyId] identifies the currency.
   final String currencyCode;
   final bool defaultTreasury;
   final bool active;
@@ -229,6 +238,7 @@ class TreasuryLedgerEntry {
     this.sourceType,
   });
 
+  /// Reads one ledger line; its currency code is shown as the server sends it.
   factory TreasuryLedgerEntry.fromJson(Map<String, dynamic> json) =>
       TreasuryLedgerEntry(
         operationId: json['operationId']?.toString() ?? '',
@@ -237,7 +247,7 @@ class TreasuryLedgerEntry {
         status: json['status']?.toString() ?? '',
         direction: json['direction']?.toString() ?? '',
         amount: json['amount']?.toString() ?? '0',
-        currencyCode: json['currencyCode']?.toString() ?? 'EGP',
+        currencyCode: json['currencyCode']?.toString() ?? '',
         balanceAfter: json['balanceAfter']?.toString() ?? '0',
         entryDate: json['entryDate']?.toString() ?? '',
         description: json['description']?.toString() ?? '',
@@ -298,9 +308,10 @@ class TreasuryLedgerSummary {
     required this.closingBalance,
   });
 
+  /// Reads the ledger totals; their currency code is the treasury's label.
   factory TreasuryLedgerSummary.fromJson(Map<String, dynamic> json) =>
       TreasuryLedgerSummary(
-        currencyCode: json['currencyCode']?.toString() ?? 'EGP',
+        currencyCode: json['currencyCode']?.toString() ?? '',
         openingBalance: json['openingBalance']?.toString() ?? '0',
         inflows: json['inflows']?.toString() ?? '0',
         outflows: json['outflows']?.toString() ?? '0',
@@ -324,6 +335,7 @@ class IntercompanySide {
     required this.currencyCode,
   });
 
+  /// Reads one side of a transfer with its amount in that side's currency.
   factory IntercompanySide.fromJson(Map<String, dynamic> json) =>
       IntercompanySide(
         companyId: json['companyId']?.toString() ?? '',
@@ -331,7 +343,7 @@ class IntercompanySide {
         treasuryId: json['treasuryId']?.toString(),
         treasuryName: json['treasuryName']?.toString() ?? '—',
         amount: json['amount']?.toString() ?? '0',
-        currencyCode: json['currencyCode']?.toString() ?? 'EGP',
+        currencyCode: json['currencyCode']?.toString() ?? '',
       );
 
   final String companyId;
@@ -422,12 +434,14 @@ class IntercompanyTransferPage {
 }
 
 class IntercompanyLoan {
+  /// Describes a loan between two companies in its principal currency.
   const IntercompanyLoan({
     required this.id,
     required this.lenderCompanyId,
     required this.lenderCompanyName,
     required this.borrowerCompanyId,
     required this.borrowerCompanyName,
+    required this.currencyId,
     required this.currencyCode,
     required this.principalAmount,
     required this.principalOutstanding,
@@ -436,6 +450,7 @@ class IntercompanyLoan {
     required this.disbursedOn,
   });
 
+  /// Reads one entry of `GET /intercompany/loans`.
   factory IntercompanyLoan.fromJson(Map<String, dynamic> json) =>
       IntercompanyLoan(
         id: json['id']?.toString() ?? '',
@@ -443,7 +458,8 @@ class IntercompanyLoan {
         lenderCompanyName: json['lenderCompanyName']?.toString() ?? '—',
         borrowerCompanyId: json['borrowerCompanyId']?.toString() ?? '',
         borrowerCompanyName: json['borrowerCompanyName']?.toString() ?? '—',
-        currencyCode: json['principalCurrencyCode']?.toString() ?? 'EGP',
+        currencyId: json['principalCurrencyId']?.toString(),
+        currencyCode: json['principalCurrencyCode']?.toString() ?? '',
         principalAmount: json['principalAmount']?.toString() ?? '0',
         principalOutstanding: json['principalOutstanding']?.toString() ?? '0',
         status: json['status']?.toString() ?? '',
@@ -456,12 +472,20 @@ class IntercompanyLoan {
   final String lenderCompanyName;
   final String borrowerCompanyId;
   final String borrowerCompanyName;
+
+  /// The principal's currency; repayments leave from treasuries that hold it.
+  final String? currencyId;
   final String currencyCode;
   final String principalAmount;
   final String principalOutstanding;
   final String status;
   final String purpose;
   final String disbursedOn;
+
+  /// Whether [treasury] holds the loan's currency, so it can pay the loan
+  /// back. Compared by ID only; an unknown currency never matches.
+  bool isRepayableFrom(IntercompanyTreasuryOption treasury) =>
+      currencyId != null && treasury.currencyId == currencyId;
 }
 
 class IntercompanyLoanPage {
@@ -493,24 +517,29 @@ class IntercompanyLoanPage {
 }
 
 class IntercompanyTreasuryOption {
+  /// Describes a treasury that can send or receive an intercompany transfer.
   const IntercompanyTreasuryOption({
     required this.id,
     required this.code,
     required this.name,
+    required this.currencyId,
     required this.currencyCode,
   });
 
+  /// Reads a company's treasury from `GET /intercompany/options`.
   factory IntercompanyTreasuryOption.fromJson(Map<String, dynamic> json) =>
       IntercompanyTreasuryOption(
         id: json['id']?.toString() ?? '',
         code: json['code']?.toString() ?? '',
         name: json['name']?.toString() ?? '',
-        currencyCode: json['currencyCode']?.toString() ?? 'EGP',
+        currencyId: json['currencyId']?.toString(),
+        currencyCode: json['currencyCode']?.toString() ?? '',
       );
 
   final String id;
   final String code;
   final String name;
+  final String? currencyId;
   final String currencyCode;
 }
 

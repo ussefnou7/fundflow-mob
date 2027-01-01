@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/currency/company_currencies.dart';
 import '../../../core/format/app_value.dart';
 import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
@@ -456,6 +457,9 @@ class _ContractPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
+    final currency = CompanyCurrencyScope.labelOf(context);
+    AppValue contractAmount(String amount) =>
+        AppValue.money(amount, currency: currency, dropZeroDecimals: true);
     return Container(
       decoration: appPanelDecoration(tokens),
       padding: const EdgeInsets.fromLTRB(0, 10, 0, 4),
@@ -486,17 +490,11 @@ class _ContractPanel extends StatelessWidget {
           ),
           AppMetricsGrid(
             metrics: [
-              AppMetric(
-                'قيمة العقد',
-                AppValue.money(money.contractTotal, dropZeroDecimals: true),
-              ),
-              AppMetric(
-                'المقدم',
-                AppValue.money(money.advance, dropZeroDecimals: true),
-              ),
+              AppMetric('قيمة العقد', contractAmount(money.contractTotal)),
+              AppMetric('المقدم', contractAmount(money.advance)),
               AppMetric(
                 'المحصَّل',
-                AppValue.money(money.settled, dropZeroDecimals: true),
+                contractAmount(money.settled),
                 needsAttention: money.advanceOutstanding,
               ),
             ],

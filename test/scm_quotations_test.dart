@@ -14,6 +14,8 @@ import 'package:fundflow_mob/features/scm/presentation/scm_quotations_screen.dar
 import 'package:fundflow_mob/features/workflow/data/workflow_repository.dart';
 import 'package:fundflow_mob/features/workflow/domain/workflow_models.dart';
 
+import 'support/currency_fixtures.dart';
+
 // Loads the app fonts so text and icons lay out as on a phone.
 Future<void> _loadFonts() async {
   final cairo = FontLoader('Cairo')
@@ -67,6 +69,7 @@ Map<String, dynamic> _contractorQuotation(
   'estimateItemId': 'item-1',
   'contractor': {'id': 'contractor-$id', 'name': name},
   'totalAmount': total,
+  'currencyId': egpId,
   'currencyCode': 'EGP',
   'status': status,
   'trail': <String, dynamic>{},
@@ -88,6 +91,7 @@ const _estimateJson = <String, dynamic>{
   'id': 'estimate-1',
   'projectName': 'فيلا التجمع',
   'costCenter': {'id': 'centre-1', 'name': 'فيلا التجمع'},
+  'currencyId': egpId,
   'currencyCode': 'EGP',
   'assignee': {'id': 'buyer-1', 'name': 'مسؤول المشتريات'},
 };
@@ -98,6 +102,7 @@ final _itemJson = <String, dynamic>{
     'id': 'estimate-1',
     'projectName': 'فيلا التجمع',
     'costCenter': {'id': 'centre-1', 'name': 'فيلا التجمع'},
+    'currencyId': egpId,
     'currencyCode': 'EGP',
   },
   'item': _plasterItem(
@@ -117,6 +122,7 @@ final _itemJson = <String, dynamic>{
       'estimateItemId': 'item-1',
       'supplier': {'id': 'supplier-1', 'name': 'مورد الأسمنت'},
       'totalAmount': '14300.00',
+      'currencyId': egpId,
       'currencyCode': 'EGP',
       'status': 'APPROVED',
       'trail': <String, dynamic>{},

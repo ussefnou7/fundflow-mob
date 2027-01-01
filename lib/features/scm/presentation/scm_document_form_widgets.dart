@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/widgets/app_buttons.dart';
+import '../../../core/format/app_value.dart';
 import '../../../core/format/exact_decimal.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_select.dart';
@@ -60,12 +61,13 @@ class ScmLineDraft {
 }
 
 class ScmDocumentMasterCard extends StatelessWidget {
+  /// Shows [total] only when given, with its unit when [currency] is known.
   const ScmDocumentMasterCard({
     super.key,
     required this.title,
     required this.children,
     this.total,
-    this.currency = 'EGP',
+    this.currency = '',
   });
 
   final String title;
@@ -73,6 +75,7 @@ class ScmDocumentMasterCard extends StatelessWidget {
   final String? total;
   final String currency;
 
+  /// Lays the title beside the running total, above the form's fields.
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(14),
@@ -110,7 +113,7 @@ class ScmDocumentMasterCard extends StatelessWidget {
                     style: TextStyle(color: context.tokens.muted, fontSize: 11),
                   ),
                   Text(
-                    '$total $currency',
+                    amountWithCurrency(total!, currency),
                     textDirection: TextDirection.ltr,
                     style: const TextStyle(
                       fontWeight: FontWeight.w900,
@@ -129,13 +132,14 @@ class ScmDocumentMasterCard extends StatelessWidget {
 }
 
 class ScmDocumentLinesCard extends StatefulWidget {
+  /// Edits [lines] in place; [currency] labels the totals of [priced] ones.
   const ScmDocumentLinesCard({
     super.key,
     required this.lines,
     required this.materials,
     required this.priced,
     required this.onChanged,
-    this.currency = 'EGP',
+    this.currency = '',
   });
 
   final List<ScmLineDraft> lines;
@@ -209,6 +213,7 @@ class ScmDocumentLinesCardState extends State<ScmDocumentLinesCard> {
     super.dispose();
   }
 
+  /// Shows either the open line's form or the saved lines.
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(14),
@@ -252,6 +257,7 @@ class ScmDocumentLinesCardState extends State<ScmDocumentLinesCard> {
             line: _draft!,
             materials: widget.materials,
             priced: widget.priced,
+            currency: widget.currency,
             onChanged: () => setState(() {}),
             onSave: _saveDraft,
             onCancel: _cancelDraft,
@@ -347,6 +353,7 @@ class _LineSummary extends StatelessWidget {
           ?.name ??
       '—';
 
+  /// Shows the material, its quantity and, when priced, the line total.
   @override
   Widget build(BuildContext context) => Row(
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -376,7 +383,7 @@ class _LineSummary extends StatelessWidget {
             ),
             if (priced)
               Text(
-                '${line.lineTotal.money()} $currency',
+                amountWithCurrency(line.lineTotal.money(), currency),
                 textDirection: TextDirection.ltr,
                 style: const TextStyle(fontWeight: FontWeight.w800),
               ),
@@ -394,12 +401,14 @@ class _LineSummary extends StatelessWidget {
 }
 
 class _LineForm extends StatelessWidget {
+  /// Edits a copy of the line until it is saved into the document.
   const _LineForm({
     super.key,
     required this.formKey,
     required this.line,
     required this.materials,
     required this.priced,
+    required this.currency,
     required this.onChanged,
     required this.onSave,
     required this.onCancel,
@@ -409,10 +418,12 @@ class _LineForm extends StatelessWidget {
   final ScmLineDraft line;
   final List<ScmMaterial> materials;
   final bool priced;
+  final String currency;
   final VoidCallback onChanged;
   final VoidCallback onSave;
   final VoidCallback onCancel;
 
+  /// Asks for the price, and previews the line total, only when priced.
   @override
   Widget build(BuildContext context) {
     final material = materials
@@ -490,7 +501,8 @@ class _LineForm extends StatelessWidget {
             Align(
               alignment: AlignmentDirectional.centerEnd,
               child: Text(
-                'إجمالي البند  ${line.lineTotal.money()} EGP',
+                'إجمالي البند  '
+                '${amountWithCurrency(line.lineTotal.money(), currency)}',
                 textDirection: TextDirection.rtl,
                 style: const TextStyle(fontWeight: FontWeight.w800),
               ),

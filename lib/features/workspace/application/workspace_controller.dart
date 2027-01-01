@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../../../core/currency/company_currencies.dart';
 import '../../../core/network/api_client.dart';
 
 import '../../custody/data/custody_repository.dart';
@@ -26,6 +27,7 @@ import '../data/workspace_repository.dart';
 import '../domain/workspace_context.dart';
 
 class WorkspaceController extends ChangeNotifier {
+  /// Starts without a company; [initialize] loads the memberships.
   WorkspaceController({
     required this.repository,
     required this.custody,
@@ -44,8 +46,10 @@ class WorkspaceController extends ChangeNotifier {
     this.dashboard,
     this.hr,
     this.punchSensors,
+    this.currencies,
   });
 
+  /// Opens on a ready [context] without a server, for tests.
   WorkspaceController.seeded({
     required this.custody,
     required this.context,
@@ -64,6 +68,7 @@ class WorkspaceController extends ChangeNotifier {
     this.dashboard,
     this.hr,
     this.punchSensors,
+    this.currencies,
   }) : repository = null;
 
   final WorkspaceRepository? repository;
@@ -87,6 +92,9 @@ class WorkspaceController extends ChangeNotifier {
   /// The employee's own HR self-service; null in builds without HR.
   final HrRepository? hr;
   final PunchSensors? punchSensors;
+
+  /// Labels amounts in the open company's currency; null shows no unit.
+  final CompanyCurrencies? currencies;
 
   WorkflowInboxCount workflowApprovals = const WorkflowInboxCount();
 

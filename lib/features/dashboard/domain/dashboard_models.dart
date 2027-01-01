@@ -47,17 +47,21 @@ class FollowUpBoard {
 }
 
 class CurrencyAmount {
+  /// Holds a total in one currency, labelled by [arabicCode].
   const CurrencyAmount({
-    required this.code,
+    required this.currencyId,
     required this.arabicCode,
     required this.amount,
   });
-  final String code;
+
+  /// Matches totals of the same currency; empty on the no-treasuries zero.
+  final String currencyId;
   final String arabicCode;
   final String amount;
 
+  /// Reads one total, labelled by its ISO code when it has no Arabic one.
   factory CurrencyAmount.fromJson(Map<String, dynamic> json) => CurrencyAmount(
-    code: json['currencyCode'] as String? ?? '',
+    currencyId: json['currencyId'] as String? ?? '',
     arabicCode:
         json['currencyCodeAr'] as String? ??
         json['currencyCode'] as String? ??

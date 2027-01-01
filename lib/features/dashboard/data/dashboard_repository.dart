@@ -10,9 +10,14 @@ class DashboardRepository {
   final ApiClient _client;
   final LastSeenCache? _cache;
 
+  /// Names boards whose totals carry a currency ID, so that a board cached
+  /// before those IDs is not read and its currencies mixed in one chart.
+  static const _cacheKey = 'dashboard-currency-ids';
+
+  /// Loads the board and keeps it for the next opening's first paint.
   Future<FollowUpBoard> load() async {
     final json = requireMap(await _client.get('/dashboard'));
-    unawaited(_cache?.write('dashboard', json));
+    unawaited(_cache?.write(_cacheKey, json));
     return FollowUpBoard.fromJson(json);
   }
 
@@ -25,8 +30,9 @@ class DashboardRepository {
     requireMap(await _client.get('/hr/attendance/team-day')),
   );
 
+  /// The last board seen for this user and company with when it was saved.
   Future<(FollowUpBoard, DateTime)?> cached() async {
-    final cached = await _cache?.read('dashboard');
+    final cached = await _cache?.read(_cacheKey);
     if (cached?.data case final Map data) {
       return (
         FollowUpBoard.fromJson(Map<String, dynamic>.from(data)),

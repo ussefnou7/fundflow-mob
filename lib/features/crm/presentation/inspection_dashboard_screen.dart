@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/currency/company_currencies.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/navigation/app_page_route.dart';
 import '../../../core/time/server_clock.dart';
@@ -155,6 +156,7 @@ class _KpiGrid extends StatelessWidget {
   const _KpiGrid({required this.kpis});
   final CrmDashboardKpis kpis;
 
+  /// Shows the period's counts and what it collected in the company's currency.
   @override
   Widget build(BuildContext context) => AppStatGrid(
     children: [
@@ -180,7 +182,11 @@ class _KpiGrid extends StatelessWidget {
       ),
       AppStatCard(
         label: 'تحصيل الفترة',
-        value: AppValue.money(kpis.collected, dropZeroDecimals: true),
+        value: AppValue.money(
+          kpis.collected,
+          currency: CompanyCurrencyScope.labelOf(context),
+          dropZeroDecimals: true,
+        ),
         icon: LucideIcons.badgeDollarSign,
         tone: AppTone.info,
         figureFirst: true,
@@ -491,6 +497,7 @@ class _EngineerRow extends StatelessWidget {
   const _EngineerRow({required this.item});
   final CrmEngineerPerformance item;
 
+  /// Shows one engineer's completion rate and what they collected.
   @override
   Widget build(BuildContext context) {
     final rate = item.inspections == 0
@@ -530,7 +537,10 @@ class _EngineerRow extends StatelessWidget {
             ),
           ),
           Text(
-            '${_amount(item.collected)} ج.م',
+            amountWithCurrency(
+              _amount(item.collected),
+              CompanyCurrencyScope.labelOf(context),
+            ),
             textDirection: TextDirection.ltr,
             style: TextStyle(
               color: context.tokens.brand,
@@ -578,6 +588,7 @@ class _MoneyCell extends StatelessWidget {
   final String label, value;
   final bool strong;
 
+  /// Shows one financial total in the company's currency.
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -595,7 +606,10 @@ class _MoneyCell extends StatelessWidget {
           style: TextStyle(color: context.tokens.muted, fontSize: 10.5),
         ),
         Text(
-          '${_amount(value)} ج.م',
+          amountWithCurrency(
+            _amount(value),
+            CompanyCurrencyScope.labelOf(context),
+          ),
           textDirection: TextDirection.ltr,
           style: TextStyle(
             color: strong ? context.tokens.brand : context.tokens.ink,

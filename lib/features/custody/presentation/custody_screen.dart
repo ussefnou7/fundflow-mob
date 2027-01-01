@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/currency/company_currencies.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_filter.dart';
@@ -267,6 +268,7 @@ class _CustodyScreenState extends State<CustodyScreen> {
     await Future.wait([_loadBalance(), _loadTransfers(), _loadMoves()]);
   }
 
+  /// Shows the balance in the company's currency above the open tab.
   @override
   Widget build(BuildContext context) {
     final balance = _balance;
@@ -284,7 +286,10 @@ class _CustodyScreenState extends State<CustodyScreen> {
           ? AppHero(
               key: const ValueKey('custody-balance'),
               label: 'الرصيد الحالي',
-              value: AppValue.money(balance.remaining),
+              value: AppValue.money(
+                balance.remaining,
+                currency: CompanyCurrencyScope.labelOf(context),
+              ),
               concealable: true,
               metrics: [
                 AppMetric(

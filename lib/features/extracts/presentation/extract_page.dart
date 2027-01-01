@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/currency/company_currencies.dart';
 import '../../../core/format/app_value.dart';
 import '../../../core/navigation/app_page_route.dart';
 import '../../../core/theme/app_text.dart';
@@ -539,19 +540,25 @@ class _ExtractPageState extends State<ExtractPage> {
 
   /// What is due once approved; before that, what the extract is worth when
   /// complete, since nothing is due yet.
-  Widget _amounts(ContractorExtract extract) => _approved
-      ? AppHero(
-          label: 'المستحق حتى الآن',
-          value: AppValue.money(extract.net ?? '0'),
-          metrics: [
-            AppMetric('المسدد', AppValue.money(extract.settled ?? '0')),
-            AppMetric('المتبقي', AppValue.money(extract.outstanding ?? '0')),
-          ],
-        )
-      : AppHero(
-          label: 'القيمة عند تمام الإنجاز',
-          value: AppValue.money(extract.valueAtCompletion ?? '0'),
-        );
+  Widget _amounts(ContractorExtract extract) {
+    final currency = CompanyCurrencyScope.labelOf(context);
+    AppValue extractAmount(String? amount) =>
+        AppValue.money(amount ?? '0', currency: currency);
+    if (!_approved) {
+      return AppHero(
+        label: 'القيمة عند تمام الإنجاز',
+        value: extractAmount(extract.valueAtCompletion),
+      );
+    }
+    return AppHero(
+      label: 'المستحق حتى الآن',
+      value: extractAmount(extract.net),
+      metrics: [
+        AppMetric('المسدد', extractAmount(extract.settled)),
+        AppMetric('المتبقي', extractAmount(extract.outstanding)),
+      ],
+    );
+  }
 
   /// One waiting measurement: whose turn it is and what it changes.
   Widget _measurementTile(

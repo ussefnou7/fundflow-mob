@@ -1878,6 +1878,7 @@ class _IntercompanyTransferSheetState
     _ => 'سلفة جديدة',
   };
 
+  // Offers a loan repayment only the treasuries that hold the loan's currency.
   @override
   Widget build(BuildContext context) {
     final fixedLoan = widget.loan != null;
@@ -1986,7 +1987,7 @@ class _IntercompanyTransferSheetState
                 options: [
                   for (final treasury in fromTreasuries)
                     if (widget.loan == null ||
-                        treasury.currencyCode == widget.loan!.currencyCode)
+                        widget.loan!.isRepayableFrom(treasury))
                       AppSelectOption(
                         value: treasury.id,
                         label: treasury.name,
