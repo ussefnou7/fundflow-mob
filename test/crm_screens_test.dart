@@ -9,6 +9,9 @@ import 'package:fundflow_mob/features/crm/data/crm_repository.dart';
 import 'package:fundflow_mob/features/crm/domain/crm_models.dart';
 import 'package:fundflow_mob/features/crm/presentation/inspection_detail_screen.dart';
 import 'package:fundflow_mob/features/crm/presentation/lead_file_screen.dart';
+import 'package:fundflow_mob/features/custody/data/custody_repository.dart';
+import 'package:fundflow_mob/features/custody/domain/custody_models.dart'
+    show LedgerKind;
 import 'package:fundflow_mob/features/meetings/data/meetings_repository.dart';
 import 'package:fundflow_mob/features/meetings/domain/meeting_models.dart';
 
@@ -190,6 +193,95 @@ void main() {
     },
   );
 
+  // Someone other than the engineer cannot save before naming who has the money.
+  testWidgets('a manager names whose custody the net goes to', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final crm = _FakeCrmRepository()..namesCustodyHolder = true;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Directionality(
+          textDirection: TextDirection.rtl,
+          child: InspectionDetailScreen(
+            repository: crm,
+            id: 'inspection-1',
+            permissions: const {'CRM_INSPECTION_MANAGE'},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('تسجيل التحصيل'), 180);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('تسجيل التحصيل'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('حفظ'));
+    await tester.pumpAndSettle();
+    expect(crm.collected, isNull);
+    expect(
+      find.text('حدّد من استلم المبلغ لينزل الصافي في عهدته.'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('اختر من استلم المبلغ'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('م. سلمى').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('حفظ'));
+    await tester.pumpAndSettle();
+    expect(crm.collected, 1500);
+    expect(crm.custodyHolder, 'user-2');
+  });
+
+  // The statement opts in to inspection rows and keeps the server's amounts signed.
+  test('the custody statement reads the signed inspection nets', () async {
+    // Builds the ledger's new union member, including a positive or negative amount.
+    Map<String, Object?> inspectionRow(String id, String amount) => {
+      'inspectionNet': {
+        'id': id,
+        'ownerName': 'م. كريم',
+        'amount': amount,
+        'description': 'إضافة من معاينة أحمد',
+        'entryDate': '2027-01-01',
+      },
+    };
+
+    final dio = Dio(BaseOptions(baseUrl: 'https://fundflow.example'));
+    final client = ApiClient(dio: dio, cookieJar: CookieJar());
+    client.companyId = 'company-1';
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          expect(options.uri.path, '/api/custody/ledger');
+          expect(options.uri.queryParameters['includeInspectionNet'], 'true');
+          expect(options.headers['X-Company-Id'], 'company-1');
+          handler.resolve(
+            Response(
+              requestOptions: options,
+              statusCode: 200,
+              data: {
+                'items': [
+                  inspectionRow('net-1', '850.00'),
+                  inspectionRow('net-2', '-150.00'),
+                ],
+                'total': 2,
+              },
+            ),
+          );
+        },
+      ),
+    );
+
+    final page = await CustodyRepository(client).ledger();
+    expect(page.items.first.kind, LedgerKind.inspectionNet);
+    expect(page.items.first.description, 'إضافة من معاينة أحمد');
+    expect(page.items.map((line) => line.amount), ['850.00', '-150.00']);
+  });
+
   testWidgets('client inspection tab opens management and print options', (
     tester,
   ) async {
@@ -295,6 +387,10 @@ class _FakeCrmRepository extends CrmRepository {
   int followUpsAdded = 0;
 
   num? collected;
+  String? custodyHolder;
+
+  /// Whether the server asks this user to name who received the money.
+  bool namesCustodyHolder = false;
   String? cancelledBy;
   String? cancelReason;
 
@@ -338,6 +434,12 @@ class _FakeCrmRepository extends CrmRepository {
       {'id': 'user-1', 'name': 'م. كريم'},
       {'id': 'user-2', 'name': 'م. سلمى'},
     ],
+    'custodyHolderOptions': [
+      if (namesCustodyHolder) ...[
+        {'id': 'user-1', 'name': 'م. كريم'},
+        {'id': 'user-2', 'name': 'م. سلمى'},
+      ],
+    ],
     'canCollect': cancelledBy == null && collected == null,
     'canAddExpense': cancelledBy == null,
     'canEditReport': cancelledBy == null,
@@ -356,9 +458,14 @@ class _FakeCrmRepository extends CrmRepository {
   });
 
   @override
-  Future<void> collectInspection(CrmInspection item, num amount) async {
+  Future<void> collectInspection(
+    CrmInspection item,
+    num amount, {
+    String? custodyHolderId,
+  }) async {
     expect(item.version, 1);
     collected = amount;
+    custodyHolder = custodyHolderId;
   }
 
   @override

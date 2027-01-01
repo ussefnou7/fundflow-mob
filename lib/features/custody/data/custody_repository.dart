@@ -40,7 +40,7 @@ class CustodyRepository {
     // Both saved copies are read at once; each read is a keystore round trip.
     final (balance, moves) = await (
       cache.read('custody-balance::${ownerId ?? ''}'),
-      cache.read('custody-ledger::${ownerId ?? ''}'),
+      cache.read('custody-ledger-inspection-net::${ownerId ?? ''}'),
     ).wait;
     if (balance?.data is! Map) return null;
     PageData<LedgerItem>? page;
@@ -70,6 +70,7 @@ class CustodyRepository {
           )
           .toList(growable: false);
 
+  /// Loads custody rows, requesting inspection nets for the detailed ledger.
   Future<PageData<LedgerItem>> ledger({
     String? ownerId,
     bool aggregate = false,
@@ -95,14 +96,20 @@ class CustodyRepository {
       query['isSnag'] = '${filters.isSnag}';
     }
     final path = aggregate ? '/custody/expenses/master' : '/custody/ledger';
-    final json = requireMap(
-      await _client.get('$path?${Uri(queryParameters: query).query}'),
-    );
+    final requestQuery = Uri(
+      queryParameters: {
+        ...query,
+        if (!aggregate) 'includeInspectionNet': 'true',
+      },
+    ).query;
+    final json = requireMap(await _client.get('$path?$requestQuery'));
     // Only the plain opening page is worth keeping for next time.
     if (!aggregate &&
         page == 0 &&
         query.keys.every({'page', 'size', 'ownerId'}.contains)) {
-      unawaited(_cache?.write('custody-ledger::${ownerId ?? ''}', json));
+      unawaited(
+        _cache?.write('custody-ledger-inspection-net::${ownerId ?? ''}', json),
+      );
     }
     final items = (json['items'] as List? ?? const []).map((item) {
       final map = Map<String, dynamic>.from(item as Map);

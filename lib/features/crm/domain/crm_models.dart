@@ -306,6 +306,7 @@ class CrmLeadDetail extends CrmLeadSummary {
 }
 
 class CrmInspection {
+  /// Carries the server’s inspection details and any eligible custody holders.
   const CrmInspection({
     required this.id,
     required this.lead,
@@ -332,11 +333,15 @@ class CrmInspection {
     this.canEditReport = false,
     this.reportPhotos = const [],
     this.collectedAmount,
+    this.custodyHolder,
+    this.custodyHolderOptions = const [],
     this.net,
     this.engineerReport,
     this.closedAt,
     this.expenses = const [],
   });
+
+  /// Reads the inspection, leaving holder choices empty on older servers.
   factory CrmInspection.fromJson(Map<String, dynamic> json) => CrmInspection(
     id: json['id']?.toString() ?? '',
     lead: CrmLeadSummary.fromJson(
@@ -376,6 +381,13 @@ class CrmInspection {
     agreedPrice: json['agreedPrice']?.toString() ?? '0',
     status: json['status']?.toString() ?? '',
     collectedAmount: json['collectedAmount']?.toString(),
+    custodyHolder: json['custodyHolder'] == null
+        ? null
+        : CrmRef.fromJson(json['custodyHolder']),
+    custodyHolderOptions: (json['custodyHolderOptions'] as List? ?? const [])
+        .whereType<Map>()
+        .map(CrmRef.fromJson)
+        .toList(growable: false),
     expensesTotal: json['expensesTotal']?.toString() ?? '0',
     net: json['net']?.toString(),
     engineerReport: json['engineerReport']?.toString(),
@@ -391,6 +403,24 @@ class CrmInspection {
   final CrmRef engineer;
   final String? address, collectedAmount, net, engineerReport, closedAt;
   final CrmRef? inspectionType;
+
+  /// Whose custody holds the net; null when it did not go to a custody.
+  final CrmRef? custodyHolder;
+
+  /// Filled only when the signed-in user must name who received the money.
+  final List<CrmRef> custodyHolderOptions;
+
+  /// The choices of the collection form, keeping the present holder in a correction.
+  List<CrmRef> get custodyHolderChoices {
+    final holder = custodyHolder;
+    final holderIsMissing =
+        holder != null &&
+        !custodyHolderOptions.any((user) => user.id == holder.id);
+    return custodyHolderOptions.isNotEmpty && holderIsMissing
+        ? [holder, ...custodyHolderOptions]
+        : custodyHolderOptions;
+  }
+
   final List<CrmRef>? assignedEngineers;
   List<CrmRef> get engineers => assignedEngineers ?? [engineer];
   String get engineerNames => engineers.map((user) => user.name).join('، ');

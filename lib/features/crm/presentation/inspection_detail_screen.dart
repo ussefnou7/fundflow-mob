@@ -3,6 +3,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/navigation/app_page_route.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/app_select.dart';
 import '../../../core/widgets/app_sheet.dart';
 import '../../../core/widgets/monetizer_loader.dart';
 import '../../../core/widgets/app_screen.dart';
@@ -151,6 +152,7 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen> {
     if (selected != null && mounted) await _launch(selected);
   }
 
+  // Shows the inspection, including whose custody holds its posted net.
   @override
   Widget build(BuildContext context) {
     final item = _item;
@@ -314,6 +316,13 @@ class _InspectionDetailScreenState extends State<InspectionDetailScreen> {
                 _financeLine(context, 'المتفق عليه', item.agreedPrice),
                 _financeLine(context, 'المحصل', item.collectedAmount),
                 _financeLine(context, 'إجمالي المصاريف', item.expensesTotal),
+                if (item.custodyHolder != null) ...[
+                  const SizedBox(height: 8),
+                  _LabeledValue(
+                    label: 'الصافي في عهدة',
+                    value: item.custodyHolder!.name,
+                  ),
+                ],
                 if (item.canCollect) ...[
                   const SizedBox(height: 12),
                   Align(
@@ -550,6 +559,7 @@ class _InspectionMoneySheetState extends State<_InspectionMoneySheet> {
   );
   final _type = TextEditingController();
   final _note = TextEditingController();
+  late String? _custodyHolderId = widget.item.custodyHolder?.id;
   bool _busy = false;
   String? _error;
 
@@ -561,6 +571,11 @@ class _InspectionMoneySheetState extends State<_InspectionMoneySheet> {
     super.dispose();
   }
 
+  /// Whether the signed-in user has to say whose custody the net goes to.
+  bool get _choosesHolder =>
+      widget.collecting && widget.item.custodyHolderOptions.isNotEmpty;
+
+  // Submits a collection or expense after checking the amount and any required holder.
   Future<void> _save() async {
     if (_busy) return;
     final amount = num.tryParse(_amount.text.trim());
@@ -575,13 +590,21 @@ class _InspectionMoneySheetState extends State<_InspectionMoneySheet> {
       );
       return;
     }
+    if (_choosesHolder && _custodyHolderId == null) {
+      setState(() => _error = 'حدّد من استلم المبلغ لينزل الصافي في عهدته.');
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
       if (widget.collecting) {
-        await widget.repository.collectInspection(widget.item, amount);
+        await widget.repository.collectInspection(
+          widget.item,
+          amount,
+          custodyHolderId: _choosesHolder ? _custodyHolderId : null,
+        );
       } else {
         await widget.repository.addInspectionExpense(
           widget.item.id,
@@ -601,6 +624,7 @@ class _InspectionMoneySheetState extends State<_InspectionMoneySheet> {
     }
   }
 
+  // Shows the holder selector when the server requires it for collection.
   @override
   Widget build(BuildContext context) => CrmFormSheet(
     title: widget.collecting
@@ -627,6 +651,19 @@ class _InspectionMoneySheetState extends State<_InspectionMoneySheet> {
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
         textDirection: TextDirection.ltr,
       ),
+      if (_choosesHolder) ...[
+        const SizedBox(height: 12),
+        AppSelect<String>(
+          label: 'ينزل الصافي في عهدة *',
+          placeholder: 'اختر من استلم المبلغ',
+          value: _custodyHolderId,
+          options: [
+            for (final holder in widget.item.custodyHolderChoices)
+              AppSelectOption(value: holder.id, label: holder.name),
+          ],
+          onChanged: (value) => setState(() => _custodyHolderId = value),
+        ),
+      ],
       if (!widget.collecting) ...[
         const SizedBox(height: 12),
         AppTextField(label: 'الملاحظة', controller: _note, maxLength: 1000),

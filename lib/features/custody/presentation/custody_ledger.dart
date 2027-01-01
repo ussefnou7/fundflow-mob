@@ -35,6 +35,7 @@ class LedgerLook {
   final String amount;
   final AppMoneyTone tone;
 
+  /// Gives each row its own label and takes the sign of inspection nets from the server.
   factory LedgerLook.of(
     BuildContext context,
     LedgerItem item, {
@@ -70,6 +71,22 @@ class LedgerLook {
         label: 'رد عهدة',
         amount: '−$value',
         tone: AppMoneyTone.plain,
+      ),
+      LedgerKind.inspectionNet when item.amount.startsWith('-') => LedgerLook(
+        icon: LucideIcons.arrowUpRight,
+        color: AppTokens.warning,
+        tint: AppTokens.warningTint,
+        label: 'مصاريف معاينة',
+        amount: '−$value',
+        tone: AppMoneyTone.plain,
+      ),
+      LedgerKind.inspectionNet => LedgerLook(
+        icon: LucideIcons.arrowDownLeft,
+        color: AppTokens.success,
+        tint: AppTokens.successTint,
+        label: 'صافي معاينة',
+        amount: '+$value',
+        tone: AppMoneyTone.incoming,
       ),
       LedgerKind.transfer when item.recipientId == viewerId => LedgerLook(
         icon: LucideIcons.arrowDownLeft,

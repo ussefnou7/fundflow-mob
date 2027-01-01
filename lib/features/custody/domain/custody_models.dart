@@ -215,6 +215,7 @@ class LedgerItem {
     sourceType: json['sourceType']?.toString(),
   );
 
+  /// Reads one ledger entry while keeping inspection amounts signed.
   factory LedgerItem.fromLedgerRow(Map<String, dynamic> row) {
     if (row['expense'] is Map) {
       return LedgerItem.fromExpense(
@@ -255,6 +256,23 @@ class LedgerItem {
         kind: LedgerKind.transfer,
         senderId: json['senderId']?.toString(),
         recipientId: json['recipientId']?.toString(),
+      );
+    }
+    if (row['inspectionNet'] is Map) {
+      final json = Map<String, dynamic>.from(row['inspectionNet'] as Map);
+      return LedgerItem(
+        id: json['id'].toString(),
+        ownerName: json['ownerName']?.toString() ?? '—',
+        entryDate: json['entryDate']?.toString() ?? '',
+        // Negative when the inspection's expenses were more than the collection.
+        amount: json['amount']?.toString() ?? '0',
+        description: json['description']?.toString() ?? 'إضافة من معاينة',
+        center: '—',
+        category: 'صافي معاينة',
+        contractor: '—',
+        approval: '—',
+        settlement: '—',
+        kind: LedgerKind.inspectionNet,
       );
     }
     final json = Map<String, dynamic>.from(row['custodyReturn'] as Map);
@@ -348,7 +366,7 @@ class ExpenseInvoice {
   final int byteSize;
 }
 
-enum LedgerKind { expense, funding, transfer, custodyReturn }
+enum LedgerKind { expense, funding, transfer, custodyReturn, inspectionNet }
 
 class PageData<T> {
   const PageData(this.items, this.total);

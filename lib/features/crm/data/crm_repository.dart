@@ -253,10 +253,17 @@ class CrmRepository {
     );
   }
 
-  Future<void> collectInspection(CrmInspection item, num amount) async {
+  /// Records the collection; [custodyHolderId] names who received the money when
+  /// it is not the signed-in engineer.
+  Future<void> collectInspection(
+    CrmInspection item,
+    num amount, {
+    String? custodyHolderId,
+  }) async {
     await _client.postJson('/crm/inspections/${item.id}/collect', {
       'amount': amount,
       'version': item.version,
+      'custodyHolderId': ?custodyHolderId,
     });
   }
 

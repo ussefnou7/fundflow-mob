@@ -122,6 +122,7 @@ class AppNotification {
     'CUSTODY_REQUESTED' => 'طلب عهدة جديد',
     'CUSTODY_REQUEST_APPROVED' => 'قُبل طلب العهدة',
     'CUSTODY_REQUEST_REJECTED' => 'رُفض طلب العهدة',
+    'CUSTODY_INSPECTION_NET' => 'صافي معاينة في عهدتك',
     'CUSTODY_RETURNED' => 'رُدّ مبلغ إلى الخزنة',
     'CUSTODY_TRANSFER_REQUESTED' => 'تحويل عهدة بانتظار الاستلام',
     'CUSTODY_TRANSFER_RECEIVED' => 'استُلم تحويل العهدة',
