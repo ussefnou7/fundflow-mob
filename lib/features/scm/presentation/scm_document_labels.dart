@@ -78,6 +78,8 @@ String scmStatusLabel(String status) => switch (status) {
   'CLOSED' => 'مغلق',
   'REJECTED' => 'مرفوض',
   'CANCELLED' => 'ملغي',
+  'REVERSED' => 'معكوس',
+  'EXECUTED' => 'نافذ',
   _ => status,
 };
 
@@ -92,7 +94,11 @@ class ScmStatusTag extends StatelessWidget {
   Widget build(BuildContext context) => AppTag(
     scmStatusLabel(status),
     tone: switch (status) {
-      'APPROVED' || 'CONFIRMED' || 'POSTED' || 'RECEIVED' => AppTone.success,
+      'APPROVED' ||
+      'CONFIRMED' ||
+      'POSTED' ||
+      'RECEIVED' ||
+      'EXECUTED' => AppTone.success,
       'REJECTED' || 'CANCELLED' => AppTone.danger,
       'SUBMITTED' || 'PENDING' => AppTone.warning,
       'PARTIALLY_RECEIVED' => AppTone.info,

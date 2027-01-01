@@ -25,7 +25,9 @@ import '../../../core/navigation/app_page_route.dart';
 import '../../../core/widgets/app_toast.dart';
 import '../../../core/widgets/app_decision.dart';
 import '../data/workflow_repository.dart';
+import '../domain/approval_document.dart';
 import '../domain/workflow_models.dart';
+import 'approval_document_page.dart';
 import 'workflow_panel.dart';
 
 typedef _ApprovalTarget = ({String docType, String docId, String? title});
@@ -162,8 +164,8 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
     }
   }
 
-  /// A purchasing document, a quotation, an extract or a measurement opens in
-  /// full and is decided there.
+  /// A purchasing document, a quotation, an extract, a measurement or any
+  /// [ApprovalDocumentType] opens in full and is decided there.
   /// Reading it needs its view permission like everywhere else: without it
   /// nothing opens and no decision is offered. Other types still use the
   /// summary sheet until their own pages take the decision.
@@ -202,6 +204,7 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
   bool _hasOwnPage(WorkflowInboxRow row) =>
       _scmKind(row.docType) != null ||
       _quotationType(row.docType) != null ||
+      ApprovalDocumentType.fromCode(row.docType) != null ||
       _extractIdOf(row) != null;
 
   /// The extract to open for this row: itself, or the one a measurement is
@@ -244,6 +247,8 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
   VoidCallback? _documentOpener(WorkflowInboxRow row) {
     final quotationType = _quotationType(row.docType);
     if (quotationType != null) return _quotationOpener(row, quotationType);
+    final documentType = ApprovalDocumentType.fromCode(row.docType);
+    if (documentType != null) return _approvalDocumentOpener(row, documentType);
     final extractId = _extractIdOf(row);
     if (extractId != null) return _extractOpener(row, extractId);
     final scmKind = _scmKind(row.docType);
@@ -268,6 +273,30 @@ class _ApprovalsScreenState extends State<ApprovalsScreen> {
     final openPage = widget.onOpenPage;
     if (page == null || openPage == null) return null;
     return () => openPage(page);
+  }
+
+  /// Opens a document that has no screen of its own outside approvals; null
+  /// when this user cannot read it.
+  VoidCallback? _approvalDocumentOpener(
+    WorkflowInboxRow row,
+    ApprovalDocumentType type,
+  ) {
+    if (!type.canBeReadWith(widget.permissions)) return null;
+    return () async {
+      final decided = await Navigator.of(context).push<bool>(
+        AppPageRoute(
+          builder: (_) => ApprovalDocumentPage(
+            repository: widget.repository,
+            type: type,
+            id: row.docId,
+            permissions: widget.permissions,
+            number: row.number,
+            subject: row.title,
+          ),
+        ),
+      );
+      if (decided == true && mounted) await _load();
+    };
   }
 
   /// Opens the quotation's item with its other quotations beside it, so the

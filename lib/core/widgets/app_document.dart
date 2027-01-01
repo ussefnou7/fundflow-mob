@@ -22,6 +22,7 @@ class AppDocumentSummary extends StatelessWidget {
     required this.party,
     required this.facts,
     this.total,
+    this.totalLabel = 'الإجمالي',
     this.currency = '',
   });
 
@@ -29,6 +30,9 @@ class AppDocumentSummary extends StatelessWidget {
 
   /// The formatted total, or null when the document or the reader has none.
   final String? total;
+
+  /// Names [total] when it is not the document's own, such as a payment.
+  final String totalLabel;
   final String currency;
   final List<AppDocumentFact> facts;
 
@@ -67,7 +71,7 @@ class AppDocumentSummary extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      Text('الإجمالي', style: context.text.caption),
+                      Text(totalLabel, style: context.text.caption),
                       FittedBox(
                         fit: BoxFit.scaleDown,
                         alignment: AlignmentDirectional.centerEnd,
