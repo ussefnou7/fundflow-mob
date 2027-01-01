@@ -4,6 +4,7 @@ import '../../../core/cache/last_seen_cache.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_error.dart';
 import '../domain/workflow_models.dart';
+import 'approval_document_repository.dart';
 
 class WorkflowRepository {
   const WorkflowRepository(this._client, {LastSeenCache? cache})
@@ -11,6 +12,10 @@ class WorkflowRepository {
 
   final ApiClient _client;
   final LastSeenCache? _cache;
+
+  /// The documents read and decided here, through the same company-scoped client.
+  ApprovalDocumentRepository get documents =>
+      ApprovalDocumentRepository(_client);
 
   Future<WorkflowInbox> inbox({
     String stage = 'APPROVAL',
