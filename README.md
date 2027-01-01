@@ -90,3 +90,5 @@ TestFlight. One-time setup:
 
 The build number is set automatically to one above the latest TestFlight
 build; the version name comes from `pubspec.yaml`.
+Raise the version name above the latest approved App Store version before
+uploading a new release.
